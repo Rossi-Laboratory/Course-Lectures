@@ -6,7 +6,7 @@
 **Institute:** Institute of Artificial Intelligence Innovation
 
 ## 📅 Deadline
-- **Due:** 4/29 23:59
+- **Due:** Week 12
 - **Late Policy:** -1 point per day (up to 3 days)
 - **Submission:** Submit both `HW3_CameraCalibration.ipynb` and a report (6 questions) in `.zip` and `.pdf` formats.
 
