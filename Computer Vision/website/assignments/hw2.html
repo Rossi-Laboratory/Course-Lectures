@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="作業 2：Harris 角點偵測｜電腦視覺">Assignment 2: Harris Corner Detection | Computer Vision</title>
+<meta name="description" content="Guide to assignment 2: task, starter files, function contracts, tests and report questions, with interactive figures." data-zh-content="作業 2 指引：題目、起始檔案、函式約定、測試方法與報告問題，附互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('cv.lang');t=localStorage.getItem('cv.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/hw2.js"></script>
+</head>
+<body data-page="hw2">
+<main id="main" style="--ch:2">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Assignment 2</span><span class="zh">作業 2</span></p>
+<h1><span class="en">Harris Corner Detection</span><span class="zh">Harris 角點偵測</span></h1>
+<p class="en lead">You write the four functions of a Harris detector yourself and mark the corners of a photograph. This guide explains what each function must deliver, what to repair in the starter files, and how to test every stage before you trust it.</p>
+<p class="zh lead">你要親手寫出 Harris 偵測器的四個函式，並在照片上標出角點。本指引說明每個函式應產生什麼、起始檔案有哪些地方需要處理，以及如何在採信結果之前測試每個階段。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will practise</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Build a Harris detector from four functions of your own, without library shortcuts.</span><span class="zh">用自己寫的四個函式完成 Harris 偵測器，不靠函式庫捷徑。</span></li>
+<li><span class="en">State for every function what goes in, what comes out, and in which number format.</span><span class="zh">說清楚每個函式的輸入、輸出與數值格式。</span></li>
+<li><span class="en">Test each stage on pictures whose correct result you know before you use the real one.</span><span class="zh">先用已知正確結果的影像測試每個階段，再處理真正的影像。</span></li>
+<li><span class="en">Discuss kernel size, window size, suppression, rotation and scale with evidence from your own images.</span><span class="zh">以自己的影像為證據，討論核大小、視窗大小、抑制、旋轉與尺度。</span></li>
+</ul>
+<p class="en">This page explains the task, the starter files and ways to test your work. It contains no solutions. Where a decision is yours, it says so.</p>
+<p class="zh">本頁說明題目、起始檔案，以及測試成果的方法，不提供解答。需要由你決定的地方，文中會明白指出。</p>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Smoothing and Sobel gradients (<a href="../chapters/04-edge-detection.html">Chapter 4</a>), structure tensor and Harris response (<a href="../chapters/05-corner-detection.html">Chapter 5</a>).</p>
+<p class="zh"><b>先備知識</b>平滑與 Sobel 梯度（<a href="../chapters/04-edge-detection.html">第 4 章</a>）、結構張量與 Harris 響應（<a href="../chapters/05-corner-detection.html">第 5 章</a>）。</p></div>
+<div><p class="en"><b>You hand in</b>Code with result images as a .zip file, and a report with four answers as a PDF. Handed out in week 6, due in week 8. For the submission rules, see E3.</p>
+<p class="zh"><b>繳交內容</b>程式碼與結果影像（.zip），以及回答四個問題的報告（PDF）。第 6 週公布，第 8 週截止。繳交規定請見 E3。</p></div>
+<div><p class="en"><b>Starter files</b><a href="https://github.com/Rossi-Laboratory/Course-Lectures/tree/main/Computer%20Vision/Assignment2">Assignment2 on GitHub</a></p>
+<p class="zh"><b>起始檔案</b><a href="https://github.com/Rossi-Laboratory/Course-Lectures/tree/main/Computer%20Vision/Assignment2">GitHub 上的 Assignment2</a></p></div>
+</div>
+</section>
+
+<section id="goal" data-slides="3-8">
+<h2><span class="en">The task in one picture</span><span class="zh">一張圖看懂題目</span></h2>
+<p class="en">Mark the corners of a photograph with the Harris detector from Chapter 5. The five steps are those of the lecture: smooth the picture with a Gaussian, estimate the gradient in two perpendicular directions, build the matrix $M$ in a window around each pixel and turn it into the score $R$, keep the pixels with a large score, and keep only local maxima.</p>
+<p class="zh">用第 5 章的 Harris 偵測器，在一張照片上標出角點。五個步驟與課堂相同：以高斯平滑影像、估計兩個垂直方向的梯度、在每個像素周圍的視窗內建立矩陣 $M$ 並換算成分數 $R$、保留分數高的像素，最後只留下局部極大值。</p>
+<div class="eq">$$M=\sum_{x,y}w(x,y)\begin{bmatrix}I_x^2&amp;I_xI_y\\I_xI_y&amp;I_y^2\end{bmatrix},\qquad R=\det M-k\,(\tr M)^2$$</div>
+<figure class="fig" id="fig-pipeline"><div class="fig-scroll" style="--min:44rem"><svg viewBox="0 0 720 156" role="img" aria-label="Six stages from the grey picture to the marked picture, with the four functions to write and the pictures each stage must save" data-zh-aria-label="由灰階影像到標記結果的六個階段，標出要寫的四個函式與各階段要存的影像">
+<rect class="f-panel" x="8" y="40" width="96" height="66"/><text x="56" y="61" class="en t-mid t-b">Grey picture</text><text x="56" y="61" class="zh t-mid t-b">灰階影像</text><text x="56" y="82" class="en t-mid t-sm t-dim">given</text><text x="56" y="82" class="zh t-mid t-sm t-dim">已提供</text><path class="ln" d="M107 73L126 73M120.6 75.6L126 73L120.6 70.4"/><text x="116.5" y="28" class="en t-mid t-sm">uint8 array</text><text x="116.5" y="28" class="zh t-mid t-sm">uint8 陣列</text><rect class="s-a" x="129" y="40" width="96" height="66"/><text x="177" y="61" class="en t-mid t-b">Smooth</text><text x="177" y="61" class="zh t-mid t-b">平滑</text><text x="177" y="80" class="t-mid t-sm" data-bi>gaussian_</text><text x="177" y="95" class="t-mid t-sm" data-bi>smooth()</text><path class="ln" d="M228 73L247 73M241.6 75.6L247 73L241.6 70.4"/><text x="237.5" y="28" class="en t-mid t-sm">smoothed</text><text x="237.5" y="28" class="zh t-mid t-sm">平滑影像</text><path class="ln-2" d="M177 110L177 130M174.4 124.6L177 130L179.6 124.6"/><text x="177" y="147" class="en t-mid t-2 t-b">2 images</text><text x="177" y="147" class="zh t-mid t-2 t-b">2 張</text><rect class="s-a" x="250" y="40" width="96" height="66"/><text x="298" y="61" class="en t-mid t-b">Gradient</text><text x="298" y="61" class="zh t-mid t-b">梯度</text><text x="298" y="80" class="t-mid t-sm" data-bi>sobel_edge_</text><text x="298" y="95" class="t-mid t-sm" data-bi>detection()</text><path class="ln" d="M349 73L368 73M362.6 75.6L368 73L362.6 70.4"/><text x="358.5" y="14" class="en t-mid t-sm">magnitude,</text><text x="358.5" y="14" class="zh t-mid t-sm">強度、</text><text x="358.5" y="28" class="en t-mid t-sm">direction</text><text x="358.5" y="28" class="zh t-mid t-sm">方向</text><path class="ln-2" d="M298 110L298 130M295.4 124.6L298 130L300.6 124.6"/><text x="298" y="147" class="en t-mid t-2 t-b">4 images</text><text x="298" y="147" class="zh t-mid t-2 t-b">4 張</text><rect class="s-a" x="371" y="40" width="96" height="66"/><text x="419" y="61" class="en t-mid t-b">Score</text><text x="419" y="61" class="zh t-mid t-b">評分</text><text x="419" y="80" class="t-mid t-sm" data-bi>structure_</text><text x="419" y="95" class="t-mid t-sm" data-bi>tensor()</text><path class="ln" d="M470 73L489 73M483.6 75.6L489 73L483.6 70.4"/><text x="479.5" y="28" class="en t-mid t-sm">response</text><text x="479.5" y="28" class="zh t-mid t-sm">響應圖</text><rect class="s-a" x="492" y="40" width="96" height="66"/><text x="540" y="61" class="en t-mid t-b">Suppress</text><text x="540" y="61" class="zh t-mid t-b">抑制</text><text x="540" y="80" class="t-mid t-sm" data-bi>NMS()</text><path class="ln" d="M591 73L610 73M604.6 75.6L610 73L604.6 70.4"/><text x="600.5" y="28" class="en t-mid t-sm">points</text><text x="600.5" y="28" class="zh t-mid t-sm">點座標</text><rect class="f-panel" x="613" y="40" width="96" height="66"/><text x="661" y="61" class="en t-mid t-b">Mark</text><text x="661" y="61" class="zh t-mid t-b">標記</text><text x="661" y="82" class="en t-mid t-sm t-dim">plot</text><text x="661" y="82" class="zh t-mid t-sm t-dim">繪圖</text><path class="ln-2" d="M661 110L661 130M658.4 124.6L661 130L663.6 124.6"/><text x="661" y="147" class="en t-mid t-2 t-b">4 images</text><text x="661" y="147" class="zh t-mid t-2 t-b">4 張</text>
+</svg></div><figcaption><span class="en">The pipeline. Shaded boxes are the functions you write; the labels above the arrows are the data handed on. The orange counts add up to the ten images you must save. The last stage gives four: two window sizes, one rotated and one reduced picture.</span><span class="zh">整體流程。上色的方框是你要寫的函式，箭頭上方是傳遞的資料。橘色數字加起來就是必須儲存的十張影像。最後一個階段有四張：兩種視窗大小、一張旋轉與一張縮小的影像。</span></figcaption></figure>
+<p class="en">Two details of the slides need care. Slide 4 calls the score $f$ in step 4 and $R$ in step 3; both mean the same map. The four sample pictures on slide 6 are titled as magnitude and direction, but they show a mid-grey background with a bright and a dark side at each stroke, which is how <em>signed</em> derivatives in two directions look. A magnitude is never negative, so do not use those pictures as the target for your magnitude and direction images.</p>
+<p class="zh">投影片有兩個細節要留意。第 4 頁在步驟 4 把分數稱為 $f$，步驟 3 則稱為 $R$，兩者是同一張圖。第 6 頁的四張範例標題寫的是強度與方向，但畫面是中灰色背景，每個筆畫都有一亮一暗的兩側，這是<em>帶正負號</em>的兩個方向導數才有的樣子。強度不可能為負，因此不要把這些圖當成強度圖與方向圖的標準答案。</p>
+</section>
+
+<section id="setup" data-slides="2, 13, 17-18">
+<h2><span class="en">Files and set-up</span><span class="zh">檔案與環境設定</span></h2>
+<p class="en">The hand-in folder has a fixed layout. The five subfolders of <code>results</code> must have exactly these names, because the paths are written into <code>hw2.py</code>.</p>
+<p class="zh">繳交資料夾有固定的結構。<code>results</code> 的五個子資料夾名稱必須與下方完全相同，因為路徑已寫在 <code>hw2.py</code> 裡。</p>
+<pre><code>results/
+    Gaussian smooth results/
+    Sobel edge detection results/
+    Structure tensor + NMS results/
+    Final results of rotating/
+    Final results of scaling/
+Harris_Corner_Detection.py
+hw2.py
+original.jpg
+README.md</code></pre>
+<ul>
+<li><span class="en"><code>Harris_Corner_Detection.py</code> holds your four functions and two finished helpers, <code>plot_harris_points</code> and <code>rotate</code>.</span><span class="zh"><code>Harris_Corner_Detection.py</code> 放你要寫的四個函式，以及兩個已完成的輔助函式 <code>plot_harris_points</code> 與 <code>rotate</code>。</span></li>
+<li><span class="en"><code>hw2.py</code> reads the photograph, calls the functions and saves the images. The command is <code>python hw2.py</code>, run from inside the folder, because all paths are relative.</span><span class="zh"><code>hw2.py</code> 讀取照片、呼叫函式並儲存影像。執行指令為 <code>python hw2.py</code>，而且要在該資料夾內執行，因為所有路徑都是相對路徑。</span></li>
+<li><span class="en">In the repository each result folder contains a small placeholder file named <code>test</code>. It only keeps the folder alive in Git; remove it before you hand in.</span><span class="zh">儲存庫的每個結果資料夾中都有一個名為 <code>test</code> 的小檔案，作用只是讓 Git 保留資料夾，繳交前請刪除。</span></li>
+</ul>
+<p class="en">You may work in Colab or on your own computer. Either way the hand-in consists of <code>.py</code> files that run from the command line. If you develop in a notebook, move the code over early and test it there: a notebook remembers variables from cells you have since changed or deleted, a script does not. In Colab, show pictures with Matplotlib, and download the results before the session ends.</p>
+<p class="zh">可以使用 Colab，也可以在自己的電腦上完成。無論哪一種，繳交的都是能從命令列執行的 <code>.py</code> 檔。若在 notebook 中開發，請及早搬到腳本並實際執行：notebook 會記得你已經修改或刪除的儲存格所留下的變數，腳本則不會。在 Colab 中請用 Matplotlib 顯示影像，並在工作階段結束前下載結果。</p>
+<h3><span class="en">Before you start: what the starter files need</span><span class="zh">開始之前：起始檔案需要處理的地方</span></h3>
+<p class="en">The starter files do not run as downloaded, even with the four functions filled in. The first table lists what stops the program, now or (the SciPy import) with the next major version. These points are outside the parts marked TODO.</p>
+<p class="zh">起始檔案下載後無法直接執行，即使填完四個函式也一樣。第一張表列出會讓程式停止的地方，其中 SciPy 的匯入要到下一個主要版本才會出錯。這些都在標示 TODO 的範圍之外。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">File, line</span><span class="zh">檔案與行號</span></th><th scope="col"><span class="en">What happens</span><span class="zh">會發生什麼事</span></th><th scope="col"><span class="en">What to do</span><span class="zh">處理方式</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi><code>Harris_Corner_Detection.py</code>, 4</th><td><span class="en"><code>%matplotlib inline</code> is a notebook command, not Python. The file gives a <code>SyntaxError</code> and cannot be imported.</span><span class="zh"><code>%matplotlib inline</code> 是 notebook 指令，不是 Python 語法。這個檔案會出現 <code>SyntaxError</code>，無法匯入。</span></td><td><span class="en">Remove the line from the <code>.py</code> file. It belongs only in a notebook cell.</span><span class="zh">從 <code>.py</code> 檔刪除這一行，它只適用於 notebook 的儲存格。</span></td></tr>
+<tr><th scope="row" data-bi><code>Harris_Corner_Detection.py</code>, 24–25</th><td><span class="en">Two statements outside any function use <code>img_Gray</code>, which does not exist in this file: <code>NameError</code> as soon as it is imported.</span><span class="zh">有兩行在函式之外，使用了這個檔案中不存在的 <code>img_Gray</code>，一匯入就出現 <code>NameError</code>。</span></td><td><span class="en">Remove them here. Lines 25–26 of <code>hw2.py</code> already do the same step.</span><span class="zh">從這裡刪除。<code>hw2.py</code> 第 25–26 行已經執行相同的步驟。</span></td></tr>
+<tr><th scope="row" data-bi><code>Harris_Corner_Detection.py</code>, 23<br><code>hw2.py</code>, 5–6</th><td><span class="en"><code>scipy.ndimage.filters</code> is an old address. It was deprecated in SciPy 1.8 and is to be removed in SciPy 2.0; the release candidate no longer has it. Up to 1.18 it only warns.</span><span class="zh"><code>scipy.ndimage.filters</code> 是舊的命名空間，自 SciPy 1.8 起棄用，並將在 SciPy 2.0 移除，其候選版本中已經不存在。在 1.18 以前只會出現警告。</span></td><td><span class="en">Write <code>from scipy.ndimage import convolve</code>. Line 6 of <code>hw2.py</code> is not used at all.</span><span class="zh">改為 <code>from scipy.ndimage import convolve</code>。<code>hw2.py</code> 第 6 行則完全沒有用到。</span></td></tr>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 39–40, 81, 100</th><td><span class="en"><code>sobel_edge_detection</code> is called with two arguments but defined with one: <code>TypeError</code>.</span><span class="zh"><code>sobel_edge_detection</code> 呼叫時給了兩個引數，定義卻只有一個：<code>TypeError</code>。</span></td><td><span class="en">Decide whether your function has any use for <code>sigma</code>. Then make definition and calls agree.</span><span class="zh">先決定你的函式是否需要 <code>sigma</code>，再讓定義與呼叫一致。</span></td></tr>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 59, 84, 103</th><td><span class="en"><code>structure_tensor</code> is called with four arguments but defined with three: <code>TypeError</code>.</span><span class="zh"><code>structure_tensor</code> 呼叫時給了四個引數，定義卻只有三個：<code>TypeError</code>。</span></td><td><span class="en">The same decision. Ask what a further σ could mean in this step.</span><span class="zh">同樣需要決定。想想多出來的 σ 在這個步驟中可能代表什麼。</span></td></tr>
+</tbody></table></div>
+<p class="en">The second table is more important, because here the program runs and gives numbers that are not what you think.</p>
+<p class="zh">第二張表更重要，因為程式會照常執行，但得到的數字並不是你以為的那樣。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">File, line</span><span class="zh">檔案與行號</span></th><th scope="col"><span class="en">What happens</span><span class="zh">會發生什麼事</span></th><th scope="col"><span class="en">Your decision</span><span class="zh">由你決定</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 25–26, 79, 98</th><td><span class="en">The grey picture has 8-bit integers. SciPy returns the type of its input unless told otherwise, so the smoothed picture loses its fractions before you take derivatives.</span><span class="zh">灰階影像是 8 位元整數。除非另外指定，SciPy 會傳回與輸入相同的型別，因此平滑後的影像在求導數之前就已失去小數部分。</span></td><td><span class="en">At which point should the data become floating point?</span><span class="zh">資料應該在哪個時間點轉成浮點數？</span></td></tr>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 43–44, 102</th><td><span class="en">The direction is divided by its largest value and multiplied by 255 to make a picture. This picture, not the angle, is then passed to <code>structure_tensor</code> in lines 59 and 103.</span><span class="zh">方向被除以最大值再乘上 255，以便存成影像。接著在第 59 與 103 行，傳給 <code>structure_tensor</code> 的是這張圖，而不是角度。</span></td><td><span class="en">How do you keep the quantity you calculate with apart from the one you display?</span><span class="zh">如何把計算用的量與顯示用的量分開？</span></td></tr>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 83</th><td><span class="en">In the rotation block the direction is divided by the maximum of the <em>magnitude</em>, which line 82 has just made 255. The angle stays as it was. The blocks therefore treat the same quantity differently.</span><span class="zh">旋轉的區塊中，方向除以的是<em>強度</em>的最大值，而第 82 行剛把它變成 255，所以角度維持不變。同一個量在不同區塊中的處理方式因此不一致。</span></td><td><span class="en">All pictures should go through the same steps. How can you make sure of that?</span><span class="zh">所有影像都應經過相同的步驟。要怎麼確保這一點？</span></td></tr>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 51–52</th><td><span class="en">JPEG stores 8 bits without sign. OpenCV converts floating-point data to that range, and every negative direction becomes 0.</span><span class="zh">JPEG 儲存的是 8 位元無號數值。OpenCV 會把浮點資料轉換到這個範圍，所有負的方向都會變成 0。</span></td><td><span class="en">Which mapping from angle to grey or colour shows the whole circle?</span><span class="zh">用什麼方式把角度對應到灰階或色彩，才能呈現完整的一圈？</span></td></tr>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 27–28, 41–42, 80, 82, 99, 101</th><td><span class="en">Each picture is divided by its own maximum. The same threshold then stands for different strengths in different pictures.</span><span class="zh">每張影像都除以自己的最大值。同一個閾值在不同影像中就代表不同的強度。</span></td><td><span class="en">Is your threshold a fixed number or a share of a maximum, and of which maximum?</span><span class="zh">你的閾值是固定數值，還是最大值的某個比例？是哪一個最大值？</span></td></tr>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 31–32, 49–52, 66, 74, 93, 109</th><td><span class="en">If a folder is missing, <code>cv2.imwrite</code> only returns <code>False</code> and the program goes on. <code>plt.savefig</code> stops with <code>FileNotFoundError</code>.</span><span class="zh">如果資料夾不存在，<code>cv2.imwrite</code> 只會傳回 <code>False</code>，程式繼續執行；<code>plt.savefig</code> 則會以 <code>FileNotFoundError</code> 停止。</span></td><td><span class="en">Check that the folders exist and that all ten files are new.</span><span class="zh">確認資料夾存在，而且十個檔案都是新產生的。</span></td></tr>
+<tr><th scope="row" data-bi><code>hw2.py</code>, 85–86</th><td><span class="en">Undefined values (NaN) are replaced by 0 only in the rotation block. One NaN is enough to turn <code>np.amax</code> of an array into NaN, and with it the whole normalised picture.</span><span class="zh">只有旋轉的區塊把未定義的值（NaN）換成 0。陣列中只要有一個 NaN，<code>np.amax</code> 就會是 NaN，整張正規化後的影像也跟著變成 NaN。</span></td><td><span class="en">Where could a NaN arise in your code? Prevent it there.</span><span class="zh">你的程式中哪裡可能產生 NaN？請從源頭避免。</span></td></tr>
+</tbody></table></div>
+<p class="en">Smaller points: the program saves its results but never displays them, although the assignment asks for both; <code>plt.figure()</code> is called twice per plot, which leaves an empty figure behind; and three file names contain spelling mistakes, <code>kernal</code> in lines 29–30 and <code>derection</code> in line 48.</p>
+<p class="zh">其他小問題：程式只儲存結果而不顯示，但作業兩者都要求；每張圖都呼叫了兩次 <code>plt.figure()</code>，會多出一張空白圖；另外有三個檔名拼字有誤：第 29–30 行的 <code>kernal</code> 與第 48 行的 <code>derection</code>。</p>
+</section>
+
+<section id="functions" data-slides="9, 13-16">
+<h2><span class="en">What each function must do</span><span class="zh">每個函式的任務</span></h2>
+<p class="en">Write the contract of a function before its body: names, shapes, number types and ranges. Slides, comments and <code>hw2.py</code> do not always agree. Where they differ, choose one reading, use it everywhere, and say in the README which one you chose.</p>
+<p class="zh">先寫下函式的約定，再寫內容：名稱、形狀、數值型別與範圍。投影片、註解與 <code>hw2.py</code> 並不完全一致。遇到不同說法時，選定一種解讀並全程使用，再於 README 中說明。</p>
+<h3><span class="en">gaussian_smooth(size, sigma)</span><span class="zh">函式 gaussian_smooth(size, sigma)</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Item</span><span class="zh">項目</span></th><th scope="col"><span class="en">Description</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Input</span><span class="zh">輸入</span></th><td><span class="en">Kernel size in pixels (5 and 10) and σ = 5. There is no image among the arguments.</span><span class="zh">核的大小（5 與 10 像素）與 σ = 5。引數中沒有影像。</span></td></tr>
+<tr><th scope="row"><span class="en">Output</span><span class="zh">輸出</span></th><td><span class="en">Used by <code>hw2.py</code> as the weights of <code>convolve</code>, so a <code>size</code> × <code>size</code> array of floating-point weights.</span><span class="zh"><code>hw2.py</code> 把它當作 <code>convolve</code> 的權重，因此是 <code>size</code> × <code>size</code> 的浮點數權重陣列。</span></td></tr>
+<tr><th scope="row"><span class="en">Conflict</span><span class="zh">不一致之處</span></th><td><span class="en">The comment says “smoothing image” and the last line returns <code>img</code>. The slide says “filter images”. Only the use in <code>hw2.py</code> tells you that a kernel is expected.</span><span class="zh">註解寫的是「smoothing image」，最後一行傳回 <code>img</code>；投影片寫的是「filter images」。只有從 <code>hw2.py</code> 的用法才看得出應該傳回核。</span></td></tr>
+<tr><th scope="row"><span class="en">Looks right if</span><span class="zh">正確時的樣子</span></th><td><span class="en">The weights are positive, symmetric and largest in the middle, and a constant picture stays constant.</span><span class="zh">權重為正、對稱且中間最大；均勻影像濾波後仍然均勻。</span></td></tr>
+<tr><th scope="row"><span class="en">Think about</span><span class="zh">思考</span></th><td><span class="en">What is “the middle” when the size is 10?</span><span class="zh">大小為 10 時，「中間」在哪裡？</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">sobel_edge_detection(im)</span><span class="zh">函式 sobel_edge_detection(im)</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Item</span><span class="zh">項目</span></th><th scope="col"><span class="en">Description</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Input</span><span class="zh">輸入</span></th><td><span class="en">One smoothed grey picture.</span><span class="zh">一張平滑後的灰階影像。</span></td></tr>
+<tr><th scope="row"><span class="en">Output</span><span class="zh">輸出</span></th><td><span class="en">Two arrays of the same shape as the input, in this order: magnitude (never negative) and direction (an angle).</span><span class="zh">兩個與輸入同形狀的陣列，順序為：強度（不為負）與方向（角度）。</span></td></tr>
+<tr><th scope="row"><span class="en">Easily missed</span><span class="zh">容易遺漏</span></th><td><span class="en">Slides 9 and 17 also ask you to remove weak gradients with a suitable threshold. Slide 14 and the comment in the file do not repeat this.</span><span class="zh">第 9 與 17 頁還要求以適當的閾值去除微弱梯度，第 14 頁與檔案中的註解則沒有重述。</span></td></tr>
+<tr><th scope="row"><span class="en">Looks right if</span><span class="zh">正確時的樣子</span></th><td><span class="en">Both sides of a bright bar have equal magnitude and opposite direction.</span><span class="zh">明亮長條的兩側強度相同、方向相反。</span></td></tr>
+<tr><th scope="row"><span class="en">Think about</span><span class="zh">思考</span></th><td><span class="en">Radians or degrees? Which range? Does your angle distinguish dark-to-bright from bright-to-dark? What should the direction be where the magnitude is zero?</span><span class="zh">單位是弧度還是度？範圍為何？你的角度能分辨由暗到亮與由亮到暗嗎？強度為零時，方向應該是什麼？</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">structure_tensor(gradient_magnitude, gradient_direction, k)</span><span class="zh">函式 structure_tensor(gradient_magnitude, gradient_direction, k)</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Item</span><span class="zh">項目</span></th><th scope="col"><span class="en">Description</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Input</span><span class="zh">輸入</span></th><td><span class="en">Magnitude, direction, and the constant $k$ (0.04 in <code>hw2.py</code>).</span><span class="zh">強度、方向與常數 $k$（<code>hw2.py</code> 中為 0.04）。</span></td></tr>
+<tr><th scope="row"><span class="en">Output</span><span class="zh">輸出</span></th><td><span class="en">One number per pixel. <code>hw2.py</code> stores it as <code>harrisim</code> and passes it on to <code>NMS</code>, so it is a response map.</span><span class="zh">每個像素一個數值。<code>hw2.py</code> 把它存為 <code>harrisim</code> 並傳給 <code>NMS</code>，因此是一張響應圖。</span></td></tr>
+<tr><th scope="row"><span class="en">Conflict</span><span class="zh">不一致之處</span></th><td><span class="en">The comment first says “cornerness response”, then “second-moment matrix” as output. A 2 × 2 matrix at each pixel is an intermediate result here.</span><span class="zh">註解先寫「角點響應」，輸出卻寫「二階動差矩陣」。每個像素的 2 × 2 矩陣在這裡只是中間結果。</span></td></tr>
+<tr><th scope="row"><span class="en">Read with care</span><span class="zh">需留意的敘述</span></th><td><span class="en">Slides 9, 15 and 17 say the tensor is computed from the magnitude. Magnitude alone does not determine $M$: look at which quantities the formula contains. The equality $M=\operatorname{diag}(\lambda_1,\lambda_2)$ on slide 15 holds only when the structure is aligned with the axes; determinant and trace are as stated in every case.</span><span class="zh">第 9、15 與 17 頁說張量由強度計算。只有強度無法決定 $M$：請看公式中含有哪些量。第 15 頁的等式 $M=\operatorname{diag}(\lambda_1,\lambda_2)$ 只在結構與座標軸對齊時成立；行列式與跡的式子則一律成立。</span></td></tr>
+<tr><th scope="row"><span class="en">Looks right if</span><span class="zh">正確時的樣子</span></th><td><span class="en">Flat areas give values near zero, straight edges negative values, corners positive ones.</span><span class="zh">平坦區域接近零，直線邊緣為負，角點為正。</span></td></tr>
+<tr><th scope="row"><span class="en">Think about</span><span class="zh">思考</span></th><td><span class="en">Where in this function is the window, and how large is it? Section 5.7 explains why the order of multiplying and summing matters.</span><span class="zh">視窗在這個函式的哪裡？有多大？第 5.7 節說明了相乘與加總的順序為何重要。</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">NMS(harrisim, window_size, threshold)</span><span class="zh">函式 NMS(harrisim, window_size, threshold)</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Item</span><span class="zh">項目</span></th><th scope="col"><span class="en">Description</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Input</span><span class="zh">輸入</span></th><td><span class="en">The response map, the window size (3 and 30) and a threshold (0.1 in <code>hw2.py</code>).</span><span class="zh">響應圖、視窗大小（3 與 30）與閾值（<code>hw2.py</code> 中為 0.1）。</span></td></tr>
+<tr><th scope="row"><span class="en">Output</span><span class="zh">輸出</span></th><td><span class="en">A list of points. The plotting lines use element 1 as horizontal and element 0 as vertical position, so each point is (row, column).</span><span class="zh">點的清單。繪圖的程式以元素 1 為水平位置、元素 0 為垂直位置，因此每個點都是先列後行，即 (row, column)。</span></td></tr>
+<tr><th scope="row"><span class="en">Open question</span><span class="zh">未說明之處</span></th><td><span class="en">Nothing says whether 0.1 is an absolute value or a share of the largest response.</span><span class="zh">沒有說明 0.1 是絕對數值，還是最大響應的比例。</span></td></tr>
+<tr><th scope="row"><span class="en">Looks right if</span><span class="zh">正確時的樣子</span></th><td><span class="en">No two marks lie next to each other unless your rule for equal values allows it, and a larger window never adds marks.</span><span class="zh">除非你的相等規則允許，否則不會有兩個標記相鄰；視窗變大也不會增加標記。</span></td></tr>
+<tr><th scope="row"><span class="en">Think about</span><span class="zh">思考</span></th><td><span class="en">Equal values inside a window, windows that reach over the border of the picture, and even window sizes.</span><span class="zh">視窗內出現相同數值、視窗超出影像邊界，以及偶數的視窗大小。</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">Which window is 3 × 3 or 30 × 30?</span><span class="zh">3 × 3 與 30 × 30 指的是哪個視窗？</span></h3>
+<p class="en">The material supports two readings. Slide 11 and the README speak of the window size of the structure tensor. In <code>hw2.py</code> the variable <code>window_size</code> goes only to <code>NMS</code>, the files are called <code>NMS_window_size_…</code>, and <code>structure_tensor</code> has no such argument. Slide 10 names both steps together. These are two different windows in two different steps, and this page cannot decide which one is meant.</p>
+<p class="zh">題目資料可以有兩種解讀。第 11 頁與 README 說的是結構張量的視窗大小；在 <code>hw2.py</code> 中，變數 <code>window_size</code> 只傳給 <code>NMS</code>，檔名也是 <code>NMS_window_size_…</code>，而 <code>structure_tensor</code> 沒有這個引數。第 10 頁則把兩個步驟寫在一起。這是兩個不同步驟中的兩個不同視窗，本頁無法代為決定題目指的是哪一個。</p>
+<figure class="fig" id="fig-two-windows"><div class="fig-row" style="--min:15rem"><div><svg viewBox="0 0 300 190" role="img" aria-label="A window over the gradient products feeds one entry of the tensor" data-zh-aria-label="梯度乘積上的視窗，加總成張量的一個元素">
+<rect class="f-panel" x="10" y="30" width="20" height="20"/><rect class="f-panel" x="30" y="30" width="20" height="20"/><rect class="f-panel" x="50" y="30" width="20" height="20"/><rect class="f-panel" x="70" y="30" width="20" height="20"/><rect class="f-panel" x="90" y="30" width="20" height="20"/><rect class="f-panel" x="110" y="30" width="20" height="20"/><rect class="f-panel" x="130" y="30" width="20" height="20"/><rect class="f-panel" x="10" y="50" width="20" height="20"/><rect class="f-panel" x="30" y="50" width="20" height="20"/><rect class="f-panel" x="50" y="50" width="20" height="20"/><rect class="f-panel" x="70" y="50" width="20" height="20"/><rect class="f-panel" x="90" y="50" width="20" height="20"/><rect class="f-panel" x="110" y="50" width="20" height="20"/><rect class="f-panel" x="130" y="50" width="20" height="20"/><rect class="f-panel" x="10" y="70" width="20" height="20"/><rect class="f-panel" x="30" y="70" width="20" height="20"/><rect class="s-1" x="50" y="70" width="20" height="20"/><rect class="s-1" x="70" y="70" width="20" height="20"/><rect class="s-1" x="90" y="70" width="20" height="20"/><rect class="f-panel" x="110" y="70" width="20" height="20"/><rect class="f-panel" x="130" y="70" width="20" height="20"/><rect class="f-panel" x="10" y="90" width="20" height="20"/><rect class="f-panel" x="30" y="90" width="20" height="20"/><rect class="s-1" x="50" y="90" width="20" height="20"/><rect class="s-1" x="70" y="90" width="20" height="20"/><rect class="s-1" x="90" y="90" width="20" height="20"/><rect class="f-panel" x="110" y="90" width="20" height="20"/><rect class="f-panel" x="130" y="90" width="20" height="20"/><rect class="f-panel" x="10" y="110" width="20" height="20"/><rect class="f-panel" x="30" y="110" width="20" height="20"/><rect class="s-1" x="50" y="110" width="20" height="20"/><rect class="s-1" x="70" y="110" width="20" height="20"/><rect class="s-1" x="90" y="110" width="20" height="20"/><rect class="f-panel" x="110" y="110" width="20" height="20"/><rect class="f-panel" x="130" y="110" width="20" height="20"/><rect class="f-panel" x="10" y="130" width="20" height="20"/><rect class="f-panel" x="30" y="130" width="20" height="20"/><rect class="f-panel" x="50" y="130" width="20" height="20"/><rect class="f-panel" x="70" y="130" width="20" height="20"/><rect class="f-panel" x="90" y="130" width="20" height="20"/><rect class="f-panel" x="110" y="130" width="20" height="20"/><rect class="f-panel" x="130" y="130" width="20" height="20"/><rect class="f-panel" x="10" y="150" width="20" height="20"/><rect class="f-panel" x="30" y="150" width="20" height="20"/><rect class="f-panel" x="50" y="150" width="20" height="20"/><rect class="f-panel" x="70" y="150" width="20" height="20"/><rect class="f-panel" x="90" y="150" width="20" height="20"/><rect class="f-panel" x="110" y="150" width="20" height="20"/><rect class="f-panel" x="130" y="150" width="20" height="20"/><path class="ln-dim thin" d="M10 30v140M10 30h140M30 30v140M10 50h140M50 30v140M10 70h140M70 30v140M10 90h140M90 30v140M10 110h140M110 30v140M10 130h140M130 30v140M10 150h140M150 30v140M10 170h140"/><rect class="ln-1 thick" x="50" y="70" width="60" height="60"/><text x="80" y="20" class="en t-mid t-sm">gradient products</text><text x="80" y="20" class="zh t-mid t-sm">梯度乘積</text><path class="ln" d="M116 100L196 100M190.6 102.6L196 100L190.6 97.4"/><text x="177" y="92" class="en t-mid t-sm">add up</text><text x="177" y="92" class="zh t-mid t-sm">加總</text><rect class="s-2" x="204" y="78" width="80" height="44"/><rect class="ln-2" x="204" y="78" width="80" height="44"/><text x="244" y="97" class="en t-mid t-sm">one matrix</text><text x="244" y="97" class="zh t-mid t-sm">一個矩陣</text><text x="244" y="113" class="en t-mid t-sm">at the centre</text><text x="244" y="113" class="zh t-mid t-sm">位於中心</text>
+</svg>
+<p class="en"><b>Summation window.</b> Part of the structure tensor. It decides which gradients count together.</p>
+<p class="zh"><b>加總視窗。</b>屬於結構張量，決定哪些梯度一起計算。</p></div><div><svg viewBox="0 0 300 190" role="img" aria-label="A window over the response map compares the centre with its neighbours" data-zh-aria-label="響應圖上的視窗，比較中心與鄰點">
+<rect class="f-panel" x="10" y="30" width="20" height="20"/><rect class="f-panel" x="30" y="30" width="20" height="20"/><rect class="f-panel" x="50" y="30" width="20" height="20"/><rect class="f-panel" x="70" y="30" width="20" height="20"/><rect class="f-panel" x="90" y="30" width="20" height="20"/><rect class="f-panel" x="110" y="30" width="20" height="20"/><rect class="f-panel" x="130" y="30" width="20" height="20"/><rect class="f-panel" x="10" y="50" width="20" height="20"/><rect class="f-panel" x="30" y="50" width="20" height="20"/><rect class="f-panel" x="50" y="50" width="20" height="20"/><rect class="f-panel" x="70" y="50" width="20" height="20"/><rect class="f-panel" x="90" y="50" width="20" height="20"/><rect class="f-panel" x="110" y="50" width="20" height="20"/><rect class="f-panel" x="130" y="50" width="20" height="20"/><rect class="f-panel" x="10" y="70" width="20" height="20"/><rect class="f-panel" x="30" y="70" width="20" height="20"/><rect class="s-1" x="50" y="70" width="20" height="20"/><rect class="s-1" x="70" y="70" width="20" height="20"/><rect class="s-1" x="90" y="70" width="20" height="20"/><rect class="f-panel" x="110" y="70" width="20" height="20"/><rect class="f-panel" x="130" y="70" width="20" height="20"/><rect class="f-panel" x="10" y="90" width="20" height="20"/><rect class="f-panel" x="30" y="90" width="20" height="20"/><rect class="s-1" x="50" y="90" width="20" height="20"/><rect class="f-2" x="70" y="90" width="20" height="20"/><rect class="s-1" x="90" y="90" width="20" height="20"/><rect class="f-panel" x="110" y="90" width="20" height="20"/><rect class="f-panel" x="130" y="90" width="20" height="20"/><rect class="f-panel" x="10" y="110" width="20" height="20"/><rect class="f-panel" x="30" y="110" width="20" height="20"/><rect class="s-1" x="50" y="110" width="20" height="20"/><rect class="s-1" x="70" y="110" width="20" height="20"/><rect class="s-1" x="90" y="110" width="20" height="20"/><rect class="f-panel" x="110" y="110" width="20" height="20"/><rect class="f-panel" x="130" y="110" width="20" height="20"/><rect class="f-panel" x="10" y="130" width="20" height="20"/><rect class="f-panel" x="30" y="130" width="20" height="20"/><rect class="f-panel" x="50" y="130" width="20" height="20"/><rect class="f-panel" x="70" y="130" width="20" height="20"/><rect class="f-panel" x="90" y="130" width="20" height="20"/><rect class="f-panel" x="110" y="130" width="20" height="20"/><rect class="f-panel" x="130" y="130" width="20" height="20"/><rect class="f-panel" x="10" y="150" width="20" height="20"/><rect class="f-panel" x="30" y="150" width="20" height="20"/><rect class="f-panel" x="50" y="150" width="20" height="20"/><rect class="f-panel" x="70" y="150" width="20" height="20"/><rect class="f-panel" x="90" y="150" width="20" height="20"/><rect class="f-panel" x="110" y="150" width="20" height="20"/><rect class="f-panel" x="130" y="150" width="20" height="20"/><path class="ln-dim thin" d="M10 30v140M10 30h140M30 30v140M10 50h140M50 30v140M10 70h140M70 30v140M10 90h140M90 30v140M10 110h140M110 30v140M10 130h140M130 30v140M10 150h140M150 30v140M10 170h140"/><rect class="ln-1 thick" x="50" y="70" width="60" height="60"/><text x="80" y="20" class="en t-mid t-sm">response map</text><text x="80" y="20" class="zh t-mid t-sm">響應圖</text><path class="ln" d="M116 100L196 100M190.6 102.6L196 100L190.6 97.4"/><text x="177" y="92" class="en t-mid t-sm">compare</text><text x="177" y="92" class="zh t-mid t-sm">比較</text><rect class="s-2" x="204" y="78" width="80" height="44"/><rect class="ln-2" x="204" y="78" width="80" height="44"/><text x="244" y="97" class="en t-mid t-sm">keep or drop</text><text x="244" y="97" class="zh t-mid t-sm">保留或捨棄</text><text x="244" y="113" class="en t-mid t-sm">the centre</text><text x="244" y="113" class="zh t-mid t-sm">中心像素</text>
+</svg>
+<p class="en"><b>Suppression window.</b> Part of NMS. It decides which responses compete.</p>
+<p class="zh"><b>抑制視窗。</b>屬於 NMS，決定哪些響應互相競爭。</p></div></div><figcaption><span class="en">Both windows slide over the picture, but one adds and the other compares.</span><span class="zh">兩個視窗都在影像上滑動，但一個負責加總，另一個負責比較。</span></figcaption></figure>
+<p class="en">State in your report which window you varied and what size the other one had. Ask on E3 which one is expected. Without an answer, you can vary each window in turn and label the pictures clearly.</p>
+<p class="zh">請在報告中寫明你改變的是哪個視窗，以及另一個視窗的大小。題目要求的是哪一個，請在 E3 詢問。若沒有得到答覆，可以分別改變兩個視窗，並清楚標示每張影像。</p>
+</section>
+
+<section id="rules" data-slides="12">
+<h2><span class="en">What you may use</span><span class="zh">可以使用的工具</span></h2>
+<p class="en">The rule is that no function may give you the result of a step directly. The slide names four examples and ends with “etc.”, so the list is not complete.</p>
+<p class="zh">規則是：不得使用會直接給出某一步驟結果的函式。投影片舉了四個例子並以「etc.」結尾，因此清單並不完整。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Function</span><span class="zh">函式</span></th><th scope="col"><span class="en">Status</span><span class="zh">能否使用</span></th><th scope="col"><span class="en">Reason</span><span class="zh">理由</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi><code>cv2.Sobel</code>, <code>cv2.Laplacian</code>, <code>cv2.cornerHarris</code></th><td><span class="en">No</span><span class="zh">不可</span></td><td><span class="en">Named on the slide and in the README.</span><span class="zh">投影片與 README 都明文禁止。</span></td></tr>
+<tr><th scope="row" data-bi><code>skimage.feature.local_binary_pattern</code></th><td><span class="en">No</span><span class="zh">不可</span></td><td><span class="en">Named on the slide (as “skimg”). It is a texture descriptor and not a step of Harris, so you will not miss it.</span><span class="zh">投影片明文禁止（寫成「skimg」）。它是紋理描述子，不是 Harris 的步驟，因此也用不到。</span></td></tr>
+<tr><th scope="row" data-bi><code>cv2.GaussianBlur</code>, <code>ndimage.gaussian_filter</code>, <code>ndimage.sobel</code>, <code>skimage.feature.corner_harris</code>, <code>corner_peaks</code></th><td><span class="en">No</span><span class="zh">不可</span></td><td><span class="en">Not named, but each returns the result of a whole step.</span><span class="zh">雖未列名，但每一個都會直接給出整個步驟的結果。</span></td></tr>
+<tr><th scope="row" data-bi><code>scipy.ndimage.convolve</code></th><td><span class="en">Yes</span><span class="zh">可以</span></td><td><span class="en">The starter files use it with your own kernel.</span><span class="zh">起始檔案就用它搭配你自己的核。</span></td></tr>
+<tr><th scope="row" data-bi><code>cv2.cvtColor</code></th><td><span class="en">Yes</span><span class="zh">可以</span></td><td><span class="en">The README allows OpenCV for conversion.</span><span class="zh">README 允許用 OpenCV 做轉換。</span></td></tr>
+<tr><th scope="row" data-bi><code>cv2.imread</code>, <code>imwrite</code>, <code>resize</code>, <code>warpAffine</code></th><td><span class="en">Where already used</span><span class="zh">限已使用之處</span></td><td><span class="en">The README mentions conversion only, but the supplied code needs these to read, save, reduce and rotate pictures.</span><span class="zh">README 只提到轉換，但提供的程式碼需要用它們來讀取、儲存、縮小與旋轉影像。</span></td></tr>
+<tr><th scope="row" data-bi>NumPy, Matplotlib</th><td><span class="en">Yes</span><span class="zh">可以</span></td><td><span class="en">For calculation and display.</span><span class="zh">用於計算與顯示。</span></td></tr>
+<tr><th scope="row" data-bi><code>ndimage.maximum_filter</code>, <code>uniform_filter</code></th><td><span class="en">Ask on E3</span><span class="zh">請在 E3 詢問</span></td><td><span class="en">They do a large part of a step, but the slides do not decide the case.</span><span class="zh">它們完成了某個步驟的大部分，但投影片沒有明確規定。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="results" data-slides="10">
+<h2><span class="en">The ten images</span><span class="zh">十張結果影像</span></h2>
+<p class="en">The names below are those in <code>hw2.py</code>. All images with a Gaussian use σ = 5.</p>
+<p class="zh">下表的檔名與 <code>hw2.py</code> 相同。所有高斯都使用 σ = 5。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">No.</span><span class="zh">編號</span></th><th scope="col"><span class="en">Image</span><span class="zh">影像</span></th><th scope="col"><span class="en">Settings</span><span class="zh">設定</span></th><th scope="col"><span class="en">Folder and file name</span><span class="zh">資料夾與檔名</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>1</th><td><span class="en">Smoothed picture</span><span class="zh">平滑影像</span></td><td><span class="en">kernel 5</span><span class="zh">核大小 5</span></td><td data-bi><code>Gaussian smooth results/</code><br><code>gaussian_smooth_of_sigma_and_kernal_size_5.jpg</code></td></tr>
+<tr><th scope="row" data-bi>2</th><td><span class="en">Smoothed picture</span><span class="zh">平滑影像</span></td><td><span class="en">kernel 10</span><span class="zh">核大小 10</span></td><td data-bi><code>Gaussian smooth results/</code><br><code>gaussian_smooth_of_sigma_and_kernal_size_10.jpg</code></td></tr>
+<tr><th scope="row" data-bi>3</th><td><span class="en">Gradient magnitude</span><span class="zh">梯度強度</span></td><td><span class="en">kernel 5</span><span class="zh">核大小 5</span></td><td data-bi><code>Sobel edge detection results/</code><br><code>magnitude_of_gradient_kernel_size_5.jpg</code></td></tr>
+<tr><th scope="row" data-bi>4</th><td><span class="en">Gradient magnitude</span><span class="zh">梯度強度</span></td><td><span class="en">kernel 10</span><span class="zh">核大小 10</span></td><td data-bi><code>Sobel edge detection results/</code><br><code>magnitude_of_gradient_kernel_size_10.jpg</code></td></tr>
+<tr><th scope="row" data-bi>5</th><td><span class="en">Gradient direction, any colour map</span><span class="zh">梯度方向，色彩對應自選</span></td><td><span class="en">kernel 5</span><span class="zh">核大小 5</span></td><td data-bi><code>Sobel edge detection results/</code><br><code>direction_of_gradient_kernel_size_5.jpg</code></td></tr>
+<tr><th scope="row" data-bi>6</th><td><span class="en">Gradient direction, any colour map</span><span class="zh">梯度方向，色彩對應自選</span></td><td><span class="en">kernel 10</span><span class="zh">核大小 10</span></td><td data-bi><code>Sobel edge detection results/</code><br><code>derection_of_gradient_kernel_size_10.jpg</code></td></tr>
+<tr><th scope="row" data-bi>7</th><td><span class="en">Marked corners</span><span class="zh">角點標記</span></td><td><span class="en">kernel 10, window 3 × 3</span><span class="zh">核大小 10，視窗 3 × 3</span></td><td data-bi><code>Structure tensor + NMS results/</code><br><code>NMS_window_size_3.jpg</code></td></tr>
+<tr><th scope="row" data-bi>8</th><td><span class="en">Marked corners</span><span class="zh">角點標記</span></td><td><span class="en">kernel 10, window 30 × 30</span><span class="zh">核大小 10，視窗 30 × 30</span></td><td data-bi><code>Structure tensor + NMS results/</code><br><code>NMS_window_size_30.jpg</code></td></tr>
+<tr><th scope="row" data-bi>9</th><td><span class="en">Marked corners, rotated picture</span><span class="zh">旋轉影像的角點標記</span></td><td><span class="en">30°; starter: kernel 10, window 3</span><span class="zh">30°；起始檔案為核大小 10、視窗 3</span></td><td data-bi><code>Final results of rotating/</code><br><code>Rotate_30.jpg</code></td></tr>
+<tr><th scope="row" data-bi>10</th><td><span class="en">Marked corners, reduced picture</span><span class="zh">縮小影像的角點標記</span></td><td><span class="en">0.5×; starter: kernel 10, window 3</span><span class="zh">0.5 倍；起始檔案為核大小 10、視窗 3</span></td><td data-bi><code>Final results of scaling/</code><br><code>Scaling.jpg</code></td></tr>
+</tbody></table></div>
+<p class="en">That is 2 + 2 + 2 + 2 + 1 + 1 = 10. The slides give no kernel or window size for images 9 and 10. The starter code uses the values in the table, and the window size of image 10 is simply the 3 left over from the block before. Set it where you use it.</p>
+<p class="zh">總數為 2 + 2 + 2 + 2 + 1 + 1 = 10。投影片沒有指定第 9 與 10 張的核大小與視窗大小。起始程式使用表中的數值，而第 10 張的視窗大小只是沿用前一個區塊留下的 3。請在使用的地方明確設定。</p>
+<p class="en">Images 7 to 10 are saved from a Matplotlib figure of fixed size. The reduced picture therefore looks as large as the others. Write the size in pixels into the caption of your report, or readers cannot see that it was halved.</p>
+<p class="zh">第 7 到 10 張由固定大小的 Matplotlib 圖儲存，因此縮小後的影像看起來和其他影像一樣大。請在報告的圖說中寫出像素大小，否則讀者看不出它縮小了一半。</p>
+</section>
+
+<section id="explore" data-slides="5-7, 10">
+<h2><span class="en">Explore the ideas first</span><span class="zh">先探索概念</span></h2>
+<p class="en">The five figures below use small synthetic pictures. They show how each stage behaves, so that you can make predictions before you run your own code. The numbers will differ from yours: the pictures are at most 180 pixels wide, while <code>original.jpg</code> has 933 × 542 pixels, and the smoothing is chosen to suit. <a href="../chapters/05-corner-detection.html#harris-algorithm">Chapter 5</a> has further figures for the window test, the tensor and the whole detector.</p>
+<p class="zh">以下五個互動圖使用小型的合成影像，呈現每個階段的行為，讓你在執行自己的程式之前先做預測。數字會與你的結果不同：這些影像最寬只有 180 像素，<code>original.jpg</code> 則是 933 × 542 像素，平滑程度也依此調整。<a href="../chapters/05-corner-detection.html#harris-algorithm">第 5 章</a>另有視窗測試、張量與完整偵測器的互動圖。</p>
+<h3><span class="en">Size and σ of a Gaussian kernel</span><span class="zh">高斯核的大小與 σ</span></h3>
+<p class="en">The task fixes σ = 5 and asks for the sizes 5 and 10. A Gaussian has no end, so every kernel cuts it off somewhere. How much is left?</p>
+<p class="zh">題目固定 σ = 5，並要求大小 5 與 10。高斯函數沒有盡頭，因此任何核都會在某處把它截斷。留下的部分有多少？</p>
+<div class="demo" data-demo="hw2-kernel">
+<p class="demo-fallback en">Interactive figure: change size and σ of a Gaussian kernel and compare it with a box. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：改變高斯核的大小與 σ，並與方框比較。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">An even kernel has no central pixel</span><span class="zh">偶數大小的核沒有中心像素</span></h3>
+<p class="en">A 10 × 10 kernel cannot be centred on a pixel. The library must choose one of the four elements around its middle, and <code>convolve</code> and <code>correlate</code> of SciPy choose different ones.</p>
+<p class="zh">10 × 10 的核無法以某個像素為中心。函式庫必須從正中央周圍的四個元素中選一個，而 SciPy 的 <code>convolve</code> 與 <code>correlate</code> 選的並不相同。</p>
+<div class="demo" data-demo="hw2-even">
+<p class="demo-fallback en">Interactive figure: measure how far kernels of even size move a point or an edge. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：量測偶數大小的核會把點或邊緣移動多遠。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Then ask whether this matters here. Which of your ten images would you have to lay on top of each other to notice it?</p>
+<p class="zh">接著想想這在本作業中是否重要。十張影像中，要把哪幾張重疊起來才會察覺？</p>
+<h3><span class="en">Adding and comparing</span><span class="zh">加總與比較</span></h3>
+<p class="en">This figure lets you change the two windows of <a href="#fig-two-windows">the section on functions</a> independently. The picture is only 160 pixels wide, so a window of 30 covers a much larger share of it than of your photograph.</p>
+<p class="zh">這個互動圖可以分別改變<a href="#fig-two-windows">前面函式一節</a>所說的兩個視窗。影像只有 160 像素寬，因此 30 的視窗所占的比例比在你的照片中大得多。</p>
+<div class="demo" data-demo="hw2-window">
+<p class="demo-fallback en">Interactive figure: change the summation window and the suppression window separately. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：分別改變加總視窗與抑制視窗。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Equal values and borders</span><span class="zh">相等的數值與邊界</span></h3>
+<p class="en">Local maxima sound simple until two neighbours have the same value. That happens in real response maps too, for example after rounding or in artificial pictures.</p>
+<p class="zh">局部極大值聽起來很簡單，直到兩個相鄰的像素數值相同。真實的響應圖也會發生這種情況，例如經過捨入之後，或是在人工影像中。</p>
+<div class="demo" data-demo="hw2-nms">
+<p class="demo-fallback en">Interactive figure: examine suppression pixel by pixel on a small map of numbers. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在小型數字圖上逐像素觀察抑制。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Rotated and reduced pictures</span><span class="zh">旋轉與縮小的影像</span></h3>
+<p class="en">The helper <code>rotate</code> keeps the size of the canvas. A positive angle turns the picture counter-clockwise. Everything outside the old picture is filled with black.</p>
+<p class="zh">輔助函式 <code>rotate</code> 會維持畫布大小。正的角度代表逆時針旋轉，原影像以外的部分都填成黑色。</p>
+<figure class="fig" id="fig-canvas"><div class="fig-row" style="--min:15rem"><div><svg viewBox="0 0 300 224" role="img" aria-label="The rotated picture on its original canvas: four corners are cut off and four black wedges appear" data-zh-aria-label="旋轉後的影像放在原畫布上：四個角被切掉，並出現四塊黑色楔形">
+<defs><clipPath id="hw2cv"><rect x="47.4" y="52.4" width="205.3" height="119.2"/></clipPath></defs><path class="s-2" d="M31.3 111.7L209.1 9.1L268.7 112.3L90.9 214.9Z"/><rect class="px-0" x="47.4" y="52.4" width="205.3" height="119.2"/><path class="px-2" clip-path="url(#hw2cv)" d="M31.3 111.7L209.1 9.1L268.7 112.3L90.9 214.9Z"/><path class="ln-2 dash" d="M31.3 111.7L209.1 9.1L268.7 112.3L90.9 214.9Z"/><rect class="ln" x="47.4" y="52.4" width="205.3" height="119.2"/>
+</svg>
+<p class="en"><b>Same canvas, as in the starter file.</b> About 20% of the picture is cut off, and the same area of black appears.</p>
+<p class="zh"><b>畫布不變，與起始檔案相同。</b>約 20% 的影像被切掉，同時出現同樣面積的黑色區域。</p></div><div><svg viewBox="0 0 300 224" role="img" aria-label="A larger canvas that holds the whole rotated picture" data-zh-aria-label="能容納整張旋轉影像的較大畫布">
+<rect class="px-0" x="31.2" y="9" width="237.6" height="205.9"/><path class="px-2" d="M31.3 111.7L209.1 9.1L268.7 112.3L90.9 214.9Z"/><path class="ln-2 dash" d="M31.3 111.7L209.1 9.1L268.7 112.3L90.9 214.9Z"/><rect class="ln" x="31.2" y="9" width="237.6" height="205.9"/>
+</svg>
+<p class="en"><b>Enlarged canvas.</b> Nothing is lost, but there is more black. It needs about 1080 × 936 pixels.</p>
+<p class="zh"><b>放大畫布。</b>沒有損失，但黑色區域更多，需要約 1080 × 936 像素。</p></div></div><figcaption><span class="en">A picture of 933 × 542 pixels turned by 30°. The dashed outline is the whole rotated picture.</span><span class="zh">933 × 542 像素的影像旋轉 30°。虛線為完整的旋轉影像輪廓。</span></figcaption></figure>
+<p class="en">For the reduction, <code>hw2.py</code> uses bilinear interpolation without smoothing first. The OpenCV documentation recommends <code>INTER_AREA</code> for shrinking. Before you compare corners, find out whether the reduction itself has changed fine detail.</p>
+<p class="zh">縮小時，<code>hw2.py</code> 使用雙線性內插，事先沒有平滑。OpenCV 文件建議縮小影像時使用 <code>INTER_AREA</code>。比較角點之前，先確認縮小本身是否已改變細節。</p>
+<div class="demo" data-demo="hw2-transform">
+<p class="demo-fallback en">Interactive figure: run one detector on a picture and on its rotated or reduced version. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以相同的偵測器處理原影像與旋轉或縮小後的影像。需要啟用 JavaScript。</p>
+</div>
+</section>
+
+<section id="checkpoints" data-slides="13-16">
+<h2><span class="en">Checkpoints for each stage</span><span class="zh">各階段的檢查點</span></h2>
+<p class="en">On a photograph a wrong result can look convincing. On a simple test picture you know the answer beforehand. Test each function alone, on small floating-point arrays, and go on only when it passes.</p>
+<p class="zh">在照片上，錯誤的結果可能看起來很合理。在簡單的測試影像上，你事先就知道答案。請用小型浮點數陣列單獨測試每個函式，通過之後再進行下一個。</p>
+<figure class="fig" id="fig-tests"><div class="fig-row" style="--min:9rem"><div><svg viewBox="0 0 180 140" role="img" aria-label="Constant grey picture" data-zh-aria-label="均勻灰色影像">
+<rect class="px-2" x="30" y="10" width="120" height="120"/><rect class="ln-dim" x="30" y="10" width="120" height="120"/>
+</svg>
+<p class="en"><b>Constant.</b> Nothing to find.</p>
+<p class="zh"><b>均勻。</b>沒有可偵測的內容。</p></div><div><svg viewBox="0 0 180 140" role="img" aria-label="Black picture with one bright pixel off centre" data-zh-aria-label="黑色影像，偏離中心處有一個亮點">
+<rect class="px-0" x="30" y="10" width="120" height="120"/><rect class="px-3" x="110" y="40" width="8" height="8"/><rect class="ln-dim" x="30" y="10" width="120" height="120"/>
+</svg>
+<p class="en"><b>One pixel.</b> Place it off centre, so that swapped axes show.</p>
+<p class="zh"><b>單一亮點。</b>放在偏離中心處，座標軸對調時才看得出來。</p></div><div><svg viewBox="0 0 180 140" role="img" aria-label="Picture that is dark on the left and bright on the right" data-zh-aria-label="左暗右亮的影像">
+<rect class="px-0" x="30" y="10" width="60" height="120"/><rect class="px-3" x="90" y="10" width="60" height="120"/><rect class="ln-dim" x="30" y="10" width="120" height="120"/>
+</svg>
+<p class="en"><b>Step.</b> One edge, one direction.</p>
+<p class="zh"><b>階梯。</b>一條邊緣、一個方向。</p></div><div><svg viewBox="0 0 180 140" role="img" aria-label="Checkerboard" data-zh-aria-label="棋盤格">
+<rect class="px-0" x="30" y="10" width="20" height="20"/><rect class="px-3" x="50" y="10" width="20" height="20"/><rect class="px-0" x="70" y="10" width="20" height="20"/><rect class="px-3" x="90" y="10" width="20" height="20"/><rect class="px-0" x="110" y="10" width="20" height="20"/><rect class="px-3" x="130" y="10" width="20" height="20"/><rect class="px-3" x="30" y="30" width="20" height="20"/><rect class="px-0" x="50" y="30" width="20" height="20"/><rect class="px-3" x="70" y="30" width="20" height="20"/><rect class="px-0" x="90" y="30" width="20" height="20"/><rect class="px-3" x="110" y="30" width="20" height="20"/><rect class="px-0" x="130" y="30" width="20" height="20"/><rect class="px-0" x="30" y="50" width="20" height="20"/><rect class="px-3" x="50" y="50" width="20" height="20"/><rect class="px-0" x="70" y="50" width="20" height="20"/><rect class="px-3" x="90" y="50" width="20" height="20"/><rect class="px-0" x="110" y="50" width="20" height="20"/><rect class="px-3" x="130" y="50" width="20" height="20"/><rect class="px-3" x="30" y="70" width="20" height="20"/><rect class="px-0" x="50" y="70" width="20" height="20"/><rect class="px-3" x="70" y="70" width="20" height="20"/><rect class="px-0" x="90" y="70" width="20" height="20"/><rect class="px-3" x="110" y="70" width="20" height="20"/><rect class="px-0" x="130" y="70" width="20" height="20"/><rect class="px-0" x="30" y="90" width="20" height="20"/><rect class="px-3" x="50" y="90" width="20" height="20"/><rect class="px-0" x="70" y="90" width="20" height="20"/><rect class="px-3" x="90" y="90" width="20" height="20"/><rect class="px-0" x="110" y="90" width="20" height="20"/><rect class="px-3" x="130" y="90" width="20" height="20"/><rect class="px-3" x="30" y="110" width="20" height="20"/><rect class="px-0" x="50" y="110" width="20" height="20"/><rect class="px-3" x="70" y="110" width="20" height="20"/><rect class="px-0" x="90" y="110" width="20" height="20"/><rect class="px-3" x="110" y="110" width="20" height="20"/><rect class="px-0" x="130" y="110" width="20" height="20"/><rect class="ln-dim" x="30" y="10" width="120" height="120"/>
+</svg>
+<p class="en"><b>Checkerboard.</b> Corners at known places.</p>
+<p class="zh"><b>棋盤格。</b>角點位置已知。</p></div></div><figcaption><span class="en">Four test pictures that cost one line each.</span><span class="zh">四種測試影像，每種只需要一行程式就能產生。</span></figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Stage</span><span class="zh">階段</span></th><th scope="col"><span class="en">Test</span><span class="zh">測試</span></th><th scope="col"><span class="en">Expected result</span><span class="zh">預期結果</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Kernel</span><span class="zh">核</span></th><td><span class="en">Print it for size 5, σ = 5.</span><span class="zh">印出大小 5、σ = 5 的核。</span></td><td><span class="en">The weights add up to 1. The largest is 0.0433, a corner weight is 0.0369, a ratio of 0.85.</span><span class="zh">權重總和為 1。最大值為 0.0433，角落為 0.0369，比值為 0.85。</span></td></tr>
+<tr><th scope="row"><span class="en">Kernel</span><span class="zh">核</span></th><td><span class="en">Print it for size 10, σ = 5, centred on the middle of the array.</span><span class="zh">印出大小 10、σ = 5、以陣列正中央為中心的核。</span></td><td><span class="en">Four equal largest weights of 0.0135. Corner to largest: 0.45. If you chose another centre, work out what to expect.</span><span class="zh">四個相同的最大權重 0.0135，角落與最大值之比為 0.45。若你選擇其他中心，請自行推算預期值。</span></td></tr>
+<tr><th scope="row"><span class="en">Smoothing</span><span class="zh">平滑</span></th><td><span class="en">Constant picture with value 100.</span><span class="zh">數值為 100 的均勻影像。</span></td><td><span class="en">100 everywhere, also at the border. Look at it <em>before</em> the division by the maximum, which would hide a wrong sum.</span><span class="zh">處處為 100，邊界也一樣。請在除以最大值<em>之前</em>檢查，否則總和錯誤會被掩蓋。</span></td></tr>
+<tr><th scope="row"><span class="en">Smoothing</span><span class="zh">平滑</span></th><td><span class="en">One bright pixel.</span><span class="zh">單一亮點。</span></td><td><span class="en">A copy of the kernel at the place of the pixel, multiplied by its value.</span><span class="zh">在該像素的位置出現一份核，乘上亮點的數值。</span></td></tr>
+<tr><th scope="row"><span class="en">Gradient</span><span class="zh">梯度</span></th><td><span class="en">Constant picture.</span><span class="zh">均勻影像。</span></td><td><span class="en">Magnitude 0 everywhere, and no NaN in the direction.</span><span class="zh">強度處處為 0，方向中沒有 NaN。</span></td></tr>
+<tr><th scope="row"><span class="en">Gradient</span><span class="zh">梯度</span></th><td><span class="en">Step from 0 to 100, not smoothed.</span><span class="zh">未經平滑、由 0 到 100 的階梯。</span></td><td><span class="en">Magnitude 400 in the two columns beside the edge with the usual 1-2-1 weights, or 50 if you divide by 8. Zero elsewhere. One single direction.</span><span class="zh">使用一般的 1-2-1 權重時，邊緣兩側的兩行（column）強度為 400；若除以 8 則為 50。其餘為零，方向只有一個。</span></td></tr>
+<tr><th scope="row"><span class="en">Gradient</span><span class="zh">梯度</span></th><td><span class="en">Brightness ramp that grows by 1 per pixel.</span><span class="zh">每像素增加 1 的亮度斜坡。</span></td><td><span class="en">8, or 1 if you divide by 8, away from the border.</span><span class="zh">邊界以外處處為 8；若除以 8 則為 1。</span></td></tr>
+<tr><th scope="row"><span class="en">Gradient</span><span class="zh">梯度</span></th><td><span class="en">The step with dark and bright exchanged.</span><span class="zh">明暗對調的階梯。</span></td><td><span class="en">Same magnitude, direction changed by 180°.</span><span class="zh">強度相同，方向相差 180°。</span></td></tr>
+<tr><th scope="row"><span class="en">Response</span><span class="zh">響應</span></th><td><span class="en">Step.</span><span class="zh">階梯。</span></td><td><span class="en">Never above zero, apart from rounding.</span><span class="zh">除了捨入誤差，不會大於零。</span></td></tr>
+<tr><th scope="row"><span class="en">Response</span><span class="zh">響應</span></th><td><span class="en">The gradients of the <a href="../chapters/05-corner-detection.html#worked-example">worked example in Chapter 5</a>, a 3 × 3 window with weights 1.</span><span class="zh">使用<a href="../chapters/05-corner-detection.html#worked-example">第 5 章手算例題</a>的梯度，3 × 3 視窗、權重為 1。</span></td><td><span class="en">7375 at the centre with $k=0.05$, and 7775 with $k=0.04$.</span><span class="zh">中心為 7375（$k=0.05$）；$k=0.04$ 時為 7775。</span></td></tr>
+<tr><th scope="row"><span class="en">NMS</span><span class="zh">NMS 抑制</span></th><td><span class="en">A map of zeros with one positive value in row 20, column 60.</span><span class="zh">全為零、只有第 20 列第 60 行（row 20, column 60）為正的圖。</span></td><td><span class="en">Exactly one point, (20, 60), for every window size. Plotted over the map it lies on the bright pixel.</span><span class="zh">不論視窗大小，都只有一個點 (20, 60)。疊在圖上時，正好落在亮點上。</span></td></tr>
+<tr><th scope="row"><span class="en">NMS</span><span class="zh">NMS 抑制</span></th><td><span class="en">The same map with windows 3 and 30.</span><span class="zh">同一張響應圖，視窗 3 與 30。</span></td><td><span class="en">Every point found with 30 is also found with 3, if both use the same threshold and rule for equal values.</span><span class="zh">在相同閾值與相等規則下，以 30 找到的每個點，用 3 也都找得到。</span></td></tr>
+<tr><th scope="row"><span class="en">Everything</span><span class="zh">整體流程</span></th><td><span class="en">Checkerboard of 8 × 8 squares with 50 pixels each, kernel 10, summation window between 3 and 15, suppression window 30, threshold 0.1 of the largest response.</span><span class="zh">8 × 8 格、每格 50 像素的棋盤格，核大小 10，加總視窗 3 到 15，抑制視窗 30，閾值為最大響應的 0.1 倍。</span></td><td><span class="en">49 marks, one at each inner crossing and none at the border, if your rule keeps one of several equal values. Then use suppression window 3 and explain the number you get.</span><span class="zh">若你的規則在數值相等時只保留一個，應有 49 個標記：每個內部交叉點各一個，邊界上沒有。接著把抑制視窗改為 3，並解釋得到的數量。</span></td></tr>
+</tbody></table></div>
+<div class="note">
+<h4><span class="en">Convolution flips the kernel</span><span class="zh">卷積會翻轉核</span></h4>
+<p class="en"><code>convolve</code> turns the kernel by 180° before it is applied. A symmetric Gaussian does not change, a Sobel kernel changes its sign. Check on the step which way your direction points, and think about whether a later stage would notice the difference.</p>
+<p class="zh"><code>convolve</code> 會先把核旋轉 180° 再套用。對稱的高斯核不受影響，Sobel 核則會改變正負號。請用階梯影像檢查你的方向指向哪一邊，並想想後面的階段是否會察覺差異。</p>
+</div>
+</section>
+
+<section id="debugging" data-slides="13-16">
+<h2><span class="en">Common mistakes and how to find them</span><span class="zh">常見錯誤與除錯</span></h2>
+<p class="en">When the final picture is wrong, do not tune the threshold first. Look at the output of each stage in order, print shape, type, minimum and maximum, and stop at the first stage that surprises you.</p>
+<p class="zh">最後的影像不對時，不要先調整閾值。請依序檢查每個階段的輸出，印出形狀、型別、最小值與最大值，並停在第一個不符預期的階段。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">What you see</span><span class="zh">看到的現象</span></th><th scope="col"><span class="en">Where to look</span><span class="zh">檢查哪裡</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Error in the first <code>cvtColor</code> (unsupported data type or empty source)</span><span class="zh">第一個 <code>cvtColor</code> 就出錯（不支援的資料型別，或來源為空）</span></th><td><span class="en">The photograph was not read. <code>cv2.imread</code> returns <code>None</code> for a wrong path instead of stopping, and the copy in line 18 hides this. In which folder did you start the program?</span><span class="zh">照片沒有讀進來。路徑錯誤時 <code>cv2.imread</code> 只會傳回 <code>None</code> 而不會停止，第 18 行的複製又掩蓋了這件事。你是在哪個資料夾啟動程式的？</span></td></tr>
+<tr><th scope="row"><span class="en">“takes 1 positional argument but 2 were given”</span><span class="zh">出現「takes 1 positional argument but 2 were given」</span></th><td><span class="en">Definition and call do not agree; see the first table under <a href="#setup">Files and set-up</a>.</span><span class="zh">定義與呼叫不一致，請見<a href="#setup">檔案與環境設定</a>的第一張表。</span></td></tr>
+<tr><th scope="row"><span class="en">No error, but image files are missing or old</span><span class="zh">沒有錯誤，但影像檔不存在或是舊的</span></th><td><span class="en">Folder names, and the return value of <code>cv2.imwrite</code>.</span><span class="zh">資料夾名稱，以及 <code>cv2.imwrite</code> 的傳回值。</span></td></tr>
+<tr><th scope="row"><span class="en">The smoothed picture has steps in smooth areas, or strange dark patches</span><span class="zh">平滑影像的漸層處出現階梯，或有奇怪的暗塊</span></th><td><span class="en">The number type of the input to <code>convolve</code>, and the sum of the kernel. What can happen when a result exceeds 255 in an 8-bit array?</span><span class="zh"><code>convolve</code> 輸入的數值型別，以及核的總和。8 位元陣列中，結果超過 255 會怎麼樣？</span></td></tr>
+<tr><th scope="row"><span class="en">Half of the direction image is black</span><span class="zh">方向圖有一半是黑色</span></th><td><span class="en">Minimum of the array before saving.</span><span class="zh">儲存之前陣列的最小值。</span></td></tr>
+<tr><th scope="row"><span class="en">Direction is noise in the sky or on walls</span><span class="zh">天空或牆面的方向影像看起來像雜訊</span></th><td><span class="en">How reliable is an angle where the magnitude is close to zero? Slide 9 has a remark on this.</span><span class="zh">強度接近零時，角度有多可靠？第 9 頁有相關的提示。</span></td></tr>
+<tr><th scope="row"><span class="en">The response is zero or negative everywhere</span><span class="zh">響應處處為零或負值</span></th><td><span class="en">The step that gives $M$ more than one gradient to work with.</span><span class="zh">讓 $M$ 能涵蓋不只一個梯度的那個步驟。</span></td></tr>
+<tr><th scope="row"><span class="en">Response is positive in odd places, although the gradient looks right</span><span class="zh">梯度看起來正確，響應卻在奇怪的地方為正</span></th><td><span class="en">What exactly was passed as the direction: an angle, or a picture of an angle? Degrees or radians?</span><span class="zh">傳入的方向究竟是什麼：角度，還是角度的圖？是度還是弧度？</span></td></tr>
+<tr><th scope="row"><span class="en">No marks at all, or marks everywhere</span><span class="zh">完全沒有標記，或到處都是標記</span></th><td><span class="en">Compare the threshold with the range of the response. Then look for NaN, since every “larger” or “smaller” comparison with NaN is false.</span><span class="zh">把閾值與響應的範圍相比，再檢查是否有 NaN，因為與 NaN 做任何大小比較都是 false。</span></td></tr>
+<tr><th scope="row"><span class="en">Marks look mirrored at the diagonal</span><span class="zh">標記像是沿對角線翻轉</span></th><td><span class="en">The order of row and column.</span><span class="zh">列（row）與行（column）的順序。</span></td></tr>
+<tr><th scope="row"><span class="en">Clusters of marks on one corner</span><span class="zh">一個角點上有一團標記</span></th><td><span class="en">Suppression window and the rule for equal values.</span><span class="zh">抑制視窗與相等數值的規則。</span></td></tr>
+<tr><th scope="row"><span class="en">Marks along straight edges</span><span class="zh">標記沿著直線邊緣排列</span></th><td><span class="en">The sign of the response there, and what the threshold is relative to. Then zoom in: is the edge really straight at pixel level?</span><span class="zh">該處響應的正負號，以及閾值相對於什麼。接著放大觀察：在像素層級上，邊緣真的是直的嗎？</span></td></tr>
+<tr><th scope="row"><span class="en">Marks along the border of the rotated picture</span><span class="zh">旋轉影像的邊界上有標記</span></th><td><span class="en"><a href="#fig-canvas">The figure of the canvas</a>. Are these corners of the scene?</span><span class="zh"><a href="#fig-canvas">畫布示意圖</a>。這些是場景中的角點嗎？</span></td></tr>
+<tr><th scope="row"><span class="en">The program takes minutes</span><span class="zh">程式要跑好幾分鐘</span></th><td><span class="en">Count the operations: pixels × window pixels. Which pixels do not need a comparison at all? Develop on a small crop.</span><span class="zh">估算運算量：像素數 × 視窗像素數。哪些像素根本不需要比較？開發時先用小範圍的裁切影像。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="report" data-slides="11">
+<h2><span class="en">The four report questions</span><span class="zh">四個報告問題</span></h2>
+<p class="en">Each answer needs three parts: what you see in your images, why it happens, and how sure you can be. Refer to your images by number and point to a place in them. A close-up of the same region in both images says more than two full pictures. The prompts below are for thinking; they are not a list to answer one by one.</p>
+<p class="zh">每個答案都需要三個部分：你在影像中看到什麼、為什麼會這樣，以及你有多大把握。請以編號引用影像，並指出其中的位置。兩張影像同一區域的局部放大，比兩張完整影像更有說服力。以下提示是用來思考的，不需要逐條作答。</p>
+<h3><span class="en">a. Kernel size, smoothing and edges</span><span class="zh">a. 核大小、平滑與邊緣</span></h3>
+<ul>
+<li><span class="en">σ is the same for both sizes. So what does change between them? Use numbers from your own two kernels.</span><span class="zh">兩種大小的 σ 相同，那麼改變的究竟是什麼？請用你自己的兩個核的數值說明。</span></li>
+<li><span class="en">Choose a thin line, a strong edge and a textured area. What happens to each of them?</span><span class="zh">選一條細線、一個強邊緣和一塊紋理區域，它們各自發生了什麼變化？</span></li>
+<li><span class="en">Both magnitude images were divided by their own maximum. Which comparisons are still fair?</span><span class="zh">兩張強度圖都除以各自的最大值，哪些比較仍然公平？</span></li>
+</ul>
+<h3><span class="en">b. Window 3 × 3 and 30 × 30</span><span class="zh">b. 視窗 3 × 3 與 30 × 30</span></h3>
+<ul>
+<li><span class="en">Which window did you vary, and in which step does it work?</span><span class="zh">你改變的是哪個視窗？它在哪個步驟起作用？</span></li>
+<li><span class="en">How large is 30 pixels in the photograph? Compare it with a letter or a window of the building.</span><span class="zh">在照片中 30 像素有多大？請與一個文字或建築物的一扇窗比較。</span></li>
+<li><span class="en">Compare number, spacing and position of the marks. Which of them did you expect to change?</span><span class="zh">比較標記的數量、間距與位置。你原本預期哪些會改變？</span></li>
+</ul>
+<h3><span class="en">c. Non-maximum suppression</span><span class="zh">c. 非極大值抑制</span></h3>
+<ul>
+<li><span class="en">Make one extra picture: all pixels above the threshold, before suppression. What does the surrounding of one corner look like?</span><span class="zh">多做一張圖：抑制之前所有超過閾值的像素。單一角點附近是什麼樣子？</span></li>
+<li><span class="en">Could a higher threshold replace this step? Try it, and look at the weak corners.</span><span class="zh">提高閾值能取代這個步驟嗎？試試看，並觀察較弱的角點。</span></li>
+<li><span class="en">What would later steps, such as matching, do with several marks per corner?</span><span class="zh">若一個角點有多個標記，後續步驟（例如匹配）會如何？</span></li>
+</ul>
+<h3><span class="en">d. Rotated and scaled pictures</span><span class="zh">d. 旋轉與縮放的影像</span></h3>
+<ul>
+<li><span class="en">How do you decide that a mark in one picture and a mark in the other show the same corner? Counting marks is not enough.</span><span class="zh">如何判斷兩張影像中的標記代表同一個角點？只計算數量並不夠。</span></li>
+<li><span class="en">Which parameters stayed fixed in pixels when the content became smaller?</span><span class="zh">內容變小時，哪些參數以像素計仍保持不變？</span></li>
+<li><span class="en">What does rotation do to the entries of $M$, and what to $\det M$ and $\tr M$? <a href="../chapters/05-corner-detection.html#invariance">Chapter 5</a> has the tools for an argument.</span><span class="zh">旋轉對 $M$ 的元素有何影響？對 $\det M$ 與 $\tr M$ 呢？<a href="../chapters/05-corner-detection.html#invariance">第 5 章</a>提供了論證所需的工具。</span></li>
+<li><span class="en">Separate the property of the method from effects of resampling, the black areas and the cut corners. If theory and your pictures disagree, say so and look for the reason.</span><span class="zh">請區分方法本身的性質與重新取樣、黑色區域、切掉的角所造成的影響。若理論與影像不一致，請寫出來並找出原因。</span></li>
+</ul>
+</section>
+
+<section id="hand-in" data-slides="2, 12, 17-18">
+<h2><span class="en">Before you hand in</span><span class="zh">繳交前檢查</span></h2>
+<ul>
+<li><span class="en">The folder has the layout shown above. All ten images are in their folders and come from the final version of the code.</span><span class="zh">資料夾結構與上方相同。十張影像都在各自的資料夾中，而且由最終版本的程式產生。</span></li>
+<li><span class="en">You unpacked the .zip file into a new, empty folder, ran <code>python hw2.py</code> there, and it finished without errors.</span><span class="zh">把 .zip 解壓縮到全新的空資料夾，在其中執行 <code>python hw2.py</code>，能順利完成且沒有錯誤。</span></li>
+<li><span class="en">The program displays the images as well as saving them.</span><span class="zh">程式除了儲存影像，也會顯示影像。</span></li>
+<li><span class="en">No function from the forbidden list is left, not even in unused code or imports.</span><span class="zh">沒有留下任何禁用函式，未使用的程式碼與 import 中也沒有。</span></li>
+<li><span class="en">The code is your own and has comments where you took a decision.</span><span class="zh">程式碼是自己寫的，並在做出決定的地方加上註解。</span></li>
+<li><span class="en">The report is a PDF, answers a to d, and shows the images it talks about with their settings.</span><span class="zh">報告為 PDF，回答 a 到 d，並附上所討論的影像與其設定。</span></li>
+</ul>
+<h3><span class="en">The README</span><span class="zh">README 檔</span></h3>
+<p class="en">Someone who has never seen your code should be able to run it from the README alone. The <a href="https://github.com/Rossi-Laboratory/Course-Lectures/blob/main/Computer%20Vision/Assignment2/README.md">README in the repository</a> shows the expected form. It should contain:</p>
+<p class="zh">從未看過你程式的人，只憑 README 就應該能執行。<a href="https://github.com/Rossi-Laboratory/Course-Lectures/blob/main/Computer%20Vision/Assignment2/README.md">儲存庫中的 README</a> 示範了預期的格式。內容應包含：</p>
+<ul>
+<li><span class="en">the libraries with the versions you used, and the Python version;</span><span class="zh">使用的函式庫與版本，以及 Python 版本；</span></li>
+<li><span class="en">the files, the command to run, and what the program writes into which folder;</span><span class="zh">檔案說明、執行指令，以及程式會把什麼寫入哪個資料夾；</span></li>
+<li><span class="en">the functions, each with input and output;</span><span class="zh">各個函式及其輸入與輸出；</span></li>
+<li><span class="en">your decisions: number format, unit of the angle, both window sizes, meaning of the threshold, rule for equal values;</span><span class="zh">你的決定：數值格式、角度單位、兩個視窗的大小、閾值的意義、相等數值的規則；</span></li>
+<li><span class="en">every change you made to the starter files outside the TODO parts, with the reason.</span><span class="zh">在 TODO 範圍之外對起始檔案所做的每項修改與理由。</span></li>
+</ul>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考資料</span></h2>
+<ul class="refs" data-bi>
+<li>C. Harris and M. Stephens. A Combined Corner and Edge Detector. Alvey Vision Conference, 1988. <a href="https://doi.org/10.5244/C.2.23">doi:10.5244/C.2.23</a></li>
+<li>SciPy documentation. <a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.ndimage.convolve.html">scipy.ndimage.convolve</a></li>
+<li>SciPy documentation. <a href="https://docs.scipy.org/doc/scipy/release/1.8.0-notes.html">SciPy 1.8.0 release notes</a> (deprecated namespaces)</li>
+<li>OpenCV documentation. <a href="https://docs.opencv.org/4.x/d4/da8/group__imgcodecs.html">Image file reading and writing</a></li>
+<li>OpenCV documentation. <a href="https://docs.opencv.org/4.x/da/d54/group__imgproc__transform.html">Geometric image transformations</a></li>
+<li>NumPy documentation. <a href="https://numpy.org/doc/stable/reference/generated/numpy.max.html">numpy.max</a> (treatment of NaN)</li>
+<li>Rossi Laboratory. <a href="https://github.com/Rossi-Laboratory/Course-Lectures/tree/main/Computer%20Vision/Assignment2">Computer Vision, Assignment2</a> (starter files)</li>
+</ul>
+<p class="en">This page follows the slides of assignment 2. All figures were drawn for this site. The remarks on the starter files come from reading the code and the documentation; the code was not run.</p>
+<p class="zh">本頁依作業 2 的投影片編寫，所有圖片皆為本網站重新繪製。關於起始檔案的說明來自閱讀程式碼與官方文件，並未實際執行。</p>
+</section>
+
+</main>
+</body>
+</html>

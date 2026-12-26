@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="角點偵測｜電腦視覺">Corner Detection | Computer Vision</title>
+<meta name="description" content="Structure tensor, Harris detector, scale space and SIFT, with interactive figures." data-zh-content="結構張量、Harris 偵測器、尺度空間與 SIFT，附互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('cv.lang');t=localStorage.getItem('cv.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/05-corner-detection.js"></script>
+</head>
+<body data-page="05-corner-detection">
+<main id="main" style="--ch:5">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 5</span><span class="zh">第 5 章</span></p>
+<h1><span class="en">Corner Detection</span><span class="zh">角點偵測</span></h1>
+<p class="en lead">Some points in an image can be found again after the camera moves, and most cannot. This chapter explains which points those are, derives the Harris detector from one simple question about a sliding window, and then follows the idea to scale space and SIFT.</p>
+<p class="zh lead">相機移動之後，影像中有些點能夠再次找到，大多數則不行。本章說明哪些點具有這種性質，從一個關於滑動視窗的簡單問題推導出 Harris 偵測器，再延伸到尺度空間與 SIFT。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Explain why corners can be localised in two directions while edges cannot.</span><span class="zh">說明為什麼角點能在兩個方向上定位，邊緣卻不行。</span></li>
+<li><span class="en">Derive the structure tensor from the window-shift error, and state where each approximation is made.</span><span class="zh">從視窗位移誤差推導結構張量，並指出每一步近似。</span></li>
+<li><span class="en">Read flat, edge and corner regions from two eigenvalues, and compute the Harris response by hand.</span><span class="zh">由兩個特徵值判讀平坦、邊緣與角點，並能手算 Harris 響應。</span></li>
+<li><span class="en">Predict how the detector reacts to rotation, brightness, contrast and scale changes.</span><span class="zh">預測偵測器對旋轉、亮度、對比度與尺度變化的反應。</span></li>
+<li><span class="en">Explain how the characteristic scale is found with LoG and DoG, and how SIFT builds on it.</span><span class="zh">說明如何用 LoG 與 DoG 找出特徵尺度，以及 SIFT 如何以此為基礎。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Image gradients and Gaussian smoothing (<a href="04-edge-detection.html">Chapter 4</a>); eigenvalues of a 2 × 2 symmetric matrix.</p>
+<p class="zh"><b>先備知識</b>影像梯度與高斯平滑（<a href="04-edge-detection.html">第 4 章</a>），以及 2 × 2 對稱矩陣的特徵值。</p></div>
+<div><p class="en"><b>Related assignment</b><a href="../assignments/hw2.html">HW2, Harris Corner Detection</a></p>
+<p class="zh"><b>相關作業</b><a href="../assignments/hw2.html">HW2，Harris 角點偵測</a></p></div>
+</div>
+</section>
+
+<section id="why-corners" data-slides="1-10">
+<h2><span class="en">Why corners matter</span><span class="zh">為什麼需要角點</span></h2>
+<p class="en">Suppose you photograph a mountain twice from slightly different positions and want to join the two pictures. You need pairs of points that show the same piece of rock. A pixel in the sky is useless, because it looks like all its neighbours. A pixel on the ridge line is better, but you can slide along the ridge and still see nearly the same thing. A point where the ridge turns sharply is what you want: there is only one position where it fits.</p>
+<p class="zh">假設你從稍微不同的位置拍了兩張山的照片，想把它們接起來。你需要成對的點，而且兩點都指向同一塊岩石。天空中的像素沒有用，因為它和周圍的像素看起來都一樣。稜線上的像素好一些，但沿著稜線滑動，看到的幾乎還是同樣的內容。真正適合的是稜線急轉彎的地方：只有一個位置能夠吻合。</p>
+<p class="en">That is the reason corners, rather than edges, are used for tracking, image alignment, camera calibration and three-dimensional reconstruction. They are the first features in this course that pin down a position in <em>both</em> image directions.</p>
+<p class="zh">這就是追蹤、影像對齊、相機校正與三維重建採用角點而不用邊緣的原因。在本課程中，角點是第一種能在影像的<em>兩個</em>方向上都確定位置的特徵。</p>
+<figure class="fig" id="fig-levels"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 150" role="img" aria-label="Levels of reasoning in vision, from images to scenes, with the lecture topics that cover them" data-zh-aria-label="視覺推論的層次：由影像到場景，以及對應的課程主題">
+<rect class="f-panel" x="10" y="14" width="86" height="36"/><text x="53" y="37" class="en t-mid">Images</text><text x="53" y="37" class="zh t-mid">影像</text><path class="ln-dim" d="M98 32L109 32M104.5 29.8L109 32L104.5 34.2"/><rect class="f-panel" x="111" y="14" width="86" height="36"/><text x="154" y="37" class="en t-mid">Pixels</text><text x="154" y="37" class="zh t-mid">像素</text><path class="ln-dim" d="M199 32L210 32M205.5 29.8L210 32L205.5 34.2"/><rect class="f-panel" x="212" y="14" width="86" height="36"/><text x="255" y="37" class="en t-mid">Edges</text><text x="255" y="37" class="zh t-mid">邊緣</text><path class="ln-dim" d="M300 32L311 32M306.5 29.8L311 32L306.5 34.2"/><rect class="s-a" x="313" y="14" width="86" height="36"/><text x="356" y="37" class="en t-mid t-b">Corners</text><text x="356" y="37" class="zh t-mid t-b">角點</text><path class="ln-dim" d="M401 32L412 32M407.5 29.8L412 32L407.5 34.2"/><rect class="f-panel" x="414" y="14" width="86" height="36"/><text x="457" y="37" class="en t-mid">Lines</text><text x="457" y="37" class="zh t-mid">直線</text><path class="ln-dim" d="M502 32L513 32M508.5 29.8L513 32L508.5 34.2"/><rect class="f-panel" x="515" y="14" width="86" height="36"/><text x="558" y="37" class="en t-mid">Objects</text><text x="558" y="37" class="zh t-mid">物體</text><path class="ln-dim" d="M603 32L614 32M609.5 29.8L614 32L609.5 34.2"/><rect class="f-panel" x="616" y="14" width="86" height="36"/><text x="659" y="37" class="en t-mid">Scenes</text><text x="659" y="37" class="zh t-mid">場景</text><path class="ln-dim" d="M10 69v6h178v-6"/><text x="99" y="93" class="en t-mid t-dim t-sm">formation, intensity</text><text x="99" y="93" class="zh t-mid t-dim t-sm">影像形成、強度轉換</text><path class="ln-dim" d="M212 69v6h278v-6"/><text x="351" y="93" class="en t-mid t-dim t-sm">image features</text><text x="351" y="93" class="zh t-mid t-dim t-sm">影像特徵</text><path class="ln-dim" d="M414 106v6h177v-6"/><text x="502.5" y="130" class="en t-mid t-dim t-sm">segmentation, detection</text><text x="502.5" y="130" class="zh t-mid t-dim t-sm">分割、偵測</text><path class="ln-dim" d="M515 69v6h188v-6"/><text x="609" y="93" class="en t-mid t-dim t-sm">image understanding</text><text x="609" y="93" class="zh t-mid t-dim t-sm">影像理解</text>
+</svg>
+</div><figcaption><span class="en">From pixels to scenes. Corners sit between single pixels and whole objects: small enough to compute directly, distinctive enough to recognise again.</span><span class="zh">從像素到場景。角點介於單一像素與完整物體之間：小到可以直接計算，又獨特到能夠再次認出。</span></figcaption></figure>
+<h3><span class="en">Edges have one gradient direction, corners have several</span><span class="zh">邊緣只有一個梯度方向，角點有好幾個</span></h3>
+<p class="en">In Chapter 4 an edge was a place where the gradient magnitude has a maximum. Along a straight edge, all gradients point the same way. At a corner two edges meet, so a small neighbourhood contains gradients with clearly different directions. How can this variation be measured?</p>
+<p class="zh">第 4 章把邊緣定義為梯度強度的極大值。沿著一條直線邊緣，所有梯度都指向同一方向。角點是兩條邊緣交會之處，因此小鄰域內會有方向明顯不同的梯度。這種變化該如何量測？</p>
+<p class="en">The average gradient is not enough. In the figure below, the diagonal edge and the corner have exactly the same mean of $f_x$ and $f_y$.</p>
+<p class="zh">只看平均梯度並不夠。下圖中，斜向邊緣與角點的 $f_x$ 與 $f_y$ 平均值完全相同。</p>
+<figure class="fig" id="fig-average"><div class="fig-row" style="--min:9.6rem"><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="A diagonal edge with parallel gradient arrows" data-zh-aria-label="斜向邊緣，梯度箭頭互相平行">
+<rect class="px-3" x="20" y="5" width="160" height="160"/><path class="px-0" d="M20 5H180L20 165Z"/><path class="ln-2" d="M50 135L68 153M66 147.3L68 153L62.3 151"/><path class="ln-2" d="M80 105L98 123M96 117.3L98 123L92.3 121"/><path class="ln-2" d="M110 75L128 93M126 87.3L128 93L122.3 91"/><path class="ln-2" d="M140 45L158 63M156 57.3L158 63L152.3 61"/>
+</svg>
+<p class="en"><b>Diagonal edge.</b> Every gradient has the same direction.</p>
+<p class="zh"><b>斜向邊緣。</b>所有梯度方向相同。</p>
+</div><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="Gradients of the diagonal edge form one cluster" data-zh-aria-label="斜向邊緣的梯度聚成一群">
+<path class="ln-dim" d="M20 85H180M100 10V160"/><path class="ln-dim" d="M20 85L184 85M179.5 82.8L184 85L179.5 87.2"/><path class="ln-dim" d="M100 160L100 8M97.8 12.5L100 8L102.2 12.5"/><text x="178" y="104" class="t-i t-mid" data-bi>f<tspan dy="4" font-size="11">x</tspan></text><text x="108" y="20" class="t-i" data-bi>f<tspan dy="4" font-size="11">y</tspan></text><circle class="f-1" cx="130" cy="57" r="3.4"/><circle class="f-1" cx="128.2" cy="58.6" r="3.4"/><circle class="f-1" cx="130.3" cy="53.6" r="3.4"/><circle class="f-1" cx="132.5" cy="60.3" r="3.4"/><circle class="f-1" cx="125.3" cy="56.2" r="3.4"/><circle class="f-1" cx="134.5" cy="54.1" r="3.4"/><circle class="f-1" cx="128.5" cy="62.7" r="3.4"/><circle class="f-1" cx="127.1" cy="51.4" r="3.4"/><circle class="f-1" cx="136.4" cy="59.3" r="3.4"/><circle class="f-1" cx="123.3" cy="59.8" r="3.4"/><circle class="f-1" cx="133.2" cy="50.1" r="3.4"/><circle class="f-1" cx="132.4" cy="64.6" r="3.4"/><circle class="f-1" cx="122.8" cy="52.8" r="3.4"/><circle class="f-1" cx="138.5" cy="55.1" r="3.4"/><path class="ln-2" d="M125 52l10 10M135 52l-10 10"/><text x="142" y="50" class="en t-2">mean</text><text x="142" y="50" class="zh t-2">平均</text>
+</svg>
+<p class="en">One cluster in the gradient plane.</p>
+<p class="zh">在梯度平面上只有一群。</p>
+</div><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="A corner with gradient arrows in two directions" data-zh-aria-label="角點，梯度箭頭有兩個方向">
+<rect class="px-3" x="20" y="5" width="160" height="160"/><path class="px-0" d="M20 5H100V85H20Z"/><path class="ln-2" d="M92 20L120 20M114.6 17.4L120 20L114.6 22.6"/><path class="ln-2" d="M34 77L34 105M36.6 99.6L34 105L31.4 99.6"/><path class="ln-2" d="M92 44L120 44M114.6 41.4L120 44L114.6 46.6"/><path class="ln-2" d="M56 77L56 105M58.6 99.6L56 105L53.4 99.6"/><path class="ln-2" d="M92 68L120 68M114.6 65.4L120 68L114.6 70.6"/><path class="ln-2" d="M78 77L78 105M80.6 99.6L78 105L75.4 99.6"/>
+</svg>
+<p class="en"><b>Corner.</b> Two directions in one small area.</p>
+<p class="zh"><b>角點。</b>小範圍內有兩個方向。</p>
+</div><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="Gradients of the corner form two clusters" data-zh-aria-label="角點的梯度分成兩群">
+<path class="ln-dim" d="M20 85H180M100 10V160"/><path class="ln-dim" d="M20 85L184 85M179.5 82.8L184 85L179.5 87.2"/><path class="ln-dim" d="M100 160L100 8M97.8 12.5L100 8L102.2 12.5"/><text x="178" y="104" class="t-i t-mid" data-bi>f<tspan dy="4" font-size="11">x</tspan></text><text x="108" y="20" class="t-i" data-bi>f<tspan dy="4" font-size="11">y</tspan></text><circle class="f-1" cx="160" cy="85" r="3.4"/><circle class="f-1" cx="158.2" cy="86.7" r="3.4"/><circle class="f-1" cx="160.3" cy="81.5" r="3.4"/><circle class="f-1" cx="162.6" cy="88.4" r="3.4"/><circle class="f-1" cx="155.1" cy="84.1" r="3.4"/><circle class="f-1" cx="164.7" cy="82" r="3.4"/><circle class="f-1" cx="158.4" cy="90.9" r="3.4"/><circle class="f-1" cx="157" cy="79.2" r="3.4"/><circle class="f-1" cx="100" cy="29" r="3.4"/><circle class="f-1" cx="98.2" cy="30.7" r="3.4"/><circle class="f-1" cx="100.3" cy="25.5" r="3.4"/><circle class="f-1" cx="102.6" cy="32.4" r="3.4"/><circle class="f-1" cx="95.1" cy="28.1" r="3.4"/><circle class="f-1" cx="104.7" cy="26" r="3.4"/><circle class="f-1" cx="98.4" cy="34.9" r="3.4"/><circle class="f-1" cx="97" cy="23.2" r="3.4"/><path class="ln-2" d="M125 52l10 10M135 52l-10 10"/><text x="142" y="50" class="en t-2">mean</text><text x="142" y="50" class="zh t-2">平均</text>
+</svg>
+<p class="en">Two clusters, with the same mean as before.</p>
+<p class="zh">分成兩群，平均值卻與前者相同。</p>
+</div></div><figcaption><span class="en">The mean gradient (cross) cannot tell the two patches apart. The spread of the points can. (Here $f_y$ is positive when brightness grows downwards and is drawn upwards.)</span><span class="zh">平均梯度（叉號）無法分辨這兩個區塊，點的散布情形則可以。（此處 $f_y$ 在往下變亮時為正，圖中畫在上方。）</span></figcaption></figure>
+<p class="en">What separates them is the <em>spread</em> of the gradients. The second moments, collected in a 2 × 2 matrix, describe that spread:</p>
+<p class="zh">兩者的差別在於梯度的<em>散布</em>。把二階動差整理成一個 2 × 2 矩陣，就能描述這種散布：</p>
+<div class="eq">$$C=\begin{bmatrix}\sum f_x^2 &amp; \sum f_x f_y\\[2pt] \sum f_x f_y &amp; \sum f_y^2\end{bmatrix},\qquad f_x=\frac{\partial f}{\partial x},\quad f_y=\frac{\partial f}{\partial y}$$</div>
+<p class="en">The sums run over a local neighbourhood. This looks like a covariance matrix, but the mean is <em>not</em> subtracted, so the proper name is second-moment matrix or <em>structure tensor</em>. The distinction matters: on a perfectly straight edge all gradients are equal, their covariance would be zero, and an edge would look the same as a flat region. Sections 5.4 and 5.5 show that this matrix is not just a plausible choice. It follows from a precise question.</p>
+<p class="zh">求和範圍是局部鄰域。這個矩陣看起來像共變異數矩陣，但<em>沒有</em>減去平均值，因此正確名稱是二階動差矩陣，也就是<em>結構張量</em>。這個差別很重要：在完美的直線邊緣上，所有梯度都相同，共變異數會是零，邊緣就會和平坦區域無法區分。第 5.4 與 5.5 節會說明，這個矩陣並不只是一個看似合理的選擇，而是由一個明確的問題推導出來的。</p>
+</section>
+
+<section id="local-features" data-slides="11-15">
+<h2><span class="en">Detect, describe, match</span><span class="zh">偵測、描述、匹配</span></h2>
+<p class="en">Corners are usually one part of a longer process with three stages.</p>
+<p class="zh">角點通常是三階段流程中的一部分。</p>
+<figure class="fig" id="fig-pipeline"><div class="fig-row" style="--min:15rem"><div>
+<svg viewBox="0 0 240 160" role="img" aria-label="Step 1: interest points marked in a picture" data-zh-aria-label="步驟一：在影像上標出興趣點">
+<g transform="translate(45 28)"><path class="px-2" d="M0 0H150V104H0Z"/><path class="px-1" d="M0 104L48 26L82 74L106 46L150 104Z"/></g><circle class="f-paper" cx="93" cy="54" r="6.5"/><circle class="f-2" cx="93" cy="54" r="4.5"/><circle class="f-paper" cx="127" cy="102" r="6.5"/><circle class="f-2" cx="127" cy="102" r="4.5"/><circle class="f-paper" cx="151" cy="74" r="6.5"/><circle class="f-2" cx="151" cy="74" r="4.5"/><circle class="f-paper" cx="70" cy="96" r="6.5"/><circle class="f-2" cx="70" cy="96" r="4.5"/><circle class="f-paper" cx="172" cy="98" r="6.5"/><circle class="f-2" cx="172" cy="98" r="4.5"/>
+</svg>
+<p class="en"><b>1. Detect.</b> Find interest points in each image on its own.</p>
+<p class="zh"><b>1. 偵測。</b>在每張影像中各自找出興趣點。</p>
+</div><div>
+<svg viewBox="0 0 240 160" role="img" aria-label="Step 2: a vector describes the region around a point" data-zh-aria-label="步驟二：以向量描述點周圍的區域">
+<g transform="translate(8 28)"><path class="px-2" d="M0 0H150V104H0Z"/><path class="px-1" d="M0 104L48 26L82 74L106 46L150 104Z"/></g><rect class="ln-2" x="36" y="34" width="40" height="40"/><path class="ln-2" d="M80 54L172 54M165.7 51L172 54L165.7 57"/><rect class="f-panel2" x="180" y="22" width="50" height="11"/><rect class="f-1" x="180" y="22" width="25" height="11"/><rect class="f-panel2" x="180" y="36" width="50" height="11"/><rect class="f-1" x="180" y="36" width="45" height="11"/><rect class="f-panel2" x="180" y="50" width="50" height="11"/><rect class="f-1" x="180" y="50" width="15" height="11"/><rect class="f-panel2" x="180" y="64" width="50" height="11"/><rect class="f-1" x="180" y="64" width="35" height="11"/><rect class="f-panel2" x="180" y="78" width="50" height="11"/><rect class="f-1" x="180" y="78" width="50" height="11"/><rect class="f-panel2" x="180" y="92" width="50" height="11"/><rect class="f-1" x="180" y="92" width="10" height="11"/><rect class="f-panel2" x="180" y="106" width="50" height="11"/><rect class="f-1" x="180" y="106" width="30" height="11"/><rect class="f-panel2" x="180" y="120" width="50" height="11"/><rect class="f-1" x="180" y="120" width="20" height="11"/>
+</svg>
+<p class="en"><b>2. Describe.</b> Turn the surrounding region into a vector $\mathbf x=[x_1,\dots,x_d]$.</p>
+<p class="zh"><b>2. 描述。</b>把周圍區域轉成向量 $\mathbf x=[x_1,\dots,x_d]$。</p>
+</div><div>
+<svg viewBox="0 0 240 160" role="img" aria-label="Step 3: lines join equal points in two views" data-zh-aria-label="步驟三：以連線對應兩張影像中的相同點">
+<g transform="translate(4 40) scale(.74)"><g transform="translate(0 0)"><path class="px-2" d="M0 0H150V104H0Z"/><path class="px-1" d="M0 104L48 26L82 74L106 46L150 104Z"/></g></g><g transform="translate(125 24) scale(.74)"><g transform="translate(0 0)"><path class="px-2" d="M0 0H150V104H0Z"/><path class="px-1" d="M0 104L62 38L96 74L120 46L150 104Z"/></g></g><path class="ln-2" d="M39.5 59.2L170.9 52.1"/><circle class="f-2" cx="39.5" cy="59.2" r="4"/><circle class="f-2" cx="170.9" cy="52.1" r="4"/><path class="ln-2" d="M64.7 94.8L196 78.8"/><circle class="f-2" cx="64.7" cy="94.8" r="4"/><circle class="f-2" cx="196" cy="78.8" r="4"/><path class="ln-2" d="M82.4 74L213.8 58"/><circle class="f-2" cx="82.4" cy="74" r="4"/><circle class="f-2" cx="213.8" cy="58" r="4"/>
+</svg>
+<p class="en"><b>3. Match.</b> Pair the points whose vectors are close.</p>
+<p class="zh"><b>3. 匹配。</b>把向量相近的點配成一對。</p>
+</div></div><figcaption><span class="en">The three stages of local feature matching. This chapter covers detection first and then, with SIFT, description.</span><span class="zh">局部特徵匹配的三個階段。本章先談偵測，再以 SIFT 說明描述。</span></figcaption></figure>
+<p class="en">The first two stages run on each image separately. When the detector looks at the second image, it knows nothing about the first. This independence puts strong demands on both stages.</p>
+<p class="zh">前兩個階段在每張影像上各自執行。偵測器處理第二張影像時，對第一張一無所知。這種獨立性對兩個階段都提出了嚴格的要求。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Property</span><span class="zh">性質</span></th><th scope="col"><span class="en">Meaning</span><span class="zh">意義</span></th><th scope="col"><span class="en">What fails without it</span><span class="zh">缺少時的後果</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Repeatability</span><span class="zh">可重複性</span></th><td><span class="en">The same scene point is found again under a different view or lighting.</span><span class="zh">在不同視角或光照下，仍能找到同一個場景點。</span></td><td><span class="en">If the two images yield different points, no correct match exists, however good the descriptor is.</span><span class="zh">若兩張影像找到的是不同的點，不論描述子多好，都不存在正確的匹配。</span></td></tr>
+<tr><th scope="row"><span class="en">Distinctiveness (saliency)</span><span class="zh">獨特性（顯著性）</span></th><td><span class="en">Each point has a description that differs from the others.</span><span class="zh">每個點的描述都與其他點不同。</span></td><td><span class="en">One point matches many candidates equally well.</span><span class="zh">一個點會同時與許多候選點相符。</span></td></tr>
+<tr><th scope="row"><span class="en">Compactness</span><span class="zh">精簡性</span></th><td><span class="en">Far fewer features than pixels.</span><span class="zh">特徵數量遠少於像素數量。</span></td><td><span class="en">Matching becomes too slow.</span><span class="zh">匹配過程會過於緩慢。</span></td></tr>
+<tr><th scope="row"><span class="en">Locality</span><span class="zh">局部性</span></th><td><span class="en">A feature uses only a small image area.</span><span class="zh">特徵只使用影像中的一小塊區域。</span></td><td><span class="en">Clutter or partial occlusion spoils it.</span><span class="zh">雜亂背景或部分遮擋就會破壞特徵。</span></td></tr>
+</tbody></table></div>
+<p class="en">Repeatability is the job of the detector. Distinctiveness is mostly the job of the descriptor, which must also tolerate the geometric and photometric differences between the views.</p>
+<p class="zh">可重複性由偵測器負責；獨特性主要由描述子負責，同時描述子還必須容忍不同視角之間的幾何與光度差異。</p>
+</section>
+
+<section id="window-test" data-slides="16-20">
+<h2><span class="en">The window test</span><span class="zh">視窗測試</span></h2>
+<p class="en">A single pixel has only one gradient, so “cornerness” is not defined for one pixel. We must look at a small window. The basic idea is this: place the window on a point and shift it slightly. If the content changes strongly for <em>every</em> direction of the shift, the point is a corner.</p>
+<p class="zh">單一像素只有一個梯度，因此無法對一個像素定義「角點程度」，必須觀察一個小視窗。基本想法是：把視窗放在某一點上，然後稍微移動。如果往<em>每一個</em>方向移動時內容都明顯改變，這一點就是角點。</p>
+<figure class="fig" id="fig-windows"><div class="fig-row" style="--min:9.6rem"><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="Window inside a uniform region" data-zh-aria-label="視窗位於均勻區域內">
+<rect class="px-3" x="20" y="5" width="160" height="160"/><path class="px-0" d="M80 165V65Q80 55 90 55H180V165Z"/><rect class="ln-2" style="fill:var(--c2);fill-opacity:.3" x="112" y="92" width="40" height="40"/><path class="ln-5" d="M112 92L94 74M96.3 80.6L94 74L100.6 76.3"/><path class="ln-5" d="M152 92L170 74M163.4 76.3L170 74L167.7 80.6"/><path class="ln-5" d="M112 132L94 150M100.6 147.7L94 150L96.3 143.4"/><path class="ln-5" d="M152 132L170 150M167.7 143.4L170 150L163.4 147.7"/>
+</svg>
+<p class="en"><b>Flat.</b> No change for any shift.</p>
+<p class="zh"><b>平坦。</b>往任何方向移動都沒有變化。</p>
+</div><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="Window on a straight edge" data-zh-aria-label="視窗位於直線邊緣上">
+<rect class="px-3" x="20" y="5" width="160" height="160"/><path class="px-0" d="M80 165V65Q80 55 90 55H180V165Z"/><rect class="ln-2" style="fill:var(--c2);fill-opacity:.3" x="60" y="92" width="40" height="40"/><path class="ln-5" d="M80 88L80 68M77 74.3L80 68L83 74.3"/><path class="ln-5" d="M80 136L80 156M83 149.7L80 156L77 149.7"/>
+</svg>
+<p class="en"><b>Edge.</b> No change along the edge.</p>
+<p class="zh"><b>邊緣。</b>沿著邊緣移動時沒有變化。</p>
+</div><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="Window on a corner" data-zh-aria-label="視窗位於角點上">
+<rect class="px-3" x="20" y="5" width="160" height="160"/><path class="px-0" d="M80 165V65Q80 55 90 55H180V165Z"/><rect class="ln-2" style="fill:var(--c2);fill-opacity:.3" x="62" y="36" width="40" height="40"/><path class="ln-2" d="M62 36L44 18M46.3 24.6L44 18L50.6 20.3"/><path class="ln-2" d="M102 36L120 18M113.4 20.3L120 18L117.7 24.6"/><path class="ln-2" d="M62 76L44 94M50.6 91.7L44 94L46.3 87.4"/><path class="ln-2" d="M102 76L120 94M117.7 87.4L120 94L113.4 91.7"/>
+</svg>
+<p class="en"><b>Corner.</b> Large change for every shift.</p>
+<p class="zh"><b>角點。</b>往任何方向移動都有明顯變化。</p>
+</div></div><figcaption><span class="en">The window test. Arrows show the shifts being discussed in each case.</span><span class="zh">視窗測試。箭頭表示各情況所討論的位移方向。</span></figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Window content</span><span class="zh">視窗內容</span></th><th scope="col"><span class="en">Gradients</span><span class="zh">梯度</span></th><th scope="col"><span class="en">Useful for tracking?</span><span class="zh">適合追蹤嗎？</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Constant</span><span class="zh">均勻</span></th><td><span class="en">Weak everywhere</span><span class="zh">處處微弱</span></td><td><span class="en">No, the position is undetermined</span><span class="zh">不適合，無法確定位置</span></td></tr>
+<tr><th scope="row"><span class="en">Edge</span><span class="zh">邊緣</span></th><td><span class="en">Strong in one direction</span><span class="zh">單一方向強烈</span></td><td><span class="en">Only across the edge</span><span class="zh">只能確定垂直邊緣方向的位置</span></td></tr>
+<tr><th scope="row"><span class="en">Flow (parallel stripes)</span><span class="zh">流狀（平行條紋）</span></th><td><span class="en">Strong, but still one direction</span><span class="zh">強烈，但仍只有一個方向</span></td><td><span class="en">Only across the stripes</span><span class="zh">只能確定垂直條紋方向的位置</span></td></tr>
+<tr><th scope="row"><span class="en">Corner or spot</span><span class="zh">角點或斑點</span></th><td><span class="en">Strong in two orthogonal directions</span><span class="zh">兩個正交方向都強烈</span></td><td><span class="en">Yes</span><span class="zh">適合</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">A first algorithm: Moravec</span><span class="zh">最早的演算法：Moravec</span></h3>
+<p class="en">The test can be turned directly into a program. This is essentially the detector Moravec used for a robot vehicle in 1980. (Moravec summed over four directions only, since opposite shifts give nearly the same difference.)</p>
+<p class="zh">這個測試可以直接寫成程式。這基本上就是 Moravec 在 1980 年用於機器人車輛的偵測器。（Moravec 只計算四個方向，因為相反方向的位移差異幾乎相同。）</p>
+<ol class="algo">
+<li><p class="en">Shift the window by one pixel horizontally, vertically and diagonally (8 directions).</p>
+<p class="zh">將視窗沿水平、垂直與對角線方向各移動一個像素（共 8 個方向）。</p></li>
+<li><p class="en">For each shift, compute the mean squared difference between the shifted and the original window.</p>
+<p class="zh">對每個位移，計算位移後視窗與原視窗之差的平方平均值。</p></li>
+<li><p class="en">Take the <em>minimum</em> over all shifts as the corner response.</p>
+<p class="zh">取所有位移中的<em>最小值</em>作為角點響應。</p></li>
+</ol>
+<p class="en">The minimum is essential. On an edge most shifts give a large difference, but the shift along the edge gives almost none, and the minimum picks exactly that one.</p>
+<p class="zh">取最小值是關鍵。在邊緣上，大部分位移都會產生很大的差異，但沿著邊緣的位移幾乎沒有差異，而最小值正好會選到它。</p>
+<p class="en">The method has three weaknesses. It tests only eight directions, so an edge at another angle can look like a corner. The square window with equal weights is noisy and treats directions differently. And using only the minimum makes it respond too easily to edges with small irregularities. In 1988 Harris and Stephens answered all three: with a formula that covers every direction, a Gaussian window, and a response built from the whole error surface instead of its minimum.</p>
+<p class="zh">這個方法有三個弱點。第一，它只測試八個方向，因此其他角度的邊緣可能被誤認為角點。第二，權重相同的方形視窗容易受雜訊影響，而且對各方向的處理並不一致。第三，只取最小值會讓它對稍有不規則的邊緣過度敏感。Harris 與 Stephens 在 1988 年逐一解決：用涵蓋所有方向的公式、高斯視窗，以及由整個誤差曲面（而非最小值）決定的響應。</p>
+</section>
+
+<section id="error-function" data-slides="21-25, 29">
+<h2><span class="en">From the shift error to a matrix</span><span class="zh">從位移誤差到矩陣</span></h2>
+<p class="en">Let $W$ be a window and let $(u,v)$ be a shift. The change in intensity is the weighted sum of squared differences between the shifted and the original content:</p>
+<p class="zh">令 $W$ 為視窗，$(u,v)$ 為位移。強度變化定義為位移後與原內容之差的加權平方和：</p>
+<div class="eq en">$$E(u,v)=\sum_{x,y}\underbrace{w(x,y)}_{\text{window}}\,\bigl[\underbrace{I(x+u,\,y+v)}_{\text{shifted}}-\underbrace{I(x,y)}_{\text{original}}\bigr]^2$$</div>
+<div class="eq zh">$$E(u,v)=\sum_{x,y}\underbrace{w(x,y)}_{\text{視窗}}\,\bigl[\underbrace{I(x+u,\,y+v)}_{\text{位移後}}-\underbrace{I(x,y)}_{\text{原影像}}\bigr]^2$$</div>
+<p class="en">The window function $w$ decides which pixels count and how much.</p>
+<p class="zh">視窗函數 $w$ 決定哪些像素要納入計算，以及各占多少權重。</p>
+<figure class="fig" id="fig-window"><div class="fig-row" style="--min:15rem"><div>
+<svg viewBox="0 0 260 110" role="img" aria-label="Box window profile" data-zh-aria-label="方形視窗的剖面">
+<path class="ln-dim" d="M10 90H250"/><path class="ln-2" d="M10 90L12 90L14 90L16 90L18 90L20 90L22 90L24 90L26 90L28 90L30 90L32 90L34 90L36 90L38 90L40 90L42 90L44 90L46 90L48 90L50 90L52 90L54 90L56 90L58 90L60 90L62 90L64 90L66 90L68 90L70 90L72 34L74 34L76 34L78 34L80 34L82 34L84 34L86 34L88 34L90 34L92 34L94 34L96 34L98 34L100 34L102 34L104 34L106 34L108 34L110 34L112 34L114 34L116 34L118 34L120 34L122 34L124 34L126 34L128 34L130 34L132 34L134 34L136 34L138 34L140 34L142 34L144 34L146 34L148 34L150 34L152 34L154 34L156 34L158 34L160 34L162 34L164 34L166 34L168 34L170 34L172 34L174 34L176 34L178 34L180 34L182 34L184 34L186 34L188 34L190 90L192 90L194 90L196 90L198 90L200 90L202 90L204 90L206 90L208 90L210 90L212 90L214 90L216 90L218 90L220 90L222 90L224 90L226 90L228 90L230 90L232 90L234 90L236 90L238 90L240 90L242 90L244 90L246 90L248 90L250 90"/><text x="130" y="107" class="t-i t-mid" data-bi>x</text>
+</svg>
+<p class="en"><b>Box.</b> 1 inside the window, 0 outside. Simple, but corners of the square are farther from the centre than its sides, so the response depends on direction.</p>
+<p class="zh"><b>方形視窗。</b>視窗內為 1，視窗外為 0。做法簡單，但正方形的角比邊離中心更遠，因此響應會隨方向改變。</p>
+</div><div>
+<svg viewBox="0 0 260 110" role="img" aria-label="Gaussian window profile" data-zh-aria-label="高斯視窗的剖面">
+<path class="ln-dim" d="M10 90H250"/><path class="ln-2" d="M10 90L12 90L14 90L16 90L18 89.9L20 89.9L22 89.9L24 89.9L26 89.8L28 89.8L30 89.8L32 89.7L34 89.6L36 89.5L38 89.4L40 89.3L42 89.1L44 89L46 88.7L48 88.5L50 88.2L52 87.8L54 87.4L56 86.9L58 86.3L60 85.7L62 84.9L64 84.1L66 83.2L68 82.1L70 80.9L72 79.6L74 78.2L76 76.6L78 74.9L80 73.1L82 71.1L84 69L86 66.7L88 64.3L90 61.8L92 59.2L94 56.5L96 53.7L98 50.9L100 48L102 45.2L104 42.3L106 39.5L108 36.8L110 34.2L112 31.8L114 29.5L116 27.4L118 25.5L120 23.9L122 22.5L124 21.4L126 20.6L128 20.2L130 20L132 20.2L134 20.6L136 21.4L138 22.5L140 23.9L142 25.5L144 27.4L146 29.5L148 31.8L150 34.2L152 36.8L154 39.5L156 42.3L158 45.2L160 48L162 50.9L164 53.7L166 56.5L168 59.2L170 61.8L172 64.3L174 66.7L176 69L178 71.1L180 73.1L182 74.9L184 76.6L186 78.2L188 79.6L190 80.9L192 82.1L194 83.2L196 84.1L198 84.9L200 85.7L202 86.3L204 86.9L206 87.4L208 87.8L210 88.2L212 88.5L214 88.7L216 89L218 89.1L220 89.3L222 89.4L224 89.5L226 89.6L228 89.7L230 89.8L232 89.8L234 89.8L236 89.9L238 89.9L240 89.9L242 89.9L244 90L246 90L248 90L250 90"/><text x="130" y="107" class="t-i t-mid" data-bi>x</text>
+</svg>
+<p class="en"><b>Gaussian.</b> Weights fall smoothly with distance and are the same in every direction.</p>
+<p class="zh"><b>高斯視窗。</b>權重隨距離平滑下降，而且在每個方向上都相同。</p>
+</div></div><figcaption><span class="en">Two choices for the window function $w(x,y)$.</span><span class="zh">視窗函數 $w(x,y)$ 的兩種選擇。</span></figcaption></figure>
+<div class="demo" data-demo="corner-window-shift">
+<p class="demo-fallback en">Interactive figure: move a window over an image and see the surface E(u, v). It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在影像上移動視窗，觀察曲面 E(u, v)。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Linearise for small shifts</span><span class="zh">對小位移做線性化</span></h3>
+<p class="en">Computing $E$ for every shift at every pixel is slow, and the result is a table of numbers rather than an answer. For small shifts we can do better.</p>
+<p class="zh">在每個像素上對每個位移計算 $E$ 很慢，而且得到的是一張數字表，不是答案。對小位移，我們可以做得更好。</p>
+<div class="derive">
+<h4><span class="en">Derivation</span><span class="zh">推導</span></h4>
+<p class="en"><b>Step 1. Taylor expansion.</b> Expand the shifted image around $(x,y)$ and keep the first-order terms. This is the only approximation in the derivation.</p>
+<p class="zh"><b>步驟 1：泰勒展開。</b>把位移後的影像在 $(x,y)$ 展開，只保留一階項。這是整個推導中唯一的近似。</p>
+<div class="eq">$$I(x+u,y+v)\approx I(x,y)+I_x u+I_y v=I(x,y)+\begin{bmatrix}I_x&amp;I_y\end{bmatrix}\begin{bmatrix}u\\v\end{bmatrix}$$</div>
+<p class="en"><b>Step 2. Substitute.</b> The term $I(x,y)$ cancels. Only derivatives remain, so a constant added to the image has no effect.</p>
+<p class="zh"><b>步驟 2：代入。</b>$I(x,y)$ 互相抵消，只剩下導數，因此影像整體加上一個常數不會有影響。</p>
+<div class="eq">$$E(u,v)\approx\sum_{x,y}w\,\bigl[I_x u+I_y v\bigr]^2$$</div>
+<p class="en"><b>Step 3. Expand the square.</b> Since $(\mathbf a\T\mathbf b)^2=\mathbf b\T\mathbf a\,\mathbf a\T\mathbf b$, each pixel contributes a 2 × 2 matrix.</p>
+<p class="zh"><b>步驟 3：展開平方。</b>因為 $(\mathbf a\T\mathbf b)^2=\mathbf b\T\mathbf a\,\mathbf a\T\mathbf b$，每個像素都貢獻一個 2 × 2 矩陣。</p>
+<div class="eq">$$E(u,v)\approx\sum_{x,y}w\begin{bmatrix}u&amp;v\end{bmatrix}\begin{bmatrix}I_x^2&amp;I_xI_y\\I_xI_y&amp;I_y^2\end{bmatrix}\begin{bmatrix}u\\v\end{bmatrix}$$</div>
+<p class="en"><b>Step 4. Move the sum inside.</b> The shift $(u,v)$ is the same for all pixels, so it can be taken out of the sum.</p>
+<p class="zh"><b>步驟 4：把求和移到裡面。</b>位移 $(u,v)$ 對所有像素都相同，因此可以提到求和之外。</p>
+</div>
+<div class="eq">$$\boxed{\;E(u,v)\approx\begin{bmatrix}u&amp;v\end{bmatrix}M\begin{bmatrix}u\\v\end{bmatrix},\qquad M=\sum_{x,y}w(x,y)\begin{bmatrix}I_x^2&amp;I_xI_y\\I_xI_y&amp;I_y^2\end{bmatrix}\;}$$</div>
+<p class="en">This is a quadratic form in the shift. All directions are now covered at once by three numbers per pixel, and $M$ is the second-moment matrix that Section 5.1 introduced on intuition alone. Some texts write $H$ for this matrix. It is better to avoid that letter here, because $H$ also denotes the Hessian matrix of second derivatives, which appears later in this chapter and is a different thing.</p>
+<p class="zh">這是位移的二次型。現在每個像素只需三個數字，就能一次涵蓋所有方向，而 $M$ 正是第 5.1 節憑直覺引入的二階動差矩陣。有些教材把這個矩陣寫成 $H$。這裡最好避開這個符號，因為 $H$ 也代表由二階導數組成的 Hessian 矩陣；它會在本章稍後出現，兩者並不相同。</p>
+<div class="warn">
+<h4><span class="en">How small is small?</span><span class="zh">多小才算小？</span></h4>
+<p class="en">The linear step is poor when the shift is longer than the edge is wide: the gradient at the starting point then says little about the brightness at the end point. In the demo above, tick the quadratic surface and compare the two readouts for shifts of 1 and 6 pixels. Smoothing the image before taking derivatives makes the approximation better, and that is one reason why every practical version of the detector begins with a Gaussian.</p>
+<p class="zh">當位移超過邊緣的寬度時，線性近似的效果不佳，因為起點的梯度已無法反映終點的亮度。請在上方互動圖中勾選二次曲面，比較位移 1 像素與 6 像素時的兩個讀數。先平滑影像再計算導數可以改善近似，這也是所有實用版本都從高斯濾波開始的原因之一。</p>
+</div>
+</section>
+
+<section id="structure-tensor" data-slides="26-34">
+<h2><span class="en">What the eigenvalues say</span><span class="zh">特徵值透露的資訊</span></h2>
+<p class="en">Which shifts of unit length change the window content the most and the least? We maximise $\mathbf s\T M\mathbf s$ subject to $\mathbf s\T\mathbf s=1$. With a Lagrange multiplier $\lambda$, setting the derivative to zero gives</p>
+<p class="zh">在單位長度的位移中，哪個方向使視窗內容變化最大，哪個最小？我們在 $\mathbf s\T\mathbf s=1$ 的條件下求 $\mathbf s\T M\mathbf s$ 的極值。引入拉格朗日乘數 $\lambda$，令導數為零，得到</p>
+<div class="eq">$$2M\mathbf s-2\lambda\mathbf s=\mathbf 0\quad\Longrightarrow\quad M\mathbf s=\lambda\mathbf s,\qquad E(\mathbf s)=\mathbf s\T M\mathbf s=\lambda$$</div>
+<p class="en">So the extreme directions are the eigenvectors of $M$, and the change in those directions <em>is</em> the eigenvalue. We call the larger one $\lambda_1$ and the smaller one $\lambda_2$. Since $M$ is symmetric, the two directions are perpendicular.</p>
+<p class="zh">因此，極值方向就是 $M$ 的特徵向量，而該方向上的變化量<em>就是</em>特徵值。較大的記為 $\lambda_1$，較小的記為 $\lambda_2$。由於 $M$ 是對稱矩陣，這兩個方向互相垂直。</p>
+<h3><span class="en">First case: a corner aligned with the axes</span><span class="zh">情況一：與座標軸對齊的角點</span></h3>
+<p class="en">Take a dark square with horizontal and vertical sides. At every pixel near the vertical side $I_y=0$, and near the horizontal side $I_x=0$. The product $I_xI_y$ vanishes almost everywhere, and $M$ is diagonal:</p>
+<p class="zh">考慮一個邊為水平與垂直的深色正方形。靠近垂直邊的像素有 $I_y=0$，靠近水平邊的像素有 $I_x=0$，乘積 $I_xI_y$ 幾乎處處為零，因此 $M$ 是對角矩陣：</p>
+<div class="eq en">$$M=\begin{bmatrix}\lambda_1&amp;0\\0&amp;\lambda_2\end{bmatrix}\qquad\text{(axis-aligned structure only)}$$</div>
+<div class="eq zh">$$M=\begin{bmatrix}\lambda_1&amp;0\\0&amp;\lambda_2\end{bmatrix}\qquad\text{（僅限與座標軸對齊的結構）}$$</div>
+<p class="en">If both diagonal entries are large, the window contains a corner. If one is close to zero, it does not.</p>
+<p class="zh">如果兩個對角元素都大，視窗內就有角點；如果其中一個接近零，就沒有。</p>
+<h3><span class="en">General case: any orientation</span><span class="zh">情況二：任意方向</span></h3>
+<p class="en">A rotated corner has $I_xI_y\neq0$, so $M$ is not diagonal. But a symmetric matrix can always be diagonalised by a rotation. With the unit eigenvectors as columns of $X$,</p>
+<p class="zh">旋轉後的角點有 $I_xI_y\neq0$，所以 $M$ 不是對角矩陣。不過，對稱矩陣一定可以用旋轉來對角化。以單位特徵向量作為 $X$ 的行向量（column），</p>
+<div class="eq">$$M=X\begin{bmatrix}\lambda_1&amp;0\\0&amp;\lambda_2\end{bmatrix}X\T,\qquad E(u,v)\approx\begin{bmatrix}u&amp;v\end{bmatrix}X\begin{bmatrix}\lambda_1&amp;0\\0&amp;\lambda_2\end{bmatrix}X\T\begin{bmatrix}u\\v\end{bmatrix}=\lambda_1u'^2+\lambda_2v'^2$$</div>
+<p class="en">where $(u',v')\T=X\T(u,v)\T$ are the shift coordinates measured along the eigenvectors. Rotating the image changes $X$ but leaves $\lambda_1$ and $\lambda_2$ alone. This one line is the reason that the Harris detector is rotation invariant.</p>
+<p class="zh">其中 $(u',v')\T=X\T(u,v)\T$ 是沿特徵向量方向量測的位移座標。旋轉影像會改變 $X$，但不會改變 $\lambda_1$ 與 $\lambda_2$。這一行式子就是 Harris 偵測器具有旋轉不變性的原因。</p>
+<figure class="fig" id="fig-ellipse"><div class="fig-scroll" style="--min:30rem"><svg viewBox="0 0 560 260" role="img" aria-label="Ellipse of constant E with its two axes" data-zh-aria-label="E 為常數的橢圓與其兩個軸">
+<path class="ln-dim" d="M20 130L400 130M394.6 127.4L400 130L394.6 132.6"/><path class="ln-dim" d="M210 20L210 246M212.6 240.6L210 246L207.4 240.6"/><text x="398" y="150" class="t-i" data-bi>u</text><text x="220" y="246" class="t-i" data-bi>v</text><ellipse class="s-1" cx="210" cy="130" rx="150" ry="62" transform="rotate(-20 210 130)" fill-opacity=".55"/><ellipse class="ln-1" cx="210" cy="130" rx="150" ry="62" transform="rotate(-20 210 130)"/><path class="ln-3 thick" d="M210 130L351 78.7M342 77.8L351 78.7L344.7 85.1"/><path class="ln-2 thick" d="M210 130L188.8 71.7M187.9 80.7L188.8 71.7L195.2 78"/><text x="365" y="66.7" class="en t-3 t-b">slowest change</text><text x="365" y="66.7" class="zh t-3 t-b">變化最慢的方向</text><text x="365" y="85.7" class="en t-sm">half-axis 1/√λ₂</text><text x="365" y="85.7" class="zh t-sm">半軸 1/√λ₂</text><text x="174.8" y="45.7" class="en t-2 t-b t-end">fastest change</text><text x="174.8" y="45.7" class="zh t-2 t-b t-end">變化最快的方向</text><text x="174.8" y="63.7" class="en t-sm t-end">half-axis 1/√λ₁</text><text x="174.8" y="63.7" class="zh t-sm t-end">半軸 1/√λ₁</text>
+</svg></div><figcaption><span class="en">All shifts with $E(u,v)=1$, for $\lambda_1>\lambda_2$. The change grows fastest along the short axis, because a small shift there already reaches $E=1$.</span><span class="zh">所有滿足 $E(u,v)=1$ 的位移，其中 $\lambda_1>\lambda_2$。變化在短軸方向增加得最快，因為往該方向稍微移動就已達到 $E=1$。</span></figcaption></figure>
+<p class="en">The set of shifts with the same $E$ is an ellipse. Its half-axes are $1/\sqrt{\lambda_1}$ and $1/\sqrt{\lambda_2}$, so a <em>large</em> eigenvalue belongs to the <em>short</em> axis. On an ideal edge $\lambda_2=0$ and the ellipse opens into two parallel lines.</p>
+<p class="zh">具有相同 $E$ 值的位移構成一個橢圓，半軸長為 $1/\sqrt{\lambda_1}$ 與 $1/\sqrt{\lambda_2}$，因此<em>大</em>的特徵值對應到<em>短</em>軸。在理想邊緣上 $\lambda_2=0$，橢圓會張開成兩條平行線。</p>
+<div class="demo" data-demo="corner-tensor">
+<p class="demo-fallback en">Interactive figure: drag a window over an image and see its gradients, ellipse and eigenvalues. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在影像上拖曳視窗，觀察梯度、橢圓與特徵值。需要啟用 JavaScript。</p>
+</div>
+</section>
+
+<section id="response" data-slides="35-44">
+<h2><span class="en">One number instead of two</span><span class="zh">把兩個數字變成一個</span></h2>
+<p class="en">To rank pixels we need a single score that is high only when <em>both</em> eigenvalues are large.</p>
+<p class="zh">要為像素排序，需要一個分數，而且只有在<em>兩個</em>特徵值都大時分數才高。</p>
+<figure class="fig" id="fig-plane" style="max-width:26rem"><svg viewBox="0 0 320 305" role="img" aria-label="Regions of the eigenvalue plane: flat, edge and corner" data-zh-aria-label="特徵值平面的分區：平坦、邊緣與角點">
+<rect class="s-3" x="40" y="20" width="250" height="250"/><path class="s-1" d="M40 270L96.28729032984353 20H40Z"/><path class="s-1" d="M40 270L290 213.71270967015647V270Z"/><path class="s-5" d="M40 270H150L40 160Z"/><path class="ln" d="M40 270L96.28729032984353 20M40 270L290 213.71270967015647"/><path class="ln-dim dash" d="M150 270L40 160"/><path class="ln" d="M40 270L300 270M293.7 267L300 270L293.7 273"/><path class="ln" d="M40 270L40 10M37 16.3L40 10L43 16.3"/><text x="292" y="292" class="t-mid" data-bi>λ₁</text><text x="20" y="24" class="t-mid" data-bi>λ₂</text><text x="185" y="105" class="en t-b t-mid t-lg">Corner</text><text x="185" y="105" class="zh t-b t-mid t-lg">角點</text><text x="185" y="125" class="t-mid" data-bi>R &gt; 0</text><text x="66" y="45" class="en t-b t-mid">Edge</text><text x="66" y="45" class="zh t-b t-mid">邊緣</text><text x="66" y="63" class="t-mid t-sm" data-bi>R &lt; 0</text><text x="245" y="243" class="en t-b t-mid">Edge</text><text x="245" y="243" class="zh t-b t-mid">邊緣</text><text x="245" y="260" class="t-mid t-sm" data-bi>R &lt; 0</text><text x="80" y="234" class="en t-b t-mid">Flat</text><text x="80" y="234" class="zh t-b t-mid">平坦</text><text x="82" y="250" class="t-mid t-sm" data-bi>|R| ≈ 0</text>
+</svg><figcaption><span class="en">Regions given by the Harris response. The solid lines are $R=0$, drawn for $k=0.15$ so that the edge regions are wide enough to see; at $k=0.05$ they lie much closer to the axes.</span><span class="zh">依 Harris 響應劃分的區域。實線為 $R=0$，以 $k=0.15$ 繪製，讓邊緣區域寬到看得清楚；$k=0.05$ 時這兩條線更靠近座標軸。</span></figcaption></figure>
+<p class="en">The direct solution uses the smaller eigenvalue: a pixel is a candidate if $\lambda_2$ exceeds a threshold. On a checkerboard, a map of $\lambda_1$ lights up along every edge, whereas a map of $\lambda_2$ lights up only where the squares meet. Shi and Tomasi showed in 1994 that this criterion fits tracking well. Harris and Stephens had proposed another score, which avoids computing the eigenvalues:</p>
+<p class="zh">最直接的做法是使用較小的特徵值：若 $\lambda_2$ 超過閾值，該像素就是候選點。以棋盤格為例，$\lambda_1$ 的分布圖在每條邊緣上都很亮，$\lambda_2$ 的分布圖則只在方格交會處發亮。Shi 與 Tomasi 在 1994 年說明這個準則很適合追蹤。Harris 與 Stephens 更早提出了另一種分數，不必計算特徵值：</p>
+<div class="eq">$$\boxed{\;R=\det M-k\,(\tr M)^2=\lambda_1\lambda_2-k(\lambda_1+\lambda_2)^2\;}\qquad k\approx0.04\text{–}0.06$$</div>
+<p class="en">The determinant and the trace come straight from the entries of $M=\begin{bmatrix}a&amp;b\\b&amp;c\end{bmatrix}$: $\det M=ac-b^2$ and $\tr M=a+c$. No square root is needed.</p>
+<p class="zh">行列式與跡可以直接由 $M=\begin{bmatrix}a&amp;b\\b&amp;c\end{bmatrix}$ 的元素求得：$\det M=ac-b^2$，$\tr M=a+c$，不需要開根號。</p>
+<ul>
+<li><span class="en"><b>Corner:</b> both eigenvalues large and similar. The product dominates, and $R$ is large and positive.</span><span class="zh"><b>角點：</b>兩個特徵值都大且相近。乘積占主導，$R$ 為很大的正值。</span></li>
+<li><span class="en"><b>Edge:</b> $\lambda_2\approx0$. The product vanishes, and $R\approx-k\lambda_1^2$ is negative.</span><span class="zh"><b>邊緣：</b>$\lambda_2\approx0$。乘積消失，$R\approx-k\lambda_1^2$ 為負值。</span></li>
+<li><span class="en"><b>Flat:</b> both small, so $|R|$ is small.</span><span class="zh"><b>平坦：</b>兩者都小，因此 $|R|$ 很小。</span></li>
+</ul>
+<h3><span class="en">What k does</span><span class="zh">k 的作用</span></h3>
+<p class="en">Let $r=\lambda_1/\lambda_2\ge1$. Dividing $R$ by $\lambda_2^2$ shows that $R>0$ exactly when $r-k(1+r)^2>0$. So $k$ sets the largest eigenvalue ratio that still counts as a corner: about 17.9 for $k=0.05$, about 7.9 for $k=0.1$ and only 2.6 for $k=0.2$. Since $(\lambda_1+\lambda_2)^2\ge4\lambda_1\lambda_2$, no point has a positive response once $k\ge0.25$.</p>
+<p class="zh">令 $r=\lambda_1/\lambda_2\ge1$。把 $R$ 除以 $\lambda_2^2$ 可知，$R>0$ 等價於 $r-k(1+r)^2>0$。因此 $k$ 決定了仍被視為角點的最大特徵值比值：$k=0.05$ 時約為 17.9，$k=0.1$ 時約為 7.9，$k=0.2$ 時只有 2.6。由於 $(\lambda_1+\lambda_2)^2\ge4\lambda_1\lambda_2$，當 $k\ge0.25$ 時，沒有任何點的響應為正。</p>
+<div class="demo" data-demo="corner-response-plane">
+<p class="demo-fallback en">Interactive figure: change k and see which eigenvalue pairs count as corners. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：改變 k，觀察哪些特徵值組合會被視為角點。需要啟用 JavaScript。</p>
+</div>
+<div class="note">
+<h4><span class="en">A third measure</span><span class="zh">第三種量測</span></h4>
+<p class="en">The ratio $\dfrac{\det M}{\tr M}=\dfrac{\lambda_1\lambda_2}{\lambda_1+\lambda_2}$ needs no $k$ and is usually credited to Noble (1988). It is half the harmonic mean of the eigenvalues, so the smaller one dominates. Some course notes call this quotient the “Harris operator”, and there is a reason: Noble’s 1987 paper describes the cornerness of the Plessey (Harris) detector as its reciprocal, $\tr M/\det M$, which is small at a corner. It is still not the same function as $R$, and thresholds cannot be carried over from one to the other.</p>
+<p class="zh">比值 $\dfrac{\det M}{\tr M}=\dfrac{\lambda_1\lambda_2}{\lambda_1+\lambda_2}$ 不需要 $k$，一般認為出自 Noble（1988）。它是兩個特徵值調和平均數的一半，因此由較小的特徵值主導。有些講義把這個商稱為「Harris operator」，這其來有自：Noble 在 1987 年的論文中，以它的倒數 $\tr M/\det M$ 描述 Plessey（即 Harris）偵測器的角點程度，數值在角點處很小。不過它與 $R$ 仍是不同的函數，閾值也不能互相套用。</p>
+</div>
+</section>
+
+<section id="harris-algorithm" data-slides="45-55">
+<h2><span class="en">The Harris detector</span><span class="zh">Harris 偵測器</span></h2>
+<p class="en">All parts are now in place.</p>
+<p class="zh">所有元件都已齊備。</p>
+<ol class="algo">
+<li><p class="en"><b>Derivatives.</b> Smooth and differentiate the image in one step with Gaussian derivatives of width $\sigma$.</p>
+<p class="zh"><b>求導數。</b>使用寬度為 $\sigma$ 的高斯導數，一次完成平滑與微分。</p>
+<div class="eq">$$I_x=\frac{\partial G_\sigma}{\partial x}*I,\qquad I_y=\frac{\partial G_\sigma}{\partial y}*I$$</div></li>
+<li><p class="en"><b>Products.</b> Form $I_x^2$, $I_y^2$ and $I_xI_y$ at every pixel.</p>
+<p class="zh"><b>求乘積。</b>在每個像素計算 $I_x^2$、$I_y^2$ 與 $I_xI_y$。</p></li>
+<li><p class="en"><b>Window.</b> Smooth each product image with a second Gaussian of width $\sigma'$. This carries out the weighted sum over the window.</p>
+<p class="zh"><b>視窗加總。</b>用寬度為 $\sigma'$ 的第二個高斯平滑每一張乘積影像，這就是視窗內的加權求和。</p>
+<div class="eq">$$S_{xx}=G_{\sigma'}*I_x^2,\quad S_{yy}=G_{\sigma'}*I_y^2,\quad S_{xy}=G_{\sigma'}*(I_xI_y)$$</div></li>
+<li><p class="en"><b>Response.</b> At every pixel compute</p>
+<p class="zh"><b>計算響應。</b>在每個像素計算</p>
+<div class="eq">$$R=S_{xx}S_{yy}-S_{xy}^2-k\,(S_{xx}+S_{yy})^2$$</div></li>
+<li><p class="en"><b>Threshold.</b> Keep pixels with $R$ above a threshold.</p>
+<p class="zh"><b>取閾值。</b>保留 $R$ 高於閾值的像素。</p></li>
+<li><p class="en"><b>Non-maximum suppression.</b> Keep a pixel only if its $R$ is the largest in its neighbourhood.</p>
+<p class="zh"><b>非極大值抑制。</b>只有當 $R$ 是鄰域中的最大值時才保留該像素。</p></li>
+</ol>
+<p class="en">The order in steps 2 and 3 matters. If you smooth the derivatives first and multiply afterwards, every pixel again has a single gradient, $\det M$ is exactly zero, and no corner is ever found.</p>
+<p class="zh">步驟 2 與 3 的順序很重要。如果先平滑導數再相乘，每個像素又只剩一個梯度，$\det M$ 恰好為零，永遠找不到角點。</p>
+<p class="en">The last step is needed because the response is a smooth hill around each corner, not a single spike. A threshold alone returns every pixel near the top of the hill.</p>
+<p class="zh">最後一步不可省略，因為響應在每個角點附近是一座平滑的小丘，而不是單一尖峰。只取閾值會得到山頂附近的所有像素。</p>
+<div class="demo" data-demo="corner-harris">
+<p class="demo-fallback en">Interactive figure: run every stage of the Harris detector on an image you can rotate, scale and dim. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在可旋轉、縮放與調暗的影像上，執行 Harris 偵測器的每個階段。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Corners found this way serve many purposes. In <a href="07-camera-calibration.html">camera calibration</a>, for example, a pattern of dark squares is used exactly because its corners are strong, numerous and at known positions.</p>
+<p class="zh">以這種方式找到的角點用途很廣。例如在<a href="07-camera-calibration.html">相機校正</a>中，使用深色方格圖樣，正是因為它的角點明顯、數量多，而且位置已知。</p>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: Harris by hand</span><span class="zh">手算例題：Harris 響應</span></h2>
+<p class="en">The 5 × 5 patch below has a bright square in its lower right part. We compute $R$ at the central pixel with a 3 × 3 box window (weights 1), central differences and $k=0.05$. The shaded cells are the window.</p>
+<p class="zh">下方 5 × 5 區塊的右下方有一個明亮的方塊。我們使用 3 × 3 方形視窗（權重為 1）、中央差分與 $k=0.05$，計算中心像素的 $R$。上色的格子就是視窗。</p>
+<div class="grids">
+<div><p class="en">Intensity $I$</p>
+<p class="zh">強度 $I$</p><table class="grid-table"><tbody><tr><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>0</td><td class="hot">0</td><td class="hot">0</td><td class="hot">0</td><td>0</td></tr><tr><td>0</td><td class="hot">0</td><td class="hot">10</td><td class="hot">10</td><td>10</td></tr><tr><td>0</td><td class="hot">0</td><td class="hot">10</td><td class="hot">10</td><td>10</td></tr><tr><td>0</td><td>0</td><td>10</td><td>10</td><td>10</td></tr></tbody></table></div>
+<div><p class="en">$I_x=\tfrac12[I(x{+}1,y)-I(x{-}1,y)]$</p>
+<p class="zh">梯度 $I_x=\tfrac12[I(x{+}1,y)-I(x{-}1,y)]$</p><table class="grid-table"><tbody><tr><td>0</td><td>0</td><td>0</td></tr><tr><td>5</td><td>5</td><td>0</td></tr><tr><td>5</td><td>5</td><td>0</td></tr></tbody></table></div>
+<div><p class="en">$I_y=\tfrac12[I(x,y{+}1)-I(x,y{-}1)]$</p>
+<p class="zh">梯度 $I_y=\tfrac12[I(x,y{+}1)-I(x,y{-}1)]$</p><table class="grid-table"><tbody><tr><td>0</td><td>5</td><td>5</td></tr><tr><td>0</td><td>5</td><td>5</td></tr><tr><td>0</td><td>0</td><td>0</td></tr></tbody></table></div>
+</div>
+<ol class="algo">
+<li><p class="en">Sum the products over the nine pixels. The two derivatives are both nonzero only at the centre.</p>
+<p class="zh">對九個像素的乘積求和。只有中心像素的兩個導數同時不為零。</p>
+<div class="eq">$$\textstyle\sum I_x^2=4\cdot25=100,\quad\sum I_y^2=100,\quad\sum I_xI_y=25\quad\Rightarrow\quad M=\begin{bmatrix}100&amp;25\\25&amp;100\end{bmatrix}$$</div></li>
+<li><p class="en">Determinant and trace give the response.</p>
+<p class="zh">由行列式與跡求得響應。</p>
+<div class="eq">$$\det M=10000-625=9375,\quad\tr M=200,\quad R=9375-0.05\cdot200^2=7375$$</div></li>
+<li><p class="en">Check with the eigenvalues. They are $100\pm25$, so $\lambda_1=125$ and $\lambda_2=75$, with eigenvectors along the two diagonals.</p>
+<p class="zh">用特徵值驗算。特徵值為 $100\pm25$，即 $\lambda_1=125$、$\lambda_2=75$，特徵向量沿著兩條對角線。</p>
+<div class="eq">$$R=125\cdot75-0.05\,(125+75)^2=9375-2000=7375$$</div></li>
+</ol>
+<p class="en">Both eigenvalues are large and $R>0$, so the pixel is a corner. Compare it with a vertical step edge through the same patch, with 10 in the last three columns of every row:</p>
+<p class="zh">兩個特徵值都大且 $R>0$，因此這個像素是角點。再與同一區塊中的垂直階梯邊緣比較，也就是每一列（row）的後三行（column）都是 10：</p>
+<div class="eq">$$M=\begin{bmatrix}150&amp;0\\0&amp;0\end{bmatrix},\qquad R=0-0.05\cdot150^2=-1125$$</div>
+<p class="en">The gradient energy is similar, but the response has changed sign. If the contrast of the corner patch doubles, every gradient doubles, the entries of $M$ grow by 4, and $R$ grows by $2^4=16$, to 118,000.</p>
+<p class="zh">兩者的梯度能量相近，響應的正負號卻相反。如果角點區塊的對比度加倍，每個梯度都加倍，$M$ 的元素變為 4 倍，$R$ 則變為 $2^4=16$ 倍，也就是 118,000。</p>
+</section>
+
+<section id="assignment" data-slides="56-62">
+<h2><span class="en">Bridge to Assignment 2</span><span class="zh">銜接作業二</span></h2>
+<p class="en">In <a href="../assignments/hw2.html">HW2</a> you build this detector yourself from four parts: Gaussian smoothing, Sobel gradients, the structure tensor and non-maximum suppression. Library functions that return the result of a step directly are not allowed. The assignment page has the full requirements. Three questions are worth thinking about before you start:</p>
+<p class="zh">在 <a href="../assignments/hw2.html">HW2</a> 中，你要親手完成這個偵測器的四個部分：高斯平滑、Sobel 梯度、結構張量與非極大值抑制，並且不能使用會直接給出步驟結果的函式庫函式。完整要求請見作業頁面。開始之前，值得先想想三個問題：</p>
+<ul>
+<li><span class="en">The structure tensor needs $I_x$ and $I_y$. If your Sobel step returns only magnitude $m$ and direction $\theta$, how do you get them back? Magnitude alone is not enough.</span><span class="zh">結構張量需要 $I_x$ 與 $I_y$。如果 Sobel 步驟只回傳強度 $m$ 與方向 $\theta$，要如何還原？只有強度是不夠的。</span></li>
+<li><span class="en">How much of a Gaussian with $\sigma=5$ fits in a 5 × 5 kernel? Compare the weight at the border of the kernel with the weight at its centre, and think about what the kernel then resembles.</span><span class="zh">一個 $\sigma=5$ 的高斯，在 5 × 5 的核中能容納多少？比較核邊界與中心的權重，再想想這個核實際上像什麼。</span></li>
+<li><span class="en">The assignment asks for windows of 3 × 3 and 30 × 30, and the HW2 page explains which two windows this could mean. In the demo above, try both extremes of the tensor window, then of the suppression radius. Why do the two controls remove corners for different reasons?</span><span class="zh">作業要求 3 × 3 與 30 × 30 的視窗，HW2 頁面說明了這可能指哪兩種視窗。請在上方互動圖中，先試試張量視窗的兩個極端，再試試抑制半徑的兩個極端。為什麼這兩個控制項會因為不同的理由而使角點變少？</span></li>
+</ul>
+</section>
+
+<section id="invariance" data-slides="63-71">
+<h2><span class="en">What survives a change of view</span><span class="zh">視角改變後還剩下什麼</span></h2>
+<p class="en">We want the same interest points regardless of how the image was taken. The changes fall into two groups.</p>
+<p class="zh">無論影像如何拍攝，我們都希望得到相同的興趣點。影像的變化可分為兩類。</p>
+<figure class="fig" id="fig-transforms"><div class="fig-row" style="--min:9.5rem"><div>
+<svg viewBox="0 0 170 90" role="img" aria-label="A square is rotated" data-zh-aria-label="正方形旋轉">
+<rect class="s-1" x="14" y="25" width="40" height="40"/><rect class="ln-1" x="14" y="25" width="40" height="40"/><path class="ln-dim" d="M66 45L92 45M86.6 42.4L92 45L86.6 47.6"/><g transform="rotate(30 130 45)"><rect class="s-1" x="110" y="25" width="40" height="40"/><rect class="ln-1" x="110" y="25" width="40" height="40"/></g>
+</svg>
+<p class="en"><b>Rotation</b></p>
+<p class="zh"><b>旋轉</b></p>
+</div><div>
+<svg viewBox="0 0 170 90" role="img" aria-label="A square is rotated and enlarged" data-zh-aria-label="正方形旋轉並放大">
+<rect class="s-1" x="14" y="25" width="40" height="40"/><rect class="ln-1" x="14" y="25" width="40" height="40"/><path class="ln-dim" d="M66 45L92 45M86.6 42.4L92 45L86.6 47.6"/><g transform="rotate(14 132 45)"><rect class="s-1" x="101" y="14" width="62" height="62"/><rect class="ln-1" x="101" y="14" width="62" height="62"/></g>
+</svg>
+<p class="en"><b>Similarity:</b> rotation and one scale for all directions</p>
+<p class="zh"><b>相似轉換：</b>旋轉加上各方向相同的縮放</p>
+</div><div>
+<svg viewBox="0 0 170 90" role="img" aria-label="A square becomes a parallelogram" data-zh-aria-label="正方形變成平行四邊形">
+<rect class="s-1" x="14" y="25" width="40" height="40"/><rect class="ln-1" x="14" y="25" width="40" height="40"/><path class="ln-dim" d="M66 45L92 45M86.6 42.4L92 45L86.6 47.6"/><path class="s-1" d="M98 66L118 28H164L144 66Z"/><path class="ln-1" d="M98 66L118 28H164L144 66Z"/>
+</svg>
+<p class="en"><b>Affine:</b> scale depends on direction</p>
+<p class="zh"><b>仿射轉換：</b>縮放程度隨方向而異</p>
+</div><div>
+<svg viewBox="0 0 170 90" role="img" aria-label="A square becomes lighter" data-zh-aria-label="正方形變亮">
+<rect class="s-1" x="14" y="25" width="40" height="40"/><rect class="ln-1" x="14" y="25" width="40" height="40"/><path class="ln-dim" d="M66 45L92 45M86.6 42.4L92 45L86.6 47.6"/><rect class="f-1" x="14" y="25" width="40" height="40"/><rect class="s-1" x="108" y="25" width="40" height="40"/><rect class="ln-1" x="108" y="25" width="40" height="40"/>
+</svg>
+<p class="en"><b>Photometric:</b> $I\to aI+b$</p>
+<p class="zh"><b>光度變化：</b>$I\to aI+b$</p>
+</div></div><figcaption><span class="en">The changes a detector should survive. The first three are geometric, the last one changes only the values.</span><span class="zh">偵測器應能承受的變化。前三種是幾何變化，最後一種只改變數值。</span></figcaption></figure>
+<figure class="fig" id="fig-ortho"><div class="fig-row" style="--min:14rem"><div>
+<svg viewBox="0 0 260 150" role="img" aria-label="Orthographic projection: three cubes with equal size" data-zh-aria-label="正交投影：三個方塊大小相同">
+<path class="s-5" d="M170 38h44v44h-44Z"/><path class="s-2" d="M170 38l22 -15.399999999999999h44l-22 15.399999999999999Z"/><path class="s-4" d="M214 38l22 -15.399999999999999v44l-22 15.399999999999999Z"/><path class="ln thin" d="M170 38h44v44h-44ZM170 38l22 -15.4h44l-22 15.4M214 82l22 -15.4v-44"/><path class="s-5" d="M92 64h44v44h-44Z"/><path class="s-2" d="M92 64l22 -15.399999999999999h44l-22 15.399999999999999Z"/><path class="s-4" d="M136 64l22 -15.399999999999999v44l-22 15.399999999999999Z"/><path class="ln thin" d="M92 64h44v44h-44ZM92 64l22 -15.4h44l-22 15.4M136 108l22 -15.4v-44"/><path class="s-5" d="M14 92h44v44h-44Z"/><path class="s-2" d="M14 92l22 -15.399999999999999h44l-22 15.399999999999999Z"/><path class="s-4" d="M58 92l22 -15.399999999999999v44l-22 15.399999999999999Z"/><path class="ln thin" d="M14 92h44v44h-44ZM14 92l22 -15.4h44l-22 15.4M58 136l22 -15.4v-44"/>
+</svg>
+<p class="en"><b>Orthographic.</b> Equal cubes stay equal, near or far.</p>
+<p class="zh"><b>正交投影。</b>相同的方塊不論遠近都一樣大。</p>
+</div><div>
+<svg viewBox="0 0 260 150" role="img" aria-label="Perspective projection: farther cubes are smaller" data-zh-aria-label="透視投影：越遠的方塊越小">
+<path class="s-5" d="M186 40h26v26h-26Z"/><path class="s-2" d="M186 40l13 -9.1h26l-13 9.1Z"/><path class="s-4" d="M212 40l13 -9.1v26l-13 9.1Z"/><path class="ln thin" d="M186 40h26v26h-26ZM186 40l13 -9.1h26l-13 9.1M212 66l13 -9.1v-26"/><path class="s-5" d="M108 58h38v38h-38Z"/><path class="s-2" d="M108 58l19 -13.299999999999999h38l-19 13.299999999999999Z"/><path class="s-4" d="M146 58l19 -13.299999999999999v38l-19 13.299999999999999Z"/><path class="ln thin" d="M108 58h38v38h-38ZM108 58l19 -13.3h38l-19 13.3M146 96l19 -13.3v-38"/><path class="s-5" d="M14 86h54v54h-54Z"/><path class="s-2" d="M14 86l27 -18.9h54l-27 18.9Z"/><path class="s-4" d="M68 86l27 -18.9v54l-27 18.9Z"/><path class="ln thin" d="M14 86h54v54h-54ZM14 86l27 -18.9h54l-27 18.9M68 140l27 -18.9v-54"/>
+</svg>
+<p class="en"><b>Perspective.</b> Farther cubes look smaller.</p>
+<p class="zh"><b>透視投影。</b>越遠的方塊看起來越小。</p>
+</div></div><figcaption><span class="en">Under orthographic projection a flat patch seen from another angle changes by an affine transformation. For a perspective camera this holds only approximately, for small patches.</span><span class="zh">在正交投影下，從另一個角度看同一塊平面，變化就是仿射轉換。對透視相機而言，只有在小區塊上才近似成立。</span></figcaption></figure>
+<h3><span class="en">Rotation</span><span class="zh">旋轉</span></h3>
+<p class="en">Rotating the image rotates every gradient, so the ellipse turns but keeps its shape. The eigenvalues are unchanged, and so is $R$. In practice the invariance is not perfect: pixels lie on a grid, a rotated image must be resampled, and a square window is not round. <a href="https://doi.org/10.1023/A:1008199403446">Schmid, Mohr and Bauckhage (2000)</a> measured that about 80 to 90% of the points are found again under any rotation, and that Gaussian derivatives do better than the small difference filter of the original detector.</p>
+<p class="zh">旋轉影像會使每個梯度跟著旋轉，因此橢圓會轉動，但形狀不變。特徵值不變，$R$ 也就不變。實務上，不變性並不完美：像素位於格點上，旋轉後的影像必須重新取樣，方形視窗也不是圓的。<a href="https://doi.org/10.1023/A:1008199403446">Schmid、Mohr 與 Bauckhage（2000）</a>的量測顯示，在任意旋轉角度下約有 80% 至 90% 的點能再次找到，而且使用高斯導數的效果優於原始偵測器中的小型差分濾波器。</p>
+<h3><span class="en">Brightness and contrast</span><span class="zh">亮度與對比度</span></h3>
+<p class="en">Let $I\to aI+b$. The offset $b$ disappears when we differentiate. The gain multiplies each derivative by $a$, each entry of $M$ by $a^2$, and therefore</p>
+<p class="zh">令 $I\to aI+b$。微分後偏移 $b$ 會消失。增益使每個導數乘上 $a$、$M$ 的每個元素乘上 $a^2$，因此</p>
+<div class="eq">$$R\;\to\;a^4\det M-k\,(a^2\tr M)^2=a^4R$$</div>
+<figure class="fig" id="fig-gain"><div class="fig-row" style="--min:14rem"><div>
+<svg viewBox="0 0 312 185" role="img" aria-label="Response with two peaks above the threshold" data-zh-aria-label="響應曲線，兩個峰值超過閾值">
+<path class="ln-1" d="M34.2 145.5L35.7 145.4L37.2 145.2L38.6 145L40.1 144.6L41.6 144L43.1 143.2L44.6 142.1L46.1 140.7L47.5 138.8L49 136.7L50.5 134.1L52 131.4L53.5 128.5L54.9 125.6L56.4 123L57.9 120.9L59.4 119.4L60.9 118.7L62.3 118.8L63.8 119.7L65.3 121.4L66.8 123.7L68.3 126.4L69.8 129.2L71.2 132.1L72.7 134.7L74.2 137.1L75.7 139L77.2 140.5L78.6 141.5L80.1 142L81.6 142L83.1 141.5L84.6 140.5L86.1 139L87.5 136.9L89 134.3L90.5 131.1L92 127.4L93.5 123.3L94.9 118.8L96.4 114.2L97.9 109.7L99.4 105.4L100.9 101.8L102.3 98.9L103.8 96.9L105.3 96.1L106.8 96.5L108.3 98L109.8 100.5L111.2 103.9L112.7 108L114.2 112.4L115.7 117L117.2 121.6L118.6 125.9L120.1 129.8L121.6 133.2L123.1 136.1L124.6 138.5L126 140.4L127.5 141.9L129 143L130.5 143.9L132 144.4L133.5 144.8L134.9 145.1L136.4 145.2L137.9 145.2L139.4 145.1L140.9 144.9L142.3 144.6L143.8 144.1L145.3 143.4L146.8 142.4L148.3 141.2L149.8 139.8L151.2 138.2L152.7 136.5L154.2 134.8L155.7 133.3L157.2 132.2L158.6 131.4L160.1 131.2L161.6 131.5L163.1 132.3L164.6 133.6L166 135.1L167.5 136.8L169 138.5L170.5 140L172 141.4L173.5 142.5L174.9 143.4L176.4 144L177.9 144.4L179.4 144.5L180.9 144.5L182.3 144.2L183.8 143.7L185.3 143L186.8 141.9L188.3 140.6L189.8 138.8L191.2 136.7L192.7 134.2L194.2 131.3L195.7 128.1L197.2 124.6L198.6 121.1L200.1 117.7L201.6 114.5L203.1 111.7L204.6 109.6L206 108.3L207.5 107.8L209 108.2L210.5 109.5L212 111.5L213.5 114.2L214.9 117.3L216.4 120.8L217.9 124.3L219.4 127.7L220.9 131L222.3 133.9L223.8 136.5L225.3 138.7L226.8 140.4L228.3 141.8L229.7 142.9L231.2 143.8L232.7 144.4L234.2 144.8L235.7 145.1L237.2 145.3L238.6 145.4L240.1 145.5L241.6 145.5"/><path class="ln dash" d="M24 115H246"/><text x="252" y="119" class="en t-sm">threshold</text><text x="252" y="119" class="zh t-sm">閾值</text><path class="ln-dim" d="M24 160L250 160M244.6 157.4L250 160L244.6 162.6"/><path class="ln-dim" d="M24 160L24 8M21.4 13.4L24 8L26.6 13.4"/><text x="34" y="18" class="t-i" data-bi>R</text><text x="242" y="178" class="t-i t-mid" data-bi>x</text><circle class="f-paper" cx="61.400000000000006" cy="118.6" r="5"/><circle class="ln-2" cx="61.400000000000006" cy="118.6" r="5"/><circle class="f-2" cx="105.6" cy="96.1" r="5"/><circle class="ln-2" cx="105.6" cy="96.1" r="5"/><circle class="f-paper" cx="160" cy="131.2" r="5"/><circle class="ln-2" cx="160" cy="131.2" r="5"/><circle class="f-2" cx="207.60000000000002" cy="107.8" r="5"/><circle class="ln-2" cx="207.60000000000002" cy="107.8" r="5"/>
+</svg>
+<p class="en"><b>Original.</b> Two maxima pass.</p>
+<p class="zh"><b>原影像。</b>兩個極大值通過。</p>
+</div><div>
+<svg viewBox="0 0 312 185" role="img" aria-label="Response after a gain, with three peaks above the threshold" data-zh-aria-label="增益後的響應曲線，三個峰值超過閾值">
+<path class="ln-1" d="M34.2 139.1L35.7 138.9L37.2 138.7L38.6 138.3L40.1 137.8L41.6 137L43.1 135.8L44.6 134.2L46.1 132.1L47.5 129.5L49 126.4L50.5 122.8L52 118.8L53.5 114.6L54.9 110.5L56.4 106.7L57.9 103.7L59.4 101.5L60.9 100.5L62.3 100.6L63.8 102L65.3 104.4L66.8 107.7L68.3 111.6L69.8 115.7L71.2 119.8L72.7 123.6L74.2 127L75.7 129.8L77.2 131.9L78.6 133.3L80.1 134L81.6 134L83.1 133.4L84.6 131.9L86.1 129.8L87.5 126.8L89 123L90.5 118.4L92 113.1L93.5 107.1L94.9 100.7L96.4 94.1L97.9 87.5L99.4 81.4L100.9 76.1L102.3 72L103.8 69.2L105.3 68L106.8 68.5L108.3 70.7L109.8 74.3L111.2 79.2L112.7 85.1L114.2 91.5L115.7 98.1L117.2 104.7L118.6 110.8L120.1 116.5L121.6 121.4L123.1 125.6L124.6 129.1L126 131.8L127.5 134L129 135.6L130.5 136.8L132 137.6L133.5 138.1L134.9 138.5L136.4 138.7L137.9 138.7L139.4 138.6L140.9 138.3L142.3 137.8L143.8 137.1L145.3 136L146.8 134.7L148.3 133L149.8 130.9L151.2 128.6L152.7 126.2L154.2 123.8L155.7 121.6L157.2 119.9L158.6 118.9L160.1 118.5L161.6 119L163.1 120.2L164.6 121.9L166 124.1L167.5 126.6L169 129L170.5 131.2L172 133.2L173.5 134.8L174.9 136.1L176.4 137L177.9 137.5L179.4 137.7L180.9 137.6L182.3 137.3L183.8 136.5L185.3 135.5L186.8 134L188.3 132L189.8 129.5L191.2 126.5L192.7 122.8L194.2 118.7L195.7 114L197.2 109.1L198.6 104L200.1 99L201.6 94.5L203.1 90.5L204.6 87.5L206 85.5L207.5 84.8L209 85.4L210.5 87.2L212 90.2L213.5 94L214.9 98.6L216.4 103.5L217.9 108.6L219.4 113.6L220.9 118.2L222.3 122.5L223.8 126.1L225.3 129.3L226.8 131.8L228.3 133.9L229.7 135.4L231.2 136.6L232.7 137.5L234.2 138.1L235.7 138.5L237.2 138.8L238.6 139L240.1 139.1L241.6 139.2"/><path class="ln dash" d="M24 115H246"/><text x="252" y="119" class="en t-sm">threshold</text><text x="252" y="119" class="zh t-sm">閾值</text><path class="ln-dim" d="M24 160L250 160M244.6 157.4L250 160L244.6 162.6"/><path class="ln-dim" d="M24 160L24 8M21.4 13.4L24 8L26.6 13.4"/><text x="34" y="18" class="t-i" data-bi>R</text><text x="242" y="178" class="t-i t-mid" data-bi>x</text><circle class="f-2" cx="61.400000000000006" cy="100.4" r="5"/><circle class="ln-2" cx="61.400000000000006" cy="100.4" r="5"/><circle class="f-2" cx="105.6" cy="68" r="5"/><circle class="ln-2" cx="105.6" cy="68" r="5"/><circle class="f-paper" cx="160" cy="118.5" r="5"/><circle class="ln-2" cx="160" cy="118.5" r="5"/><circle class="f-2" cx="207.60000000000002" cy="84.8" r="5"/><circle class="ln-2" cx="207.60000000000002" cy="84.8" r="5"/>
+</svg>
+<p class="en"><b>After $I\to aI$ with $a=1.095$.</b> $R$ is 1.44 times larger and a third maximum passes.</p>
+<p class="zh"><b>套用 $I\to aI$，$a=1.095$ 之後。</b>$R$ 變為 1.44 倍，第三個極大值也通過了。</p>
+</div></div><figcaption><span class="en">The positions of the maxima do not move, but a fixed threshold now selects a different set.</span><span class="zh">極大值的位置沒有移動，但固定的閾值會選出不同的點。</span></figcaption></figure>
+<p class="en">So Harris is only <em>partially</em> invariant to an affine change of intensity. A threshold relative to the largest response in the image repairs the uniform case. It does not help when the lighting changes differently in different parts of the image.</p>
+<p class="zh">因此，Harris 對仿射強度變化只有<em>部分</em>不變性。把閾值設為相對於影像中最大響應的比例，可以解決整體均勻變化的情況；但如果影像不同部分的光照變化不同，就沒有幫助。</p>
+<h3><span class="en">Scale</span><span class="zh">尺度</span></h3>
+<p class="en">Scale is where the detector fails.</p>
+<p class="zh">尺度正是這個偵測器失效的地方。</p>
+<figure class="fig" id="fig-scale"><div class="fig-row" style="--min:14rem"><div>
+<svg viewBox="0 0 260 170" role="img" aria-label="A large arc with three small windows, each containing an almost straight piece" data-zh-aria-label="大圓弧與三個小視窗，每個視窗內幾乎是直線">
+<path class="ln" d="M40 165C40 70 90 30 240 28"/><rect class="ln-1" style="fill:var(--c1);fill-opacity:.2" x="30" y="103" width="30" height="30"/><rect class="ln-1" style="fill:var(--c1);fill-opacity:.2" x="51" y="59" width="30" height="30"/><rect class="ln-1" style="fill:var(--c1);fill-opacity:.2" x="103" y="26" width="30" height="30"/>
+</svg>
+<p class="en"><b>Large in the image.</b> Every window sees a nearly straight edge.</p>
+<p class="zh"><b>影像中很大時。</b>每個視窗看到的都近似直線邊緣。</p>
+</div><div>
+<svg viewBox="0 0 260 170" role="img" aria-label="The same arc shrunk so that it fits in one window" data-zh-aria-label="同一圓弧縮小後落在單一視窗內">
+<path class="ln" d="M112 118C112 88 122 78 158 77"/><rect class="ln-2" style="fill:var(--c2);fill-opacity:.2" x="103" y="70" width="30" height="30"/>
+</svg>
+<p class="en"><b>Shrunk.</b> The same window now sees a corner.</p>
+<p class="zh"><b>縮小之後。</b>同樣大小的視窗看到的是角點。</p>
+</div></div><figcaption><span class="en">With a window of fixed size, the answer to “is this a corner?” depends on how large the object appears.</span><span class="zh">視窗大小固定時，「這是不是角點」的答案取決於物體在影像中的大小。</span></figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Change</span><span class="zh">變化</span></th><th scope="col"><span class="en">Invariant?</span><span class="zh">是否不變？</span></th><th scope="col"><span class="en">Reason</span><span class="zh">原因</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Rotation</span><span class="zh">旋轉</span></th><td><span class="en">Yes, up to resampling</span><span class="zh">是（忽略重新取樣誤差）</span></td><td><span class="en">Eigenvalues do not depend on the axes</span><span class="zh">特徵值與座標軸方向無關</span></td></tr>
+<tr><th scope="row"><span class="en">Intensity offset, $I+b$</span><span class="zh">強度偏移，$I+b$</span></th><td><span class="en">Yes</span><span class="zh">是</span></td><td><span class="en">Only derivatives are used</span><span class="zh">只使用導數</span></td></tr>
+<tr><th scope="row"><span class="en">Intensity gain, $aI$</span><span class="zh">強度增益，$aI$</span></th><td><span class="en">Positions yes, threshold no</span><span class="zh">位置不變，但受閾值影響</span></td><td><span class="en">$R$ is multiplied by $a^4$</span><span class="zh">$R$ 會乘上 $a^4$</span></td></tr>
+<tr><th scope="row"><span class="en">Scale</span><span class="zh">尺度</span></th><td><span class="en">No</span><span class="zh">否</span></td><td><span class="en">The window has a fixed size</span><span class="zh">視窗大小固定</span></td></tr>
+<tr><th scope="row"><span class="en">Geometric affine change</span><span class="zh">幾何仿射變化</span></th><td><span class="en">No</span><span class="zh">否</span></td><td><span class="en">It changes the ratio of the eigenvalues</span><span class="zh">會改變特徵值的比值</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="characteristic-scale" data-slides="72-82, 84-85">
+<h2><span class="en">Choosing a scale automatically</span><span class="zh">自動選擇尺度</span></h2>
+<p class="en">Look at a scene point through circles of different radii. If the second image shows the scene at half the size, then a circle of half the radius covers the same content. The two regions correspond. The difficulty is to choose the right circle in each image <em>independently</em>, without knowing the scale factor.</p>
+<p class="zh">用不同半徑的圓來觀察同一個場景點。如果第二張影像中的場景只有一半大小，那麼半徑減半的圓就會涵蓋相同的內容，兩個區域互相對應。困難之處在於：必須在每張影像中<em>獨立</em>選出正確的圓，而且事先不知道縮放比例。</p>
+<p class="en">The solution is a function $f$ of the region that takes the same value on corresponding regions. The average intensity is an example, because it does not depend on the size at which the region is shown. If we plot $f$ against the region size for one point, the curve from the second image is a stretched copy of the first, and a maximum of the first curve becomes a maximum of the second.</p>
+<p class="zh">解決方法是設計一個區域的函數 $f$，使它在對應區域上取得相同的值。平均強度就是一例，因為它與區域呈現的大小無關。針對同一點，把 $f$ 對區域大小作圖，第二張影像的曲線就是第一條曲線伸縮後的版本，第一條曲線的極大值也會對應到第二條曲線的極大值。</p>
+<figure class="fig" id="fig-fscale"><div class="fig-row" style="--min:13rem"><div>
+<svg viewBox="0 0 230 150" role="img" aria-label="Function of region size in image 1, with peak at s1" data-zh-aria-label="影像一中隨區域大小變化的函數，峰值在 s1">
+<path class="ln-dim" d="M18 125L220 125M214.6 122.4L220 125L214.6 127.6"/><path class="ln-dim" d="M18 125L18 8M15.4 13.4L18 8L20.6 13.4"/><text x="26" y="18" class="t-i" data-bi>f</text><text x="216" y="143" class="en t-sm t-end t-dim">region size</text><text x="216" y="143" class="zh t-sm t-end t-dim">區域大小</text><path class="ln-1" d="M19.9 119.2L22.3 112.3L24.6 105.9L27 100L29.3 94.3L31.7 89.1L34 84.2L36.4 79.6L38.7 75.4L41.1 71.4L43.4 67.7L45.8 64.4L48.1 61.2L50.5 58.3L52.8 55.7L55.2 53.3L57.5 51L59.9 49L62.2 47.2L64.6 45.6L66.9 44.1L69.3 42.8L71.6 41.7L74 40.6L76.3 39.8L78.7 39L81 38.4L83.4 37.9L85.7 37.6L88.1 37.3L90.4 37.1L92.8 37L95.1 37L97.5 37.1L99.8 37.2L102.2 37.5L104.5 37.8L106.9 38.1L109.2 38.6L111.6 39L114 39.6L116.3 40.1L118.7 40.7L121 41.4L123.4 42.1L125.7 42.8L128.1 43.6L130.4 44.4L132.8 45.2L135.1 46.1L137.5 46.9L139.8 47.8L142.2 48.7L144.5 49.6L146.9 50.6L149.2 51.5L151.6 52.5L153.9 53.5L156.3 54.4L158.6 55.4L161 56.4L163.3 57.4L165.7 58.4L168 59.4L170.4 60.4L172.7 61.4L175.1 62.4L177.4 63.4L179.8 64.4L182.1 65.4L184.5 66.4L186.8 67.4L189.2 68.4L191.5 69.3L193.9 70.3L196.2 71.2L198.6 72.2L200.9 73.1L203.3 74.1L205.6 75L208 75.9"/><path class="ln-2 dash" d="M94 37V125"/><circle class="f-2" cx="94" cy="37" r="5"/><text x="94" y="142" class="t-mid t-b" data-bi>s₁</text>
+</svg>
+<p class="en"><b>Image 1.</b> The maximum gives the region size $s_1$.</p>
+<p class="zh"><b>影像 1。</b>最大值給出區域大小 $s_1$。</p>
+</div><div>
+<svg viewBox="0 0 230 150" role="img" aria-label="The same function in image 2 at half scale, with peak at s2" data-zh-aria-label="縮小一半的影像二中同一函數，峰值在 s2">
+<path class="ln-dim" d="M18 125L220 125M214.6 122.4L220 125L214.6 127.6"/><path class="ln-dim" d="M18 125L18 8M15.4 13.4L18 8L20.6 13.4"/><text x="26" y="18" class="t-i" data-bi>f</text><text x="216" y="143" class="en t-sm t-end t-dim">region size</text><text x="216" y="143" class="zh t-sm t-end t-dim">區域大小</text><path class="ln-1" d="M19.9 113.6L22.3 101.1L24.6 90.1L27 80.5L29.3 72.1L31.7 65L34 58.9L36.4 53.7L38.7 49.4L41.1 45.9L43.4 43L45.8 40.8L48.1 39.2L50.5 38L52.8 37.3L55.2 37L57.5 37.1L59.9 37.4L62.2 38.1L64.6 38.9L66.9 40L69.3 41.3L71.6 42.7L74 44.2L76.3 45.9L78.7 47.6L81 49.5L83.4 51.3L85.7 53.3L88.1 55.2L90.4 57.2L92.8 59.2L95.1 61.2L97.5 63.2L99.8 65.2L102.2 67.2L104.5 69.1L106.9 71.1L109.2 73L111.6 74.8L114 76.6L116.3 78.4L118.7 80.2L121 81.9L123.4 83.5L125.7 85.2L128.1 86.7L130.4 88.3L132.8 89.7L135.1 91.2L137.5 92.6L139.8 93.9L142.2 95.2L144.5 96.5L146.9 97.7L149.2 98.9L151.6 100L153.9 101.1L156.3 102.1L158.6 103.1L161 104.1L163.3 105L165.7 105.9L168 106.8L170.4 107.6L172.7 108.4L175.1 109.2L177.4 109.9L179.8 110.6L182.1 111.2L184.5 111.9L186.8 112.5L189.2 113.1L191.5 113.6L193.9 114.2L196.2 114.7L198.6 115.2L200.9 115.7L203.3 116.1L205.6 116.5L208 116.9"/><path class="ln-2 dash" d="M56 37V125"/><circle class="f-2" cx="56" cy="37" r="5"/><text x="56" y="142" class="t-mid t-b" data-bi>s₂</text>
+</svg>
+<p class="en"><b>Image 2, at half scale.</b> The maximum moves to $s_2=s_1/2$.</p>
+<p class="zh"><b>影像 2，縮為一半。</b>最大值移到 $s_2=s_1/2$。</p>
+</div></div><figcaption><span class="en">A function of region size, evaluated at corresponding points. Each maximum is found without looking at the other image.</span><span class="zh">在對應點上計算的「區域大小函數」。尋找其中一個最大值時不需要參考另一張影像。</span></figcaption></figure>
+<p class="en">The size at the maximum is called the <em>characteristic scale</em>. A point can have more than one. The ratio $s_1/s_2$ of the characteristic scales equals the scale factor between the images. To find the maximum, look for a zero of the <em>first</em> derivative of $f$, or simply compare neighbouring samples.</p>
+<p class="zh">極大值所在的大小稱為<em>特徵尺度</em>，同一點可能有不只一個。特徵尺度的比值 $s_1/s_2$ 等於兩張影像之間的縮放比例。要找出極大值，可以尋找 $f$ 的<em>一階</em>導數為零之處，或直接比較相鄰的取樣值。</p>
+<p class="en">Not every function is useful for this. The average intensity gives the same value on corresponding regions, but its curve is usually flat, with no clear maximum. We need a function that reacts to contrast.</p>
+<p class="zh">並不是每個函數都適用。平均強度在對應區域上雖然相同，但曲線通常平坦，沒有明顯的極大值。我們需要一個會對對比度有反應的函數。</p>
+<figure class="fig" id="fig-good"><div class="fig-row" style="--min:12rem"><div>
+<svg viewBox="0 0 230 150" role="img" aria-label="A flat plateau" data-zh-aria-label="平坦的高原">
+<path class="ln-dim" d="M18 125L220 125M214.6 122.4L220 125L214.6 127.6"/><path class="ln-dim" d="M18 125L18 8M15.4 13.4L18 8L20.6 13.4"/><text x="26" y="18" class="t-i" data-bi>f</text><text x="216" y="143" class="en t-sm t-end t-dim">region size</text><text x="216" y="143" class="zh t-sm t-end t-dim">區域大小</text><path class="ln-1" d="M18 125L20.4 112.3L22.8 101.9L25.1 93.5L27.5 86.6L29.9 81.1L32.3 76.5L34.6 72.9L37 69.9L39.4 67.6L41.8 65.6L44.1 64.1L46.5 62.9L48.9 61.9L51.3 61.2L53.6 60.6L56 60.2L58.4 59.8L60.8 59.6L63.1 59.4L65.5 59.3L67.9 59.3L70.3 59.3L72.6 59.3L75 59.4L77.4 59.4L79.8 59.5L82.1 59.6L84.5 59.8L86.9 59.9L89.3 60L91.6 60.2L94 60.3L96.4 60.5L98.8 60.7L101.1 60.8L103.5 61L105.9 61.2L108.3 61.3L110.6 61.5L113 61.7L115.4 61.8L117.8 62L120.1 62.2L122.5 62.4L124.9 62.5L127.3 62.7L129.6 62.9L132 63.1L134.4 63.2L136.8 63.4L139.1 63.6L141.5 63.8L143.9 63.9L146.3 64.1L148.6 64.3L151 64.5L153.4 64.6L155.8 64.8L158.1 65L160.5 65.2L162.9 65.3L165.3 65.5L167.6 65.7L170 65.9L172.4 66L174.8 66.2L177.1 66.4L179.5 66.6L181.9 66.7L184.3 66.9L186.6 67.1L189 67.3L191.4 67.4L193.8 67.6L196.1 67.8L198.5 68L200.9 68.2L203.3 68.3L205.6 68.5L208 68.7"/>
+</svg>
+<p class="en"><b>Poor.</b> A plateau: the maximum is not well defined.</p>
+<p class="zh"><b>不佳。</b>呈現高原：最大值不明確。</p>
+</div><div>
+<svg viewBox="0 0 230 150" role="img" aria-label="Several peaks of similar height" data-zh-aria-label="多個高度相近的峰值">
+<path class="ln-dim" d="M18 125L220 125M214.6 122.4L220 125L214.6 127.6"/><path class="ln-dim" d="M18 125L18 8M15.4 13.4L18 8L20.6 13.4"/><text x="26" y="18" class="t-i" data-bi>f</text><text x="216" y="143" class="en t-sm t-end t-dim">region size</text><text x="216" y="143" class="zh t-sm t-end t-dim">區域大小</text><path class="ln-1" d="M19.9 97.4L22.3 96.7L24.6 95.7L27 94.3L29.3 92.5L31.7 90.1L34 87.1L36.4 83.5L38.7 79.4L41.1 74.9L43.4 70.2L45.8 65.7L48.1 61.6L50.5 58.2L52.8 55.8L55.2 54.7L57.5 54.9L59.9 56.4L62.2 59L64.6 62.6L66.9 66.9L69.3 71.4L71.6 75.9L74 80L76.3 83.6L78.7 86.4L81 88.4L83.4 89.4L85.7 89.5L88.1 88.6L90.4 86.9L92.8 84.2L95.1 80.9L97.5 77L99.8 72.8L102.2 68.6L104.5 64.6L106.9 61.3L109.2 58.8L111.6 57.5L114 57.3L116.3 58.5L118.7 60.7L121 64L123.4 67.9L125.7 72.1L128.1 76.5L130.4 80.7L132.8 84.5L135.1 87.8L137.5 90.4L139.8 92.3L142.2 93.4L144.5 93.8L146.9 93.2L149.2 91.5L151.6 88.8L153.9 84.9L156.3 79.9L158.6 74.3L161 68.3L163.3 62.7L165.7 58.2L168 55.4L170.4 54.6L172.7 56.1L175.1 59.5L177.4 64.5L179.8 70.3L182.1 76.3L184.5 81.9L186.8 86.7L189.2 90.6L191.5 93.4L193.9 95.4L196.2 96.8L198.6 97.6L200.9 98.1L203.3 98.3L205.6 98.5L208 98.5"/><circle class="f-2" cx="56" cy="54.6" r="5"/><circle class="f-2" cx="113" cy="57.2" r="5"/><circle class="f-2" cx="170" cy="54.6" r="5"/>
+</svg>
+<p class="en"><b>Poor.</b> Several similar peaks: small changes swap them.</p>
+<p class="zh"><b>不佳。</b>多個相近的峰值：微小變化就會改變排名。</p>
+</div><div>
+<svg viewBox="0 0 230 150" role="img" aria-label="One clear peak" data-zh-aria-label="單一明顯峰值">
+<path class="ln-dim" d="M18 125L220 125M214.6 122.4L220 125L214.6 127.6"/><path class="ln-dim" d="M18 125L18 8M15.4 13.4L18 8L20.6 13.4"/><text x="26" y="18" class="t-i" data-bi>f</text><text x="216" y="143" class="en t-sm t-end t-dim">region size</text><text x="216" y="143" class="zh t-sm t-end t-dim">區域大小</text><path class="ln-1" d="M19.9 118L22.3 118L24.6 118L27 117.9L29.3 117.9L31.7 117.9L34 117.9L36.4 117.8L38.7 117.8L41.1 117.7L43.4 117.5L45.8 117.2L48.1 116.7L50.5 116.1L52.8 115.2L55.2 114L57.5 112.3L59.9 110.1L62.2 107.2L64.6 103.7L66.9 99.4L69.3 94.3L71.6 88.5L74 82.1L76.3 75.3L78.7 68.2L81 61.2L83.4 54.6L85.7 48.8L88.1 44.1L90.4 40.7L92.8 39L95.1 39L97.5 40.6L99.8 43.9L102.2 48.6L104.5 54.4L106.9 61L109.2 68L111.6 75L114 81.9L116.3 88.4L118.7 94.2L121 99.2L123.4 103.6L125.7 107.1L128.1 110L130.4 112.2L132.8 113.9L135.1 115.2L137.5 116.1L139.8 116.7L142.2 117.2L144.5 117.5L146.9 117.6L149.2 117.8L151.6 117.8L153.9 117.9L156.3 117.9L158.6 117.9L161 117.9L163.3 118L165.7 118L168 118L170.4 118L172.7 118L175.1 118L177.4 118L179.8 118L182.1 118L184.5 118L186.8 118L189.2 118L191.5 118L193.9 118L196.2 118L198.6 118L200.9 118L203.3 118L205.6 118L208 118"/><circle class="f-3" cx="94" cy="38.8" r="5"/>
+</svg>
+<p class="en"><b>Good.</b> One sharp, stable peak.</p>
+<p class="zh"><b>良好。</b>單一、尖銳而穩定的峰值。</p>
+</div></div><figcaption><span class="en">What makes a function usable for choosing a scale.</span><span class="zh">什麼樣的函數適合用來選擇尺度。</span></figcaption></figure>
+<h3><span class="en">The Laplacian of Gaussian</span><span class="zh">高斯 Laplacian（LoG）</span></h3>
+<p class="en">Start from the two-dimensional Gaussian and the Laplace operator:</p>
+<p class="zh">先看二維高斯函數與 Laplace 運算子：</p>
+<div class="eq">$$G(x,y,\sigma)=\frac{1}{2\pi\sigma^2}\,e^{-\frac{x^2+y^2}{2\sigma^2}},\qquad \nabla^2 f=\frac{\partial^2 f}{\partial x^2}+\frac{\partial^2 f}{\partial y^2}\;\approx\;\begin{bmatrix}0&amp;1&amp;0\\1&amp;-4&amp;1\\0&amp;1&amp;0\end{bmatrix}*f$$</div>
+<p class="en">Second derivatives amplify noise, so the image is smoothed first. Because convolution and differentiation commute, smoothing followed by the Laplacian equals one convolution with a single kernel:</p>
+<p class="zh">二階導數會放大雜訊，因此要先平滑影像。由於卷積與微分可以交換順序，先平滑再套用 Laplacian，等於只與一個核做一次卷積：</p>
+<div class="eq">$$\nabla^2(G*I)=(\nabla^2G)*I,\qquad \nabla^2G=\frac{x^2+y^2-2\sigma^2}{\sigma^4}\,G$$</div>
+<p class="en">The raw response gets weaker as $\sigma$ grows, because more smoothing means smaller derivatives. Each derivative loses a factor of $1/\sigma$, so two derivatives are compensated by $\sigma^2$. The <em>scale-normalised</em> Laplacian is</p>
+<p class="zh">未經正規化的響應會隨 $\sigma$ 增大而變弱，因為平滑越多，導數越小。每次微分會損失一個 $1/\sigma$ 的因子，因此兩次微分要用 $\sigma^2$ 補償。<em>尺度正規化</em>的 Laplacian 為</p>
+<div class="eq">$$L(x,y,\sigma)=\sigma^2\,\bigl(G_{xx}(x,y,\sigma)+G_{yy}(x,y,\sigma)\bigr)$$</div>
+<p class="en">Without the factor $\sigma^2$, responses at different scales could not be compared, and the maximum would always drift towards small scales.</p>
+<p class="zh">如果沒有 $\sigma^2$ 這個因子，不同尺度的響應就無法比較，極大值總會偏向小尺度。</p>
+<details class="more"><summary><span class="en">Why a disc of radius r answers at σ = r/√2</span><span class="zh">為什麼半徑 r 的圓盤在 σ = r/√2 時響應最強</span></summary>
+<p class="en">At the centre of a bright disc of radius $r$ and contrast $c$, the response is the integral of the kernel over the disc. In polar coordinates</p>
+<p class="zh">在半徑為 $r$、對比度為 $c$ 的明亮圓盤中心，響應就是核在圓盤上的積分。以極座標表示</p>
+<div class="eq">$$f(\sigma)=c\int_0^r\frac{\rho^2-2\sigma^2}{\sigma^2}\,\frac{e^{-\rho^2/2\sigma^2}}{2\pi\sigma^2}\,2\pi\rho\,d\rho=-c\,\frac{r^2}{\sigma^2}\,e^{-r^2/2\sigma^2}$$</div>
+<p class="en">Write $q=r^2/\sigma^2$. Then $|f|=c\,q\,e^{-q/2}$ is largest where $1-q/2=0$, so $q=2$ and $\sigma=r/\sqrt2$. The largest value is $2c/e\approx0.74\,c$, whatever the size of the disc. This is the scale invariance we asked for.</p>
+<p class="zh">令 $q=r^2/\sigma^2$，則 $|f|=c\,q\,e^{-q/2}$ 在 $1-q/2=0$ 時最大，所以 $q=2$，$\sigma=r/\sqrt2$。最大值為 $2c/e\approx0.74\,c$，與圓盤大小無關。這正是我們所要的尺度不變性。</p>
+</details>
+<h3><span class="en">The Difference of Gaussians</span><span class="zh">高斯差（DoG）</span></h3>
+<p class="en">The Laplacian can be approximated by subtracting two blurred images:</p>
+<p class="zh">把兩張模糊影像相減，就可以近似 Laplacian：</p>
+<div class="eq">$$D(x,y,\sigma)=\bigl(G(x,y,k\sigma)-G(x,y,\sigma)\bigr)*I$$</div>
+<p class="en">The reason is the heat equation $\partial G/\partial\sigma=\sigma\nabla^2G$. Replacing the derivative on the left with a finite difference gives</p>
+<p class="zh">原因來自熱傳導方程式 $\partial G/\partial\sigma=\sigma\nabla^2G$。把左邊的導數換成有限差分，得到</p>
+<div class="eq">$$\sigma\nabla^2G\approx\frac{G(k\sigma)-G(\sigma)}{k\sigma-\sigma}\quad\Longrightarrow\quad G(k\sigma)-G(\sigma)\approx(k-1)\,\sigma^2\nabla^2G$$</div>
+<p class="en">The factor $\sigma^2$ appears by itself, and $(k-1)$ is the same at every scale, so it does not move the extrema. Watch the sign: some texts subtract in the opposite order, which turns bright blobs from minima into maxima.</p>
+<p class="zh">$\sigma^2$ 因子會自動出現，而 $(k-1)$ 在每個尺度上都相同，因此不影響極值的位置。請留意正負號：有些教材以相反順序相減，明亮斑點就會從極小值變成極大值。</p>
+<figure class="fig" id="fig-log"><div class="fig-scroll" style="--min:30rem"><svg viewBox="0 0 560 230" role="img" aria-label="Cross-section of the normalised Laplacian of Gaussian and of the scaled difference of Gaussians" data-zh-aria-label="正規化高斯 Laplacian 與縮放後高斯差的剖面">
+<path class="ln-dim" d="M20 62L545 62M539.6 59.4L545 62L539.6 64.6"/><path class="ln-dim" d="M72 59v6"/><text x="72" y="80" class="t-mid t-sm t-dim" data-bi>−4</text><path class="ln-dim" d="M124 59v6"/><path class="ln-dim" d="M176 59v6"/><text x="176" y="80" class="t-mid t-sm t-dim" data-bi>−2</text><path class="ln-dim" d="M228 59v6"/><path class="ln-dim" d="M332 59v6"/><path class="ln-dim" d="M384 59v6"/><text x="384" y="80" class="t-mid t-sm t-dim" data-bi>2</text><path class="ln-dim" d="M436 59v6"/><path class="ln-dim" d="M488 59v6"/><text x="488" y="80" class="t-mid t-sm t-dim" data-bi>4</text><text x="540" y="82" class="t-end t-sm" data-bi>x/σ</text><path class="ln-1" d="M30.4 62L33.5 62L36.6 62L39.8 62L42.9 62L46 62L49.1 61.9L52.2 61.9L55.4 61.9L58.5 61.9L61.6 61.9L64.7 61.8L67.8 61.8L71 61.7L74.1 61.7L77.2 61.6L80.3 61.5L83.4 61.4L86.6 61.3L89.7 61.1L92.8 60.9L95.9 60.7L99 60.5L102.2 60.2L105.3 59.9L108.4 59.6L111.5 59.2L114.6 58.7L117.8 58.2L120.9 57.7L124 57L127.1 56.4L130.2 55.7L133.4 54.9L136.5 54.1L139.6 53.2L142.7 52.3L145.8 51.4L149 50.4L152.1 49.5L155.2 48.6L158.3 47.7L161.4 46.9L164.6 46.1L167.7 45.5L170.8 45.1L173.9 44.8L177 44.8L180.2 45L183.3 45.5L186.4 46.4L189.5 47.6L192.6 49.2L195.8 51.3L198.9 53.8L202 56.8L205.1 60.3L208.2 64.3L211.4 68.9L214.5 73.9L217.6 79.4L220.7 85.3L223.8 91.6L227 98.3L230.1 105.3L233.2 112.5L236.3 119.9L239.4 127.4L242.6 134.8L245.7 142.1L248.8 149.2L251.9 156L255 162.4L258.2 168.3L261.3 173.6L264.4 178.2L267.5 182.1L270.6 185.2L273.8 187.5L276.9 188.9L280 189.3L283.1 188.9L286.2 187.5L289.4 185.2L292.5 182.1L295.6 178.2L298.7 173.6L301.8 168.3L305 162.4L308.1 156L311.2 149.2L314.3 142.1L317.4 134.8L320.6 127.4L323.7 119.9L326.8 112.5L329.9 105.3L333 98.3L336.2 91.6L339.3 85.3L342.4 79.4L345.5 73.9L348.6 68.9L351.8 64.3L354.9 60.3L358 56.8L361.1 53.8L364.2 51.3L367.4 49.2L370.5 47.6L373.6 46.4L376.7 45.5L379.8 45L383 44.8L386.1 44.8L389.2 45.1L392.3 45.5L395.4 46.1L398.6 46.9L401.7 47.7L404.8 48.6L407.9 49.5L411 50.4L414.2 51.4L417.3 52.3L420.4 53.2L423.5 54.1L426.6 54.9L429.8 55.7L432.9 56.4L436 57L439.1 57.7L442.2 58.2L445.4 58.7L448.5 59.2L451.6 59.6L454.7 59.9L457.8 60.2L461 60.5L464.1 60.7L467.2 60.9L470.3 61.1L473.4 61.3L476.6 61.4L479.7 61.5L482.8 61.6L485.9 61.7L489 61.7L492.2 61.8L495.3 61.8L498.4 61.9L501.5 61.9L504.6 61.9L507.8 61.9L510.9 61.9L514 62L517.1 62L520.2 62L523.4 62L526.5 62L529.6 62"/><path class="ln-2 dash" d="M30.4 61.9L33.5 61.9L36.6 61.8L39.8 61.8L42.9 61.8L46 61.7L49.1 61.7L52.2 61.7L55.4 61.6L58.5 61.5L61.6 61.4L64.7 61.3L67.8 61.2L71 61.1L74.1 61L77.2 60.8L80.3 60.7L83.4 60.5L86.6 60.3L89.7 60L92.8 59.8L95.9 59.5L99 59.2L102.2 58.8L105.3 58.5L108.4 58.1L111.5 57.6L114.6 57.2L117.8 56.7L120.9 56.2L124 55.7L127.1 55.1L130.2 54.6L133.4 54L136.5 53.4L139.6 52.9L142.7 52.3L145.8 51.8L149 51.4L152.1 50.9L155.2 50.6L158.3 50.4L161.4 50.2L164.6 50.2L167.7 50.3L170.8 50.5L173.9 51L177 51.6L180.2 52.5L183.3 53.5L186.4 54.9L189.5 56.4L192.6 58.3L195.8 60.4L198.9 62.9L202 65.6L205.1 68.6L208.2 71.8L211.4 75.4L214.5 79.2L217.6 83.2L220.7 87.4L223.8 91.8L227 96.4L230.1 101.1L233.2 105.8L236.3 110.6L239.4 115.3L242.6 119.9L245.7 124.5L248.8 128.8L251.9 132.9L255 136.8L258.2 140.3L261.3 143.4L264.4 146.2L267.5 148.4L270.6 150.3L273.8 151.6L276.9 152.4L280 152.6L283.1 152.4L286.2 151.6L289.4 150.3L292.5 148.4L295.6 146.2L298.7 143.4L301.8 140.3L305 136.8L308.1 132.9L311.2 128.8L314.3 124.5L317.4 119.9L320.6 115.3L323.7 110.6L326.8 105.8L329.9 101.1L333 96.4L336.2 91.8L339.3 87.4L342.4 83.2L345.5 79.2L348.6 75.4L351.8 71.8L354.9 68.6L358 65.6L361.1 62.9L364.2 60.4L367.4 58.3L370.5 56.4L373.6 54.9L376.7 53.5L379.8 52.5L383 51.6L386.1 51L389.2 50.5L392.3 50.3L395.4 50.2L398.6 50.2L401.7 50.4L404.8 50.6L407.9 50.9L411 51.4L414.2 51.8L417.3 52.3L420.4 52.9L423.5 53.4L426.6 54L429.8 54.6L432.9 55.1L436 55.7L439.1 56.2L442.2 56.7L445.4 57.2L448.5 57.6L451.6 58.1L454.7 58.5L457.8 58.8L461 59.2L464.1 59.5L467.2 59.8L470.3 60L473.4 60.3L476.6 60.5L479.7 60.7L482.8 60.8L485.9 61L489 61.1L492.2 61.2L495.3 61.3L498.4 61.4L501.5 61.5L504.6 61.6L507.8 61.7L510.9 61.7L514 61.7L517.1 61.8L520.2 61.8L523.4 61.8L526.5 61.9L529.6 61.9"/><path class="ln-1" d="M390 150h28"/><path class="ln-2 dash" d="M390 176h28"/><text x="426" y="154" data-bi>σ²∇²G</text><text x="426" y="180" data-bi>DoG / (k − 1)</text>
+</svg></div><figcaption><span class="en">Cross-section through the centre, for σ = 1 and $k=2^{1/3}\approx1.26$. The shapes agree. The DoG curve is wider and its centre is about 29% shallower, because it averages the scales from σ to $k$σ. The gap closes as $k\to1$.</span><span class="zh">通過中心的剖面，σ = 1、$k=2^{1/3}\approx1.26$。兩者形狀一致。DoG 較寬，中心也淺了約 29%，因為它相當於對 σ 到 $k$σ 的尺度取平均；當 $k\to1$ 時差距會消失。</span></figcaption></figure>
+<p class="en">Both kernels act as matched filters for blobs: the response is strongest where the image looks like the kernel. They also give a usable scale for other structures, including the area around a corner. On a straight edge they respond too, which is a drawback that Section 5.12 deals with.</p>
+<p class="zh">這兩個核都像是斑點的匹配濾波器：影像越像這個核，響應就越強。對其他結構，包括角點周圍的區域，它們也能給出可用的尺度。它們在直線邊緣上也會有響應，這項缺點會在第 5.12 節處理。</p>
+<div class="demo" data-demo="corner-scale">
+<p class="demo-fallback en">Interactive figure: compare the response of one point over all scales in two images of different size. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：比較兩張大小不同的影像中，同一點在所有尺度上的響應。需要啟用 JavaScript。</p>
+</div>
+</section>
+
+<section id="scale-space" data-slides="87-91">
+<h2><span class="en">Detectors in scale space</span><span class="zh">尺度空間中的偵測器</span></h2>
+<p class="en">The images $L(\cdot,\sigma)=G(\sigma)*I$ for all $\sigma$ form the <em>scale space</em> of $I$. In practice it is sampled. Each blurred image has $k$ times the $\sigma$ of the one below, and when $\sigma$ has doubled, the image is reduced to half size and the next <em>octave</em> begins. Neighbouring images are subtracted.</p>
+<p class="zh">對所有 $\sigma$，影像 $L(\cdot,\sigma)=G(\sigma)*I$ 構成 $I$ 的<em>尺度空間</em>。實作時對它取樣：每張模糊影像的 $\sigma$ 是下一層的 $k$ 倍；當 $\sigma$ 加倍時，影像縮小為一半，開始下一個<em>八度</em>（octave）。相鄰影像再兩兩相減。</p>
+<figure class="fig" id="fig-pyramid"><div class="fig-scroll" style="--min:38rem"><svg viewBox="0 0 700 262" role="img" aria-label="A stack of blurred images, neighbouring pairs are subtracted to give a stack of DoG images" data-zh-aria-label="一疊模糊影像，相鄰兩張相減得到一疊 DoG 影像">
+<path class="ln-dim" d="M30 232L30 20M27 26.3L30 20L33 26.3"/><text x="40" y="26" class="t-i" data-bi>σ</text><path class="s-5" d="M150 220l26 -20h120l-26 20Z"/><path class="ln thin" d="M150 220l26 -20h120l-26 20Z"/><text x="140" y="216" class="t-end" data-bi>σ</text><path class="s-5" d="M150 177l26 -20h120l-26 20Z"/><path class="ln thin" d="M150 177l26 -20h120l-26 20Z"/><text x="140" y="173" class="t-end" data-bi>kσ</text><path class="s-5" d="M150 134l26 -20h120l-26 20Z"/><path class="ln thin" d="M150 134l26 -20h120l-26 20Z"/><text x="140" y="130" class="t-end" data-bi>k²σ</text><path class="s-5" d="M150 91l26 -20h120l-26 20Z"/><path class="ln thin" d="M150 91l26 -20h120l-26 20Z"/><text x="140" y="87" class="t-end" data-bi>k³σ</text><path class="s-5" d="M150 48l26 -20h120l-26 20Z"/><path class="ln thin" d="M150 48l26 -20h120l-26 20Z"/><text x="140" y="44" class="t-end" data-bi>k⁴σ</text><path class="ln-dim" d="M298 210L340 198M298 167L340 190"/><circle class="f-paper" cx="350" cy="194" r="10"/><circle class="ln" cx="350" cy="194" r="10"/><path class="ln" d="M345 194h10"/><path class="ln-dim" d="M362 194L396 194M390.6 191.4L396 194L390.6 196.6"/><path class="f-panel" d="M392 204l26 -20h120l-26 20Z"/><path class="ln thin" d="M392 204l26 -20h120l-26 20Z"/><text x="552" y="199" data-bi>D(σ)</text><path class="ln-dim" d="M298 167L340 155M298 124L340 147"/><circle class="f-paper" cx="350" cy="151" r="10"/><circle class="ln" cx="350" cy="151" r="10"/><path class="ln" d="M345 151h10"/><path class="ln-dim" d="M362 151L396 151M390.6 148.4L396 151L390.6 153.6"/><path class="s-1" d="M392 161l26 -20h120l-26 20Z"/><path class="ln thin" d="M392 161l26 -20h120l-26 20Z"/><text x="552" y="156" data-bi>D(kσ)</text><path class="ln-dim" d="M298 124L340 112M298 81L340 104"/><circle class="f-paper" cx="350" cy="108" r="10"/><circle class="ln" cx="350" cy="108" r="10"/><path class="ln" d="M345 108h10"/><path class="ln-dim" d="M362 108L396 108M390.6 105.4L396 108L390.6 110.6"/><path class="s-1" d="M392 118l26 -20h120l-26 20Z"/><path class="ln thin" d="M392 118l26 -20h120l-26 20Z"/><text x="552" y="113" data-bi>D(k²σ)</text><path class="ln-dim" d="M298 81L340 69M298 38L340 61"/><circle class="f-paper" cx="350" cy="65" r="10"/><circle class="ln" cx="350" cy="65" r="10"/><path class="ln" d="M345 65h10"/><path class="ln-dim" d="M362 65L396 65M390.6 62.4L396 65L390.6 67.6"/><path class="f-panel" d="M392 75l26 -20h120l-26 20Z"/><path class="ln thin" d="M392 75l26 -20h120l-26 20Z"/><text x="552" y="70" data-bi>D(k³σ)</text><text x="222" y="250" class="t-mid t-sm t-dim" data-bi>L = G ∗ I</text><text x="464" y="250" class="en t-mid t-sm t-dim">differences</text><text x="464" y="250" class="zh t-mid t-sm t-dim">差值</text>
+</svg></div><figcaption><span class="en">One octave with five blurred images gives four differences. Extrema can be tested only on the two shaded levels, because each needs a neighbour above and below. Testing three levels per octave, as SIFT does, takes six blurred images.</span><span class="zh">一個八度中，五張模糊影像產生四張差值影像。只有上色的兩層能檢查極值，因為每一層都需要上下相鄰的層。SIFT 每個八度檢查三層，因此需要六張模糊影像。</span></figcaption></figure>
+<figure class="fig" id="fig-n26" style="max-width:26rem"><svg viewBox="0 0 320 220" role="img" aria-label="A sample and its 26 neighbours on three scale levels" data-zh-aria-label="一個取樣點與三個尺度層級上的 26 個鄰點">
+<path class="s-3" d="M76 30l13 -14h32l-13 14Z"/><path class="ln thin" d="M76 30l13 -14h32l-13 14Z"/><path class="s-3" d="M108 30l13 -14h32l-13 14Z"/><path class="ln thin" d="M108 30l13 -14h32l-13 14Z"/><path class="s-3" d="M140 30l13 -14h32l-13 14Z"/><path class="ln thin" d="M140 30l13 -14h32l-13 14Z"/><path class="s-3" d="M63 44l13 -14h32l-13 14Z"/><path class="ln thin" d="M63 44l13 -14h32l-13 14Z"/><path class="s-3" d="M95 44l13 -14h32l-13 14Z"/><path class="ln thin" d="M95 44l13 -14h32l-13 14Z"/><path class="s-3" d="M127 44l13 -14h32l-13 14Z"/><path class="ln thin" d="M127 44l13 -14h32l-13 14Z"/><path class="s-3" d="M50 58l13 -14h32l-13 14Z"/><path class="ln thin" d="M50 58l13 -14h32l-13 14Z"/><path class="s-3" d="M82 58l13 -14h32l-13 14Z"/><path class="ln thin" d="M82 58l13 -14h32l-13 14Z"/><path class="s-3" d="M114 58l13 -14h32l-13 14Z"/><path class="ln thin" d="M114 58l13 -14h32l-13 14Z"/><text x="212" y="48" data-bi>D(k²σ)</text><path class="s-3" d="M76 100l13 -14h32l-13 14Z"/><path class="ln thin" d="M76 100l13 -14h32l-13 14Z"/><path class="s-3" d="M108 100l13 -14h32l-13 14Z"/><path class="ln thin" d="M108 100l13 -14h32l-13 14Z"/><path class="s-3" d="M140 100l13 -14h32l-13 14Z"/><path class="ln thin" d="M140 100l13 -14h32l-13 14Z"/><path class="s-3" d="M63 114l13 -14h32l-13 14Z"/><path class="ln thin" d="M63 114l13 -14h32l-13 14Z"/><path class="f-2" d="M95 114l13 -14h32l-13 14Z"/><path class="ln thin" d="M95 114l13 -14h32l-13 14Z"/><path class="s-3" d="M127 114l13 -14h32l-13 14Z"/><path class="ln thin" d="M127 114l13 -14h32l-13 14Z"/><path class="s-3" d="M50 128l13 -14h32l-13 14Z"/><path class="ln thin" d="M50 128l13 -14h32l-13 14Z"/><path class="s-3" d="M82 128l13 -14h32l-13 14Z"/><path class="ln thin" d="M82 128l13 -14h32l-13 14Z"/><path class="s-3" d="M114 128l13 -14h32l-13 14Z"/><path class="ln thin" d="M114 128l13 -14h32l-13 14Z"/><text x="212" y="118" data-bi>D(kσ)</text><path class="s-3" d="M76 170l13 -14h32l-13 14Z"/><path class="ln thin" d="M76 170l13 -14h32l-13 14Z"/><path class="s-3" d="M108 170l13 -14h32l-13 14Z"/><path class="ln thin" d="M108 170l13 -14h32l-13 14Z"/><path class="s-3" d="M140 170l13 -14h32l-13 14Z"/><path class="ln thin" d="M140 170l13 -14h32l-13 14Z"/><path class="s-3" d="M63 184l13 -14h32l-13 14Z"/><path class="ln thin" d="M63 184l13 -14h32l-13 14Z"/><path class="s-3" d="M95 184l13 -14h32l-13 14Z"/><path class="ln thin" d="M95 184l13 -14h32l-13 14Z"/><path class="s-3" d="M127 184l13 -14h32l-13 14Z"/><path class="ln thin" d="M127 184l13 -14h32l-13 14Z"/><path class="s-3" d="M50 198l13 -14h32l-13 14Z"/><path class="ln thin" d="M50 198l13 -14h32l-13 14Z"/><path class="s-3" d="M82 198l13 -14h32l-13 14Z"/><path class="ln thin" d="M82 198l13 -14h32l-13 14Z"/><path class="s-3" d="M114 198l13 -14h32l-13 14Z"/><path class="ln thin" d="M114 198l13 -14h32l-13 14Z"/><text x="212" y="188" data-bi>D(σ)</text><path class="ln-dim" d="M24 205L24 20M21 26.3L24 20L27 26.3"/><text x="24" y="14" class="t-i t-mid" data-bi>σ</text>
+</svg><figcaption><span class="en">The marked sample is a candidate if it is larger, or smaller, than all 26 neighbours: 8 on its own level, 9 above and 9 below.</span><span class="zh">標記的取樣點若大於或小於全部 26 個鄰點，就成為候選點：同層 8 個、上層 9 個、下層 9 個。</span></figcaption></figure>
+<div class="demo" data-demo="corner-dog">
+<p class="demo-fallback en">Interactive figure: step through a DoG stack and filter its extrema. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：逐層瀏覽 DoG 堆疊並篩選極值。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Two ways to combine space and scale</span><span class="zh">結合空間與尺度的兩種方法</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Detector</span><span class="zh">偵測器</span></th><th scope="col"><span class="en">Maximum in the image plane</span><span class="zh">影像平面上的極大值</span></th><th scope="col"><span class="en">Maximum over scale</span><span class="zh">尺度方向上的極大值</span></th><th scope="col"><span class="en">Finds</span><span class="zh">找到的結構</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Harris–Laplace</span><span class="zh">Harris–Laplace 偵測器</span></th><td><span class="en">Harris response</span><span class="zh">Harris 響應</span></td><td><span class="en">Normalised Laplacian</span><span class="zh">正規化 Laplacian</span></td><td><span class="en">Corners with a scale</span><span class="zh">帶有尺度的角點</span></td></tr>
+<tr><th scope="row"><span class="en">DoG detector of SIFT</span><span class="zh">SIFT 的 DoG 偵測器</span></th><td><span class="en">DoG</span><span class="zh">DoG 響應</span></td><td><span class="en">DoG</span><span class="zh">DoG 響應</span></td><td><span class="en">Mostly blobs</span><span class="zh">主要是斑點</span></td></tr>
+</tbody></table></div>
+<p class="en">Detectors are compared by their <em>repeatability rate</em>. Only the part of the scene visible in both images counts, and two points correspond if they agree within a small distance:</p>
+<p class="zh">比較偵測器時使用<em>重複率</em>。只計算兩張影像都看得到的場景部分；兩點的位置若在很小的距離內一致，就視為對應：</p>
+<div class="eq en">$$\text{repeatability}=\frac{\#\,\text{correspondences found}}{\#\,\text{possible correspondences}}$$</div>
+<div class="eq zh">$$\text{重複率}=\frac{\text{找到的對應點數}}{\text{可能的對應點數}}$$</div>
+<figure class="fig" id="fig-repeat"><div class="fig-scroll" style="--min:32rem"><svg viewBox="0 -10 600 265" role="img" aria-label="Repeatability against scale change for three detectors" data-zh-aria-label="三種偵測器的重複率對尺度變化">
+<path class="ln-dim thin" style="stroke:var(--rule)" d="M52 210H470"/><text x="44" y="214" class="t-end t-sm t-dim" data-bi>0</text><path class="ln-dim thin" style="stroke:var(--rule)" d="M52 172H470"/><text x="44" y="176" class="t-end t-sm t-dim" data-bi>0.2</text><path class="ln-dim thin" style="stroke:var(--rule)" d="M52 134H470"/><text x="44" y="138" class="t-end t-sm t-dim" data-bi>0.4</text><path class="ln-dim thin" style="stroke:var(--rule)" d="M52 96H470"/><text x="44" y="100" class="t-end t-sm t-dim" data-bi>0.6</text><path class="ln-dim thin" style="stroke:var(--rule)" d="M52 58H470"/><text x="44" y="62" class="t-end t-sm t-dim" data-bi>0.8</text><path class="ln-dim thin" style="stroke:var(--rule)" d="M52 20H470"/><text x="44" y="24" class="t-end t-sm t-dim" data-bi>1</text><text x="52" y="228" class="t-mid t-sm t-dim" data-bi>1</text><text x="111" y="228" class="t-mid t-sm t-dim" data-bi>1.5</text><text x="170" y="228" class="t-mid t-sm t-dim" data-bi>2</text><text x="229" y="228" class="t-mid t-sm t-dim" data-bi>2.5</text><text x="288" y="228" class="t-mid t-sm t-dim" data-bi>3</text><text x="347" y="228" class="t-mid t-sm t-dim" data-bi>3.5</text><text x="406" y="228" class="t-mid t-sm t-dim" data-bi>4</text><text x="465" y="228" class="t-mid t-sm t-dim" data-bi>4.5</text><path class="ln-1" d="M99.2 58L146.4 75.1L217.2 99.8L264.4 105.5L335.2 116.9L453.2 130.2"/><circle class="f-1" cx="99.2" cy="58" r="4"/><circle class="f-1" cx="146.4" cy="75.1" r="4"/><circle class="f-1" cx="217.2" cy="99.8" r="4"/><circle class="f-1" cx="264.4" cy="105.5" r="4"/><circle class="f-1" cx="335.2" cy="116.9" r="4"/><circle class="f-1" cx="453.2" cy="130.2" r="4"/><text x="479" y="135" data-bi>Harris–Laplace</text><path class="ln-3" d="M99.2 88.4L146.4 107.4L217.2 130.2L264.4 134.9L335.2 144.4L453.2 154.9"/><circle class="f-3" cx="99.2" cy="88.4" r="4"/><circle class="f-3" cx="146.4" cy="107.4" r="4"/><circle class="f-3" cx="217.2" cy="130.2" r="4"/><circle class="f-3" cx="264.4" cy="134.9" r="4"/><circle class="f-3" cx="335.2" cy="144.4" r="4"/><circle class="f-3" cx="453.2" cy="154.9" r="4"/><text x="479" y="160" data-bi>DoG (SIFT)</text><path class="ln-2" d="M99.2 137.8L146.4 175.8L217.2 187.2L264.4 192.9L335.2 192.9L453.2 194.8"/><circle class="f-2" cx="99.2" cy="137.8" r="4"/><circle class="f-2" cx="146.4" cy="175.8" r="4"/><circle class="f-2" cx="217.2" cy="187.2" r="4"/><circle class="f-2" cx="264.4" cy="192.9" r="4"/><circle class="f-2" cx="335.2" cy="192.9" r="4"/><circle class="f-2" cx="453.2" cy="194.8" r="4"/><text x="479" y="200" data-bi>Harris</text><text x="261" y="249" class="en t-mid t-sm">scale change between the images</text><text x="261" y="249" class="zh t-mid t-sm">兩張影像之間的尺度變化</text><text x="8" y="3" class="en t-sm">repeatability</text><text x="8" y="3" class="zh t-sm">重複率</text>
+</svg></div><figcaption><span class="en">Repeatability against scale change, for six scale factors from 1.4 to 4.4. We read the values by eye from Figure 4 of <a href="https://doi.org/10.1109/ICCV.2001.937561">Mikolajczyk and Schmid (2001)</a>, so they are approximate (about ±0.01). Two further detectors in that figure are left out.</span><span class="zh">重複率對尺度變化的關係，共六個尺度倍率，從 1.4 到 4.4。數值以目視從 <a href="https://doi.org/10.1109/ICCV.2001.937561">Mikolajczyk 與 Schmid（2001）</a>的圖 4 讀出，因此是近似值（誤差約 ±0.01）。該圖中另外兩種偵測器未列出。</span></figcaption></figure>
+<p class="en">For the plain Harris detector the rate is only about 0.38 at a scale change of 1.4, and it stays below 0.2 from 1.8 onwards. The earlier evaluation by Schmid and colleagues shows a similar collapse. Both scale-space detectors degrade slowly. When you compare papers, check the denominator: Schmid et al. divide by the smaller number of points in the two images, Mikolajczyk and Schmid by the mean.</p>
+<p class="zh">單純的 Harris 偵測器在尺度變化 1.4 倍時，重複率只有約 0.38，從 1.8 倍起都低於 0.2。Schmid 等人更早的評估也顯示類似的急遽下降。兩種尺度空間偵測器的表現則緩慢下降。比較不同論文時，請留意分母的定義：Schmid 等人除以兩張影像中較少的點數，Mikolajczyk 與 Schmid 則除以平均點數。</p>
+</section>
+
+<section id="sift" data-slides="92-109">
+<h2><span class="en">SIFT</span><span class="zh">SIFT</span></h2>
+<p class="en">The Scale-Invariant Feature Transform (Lowe, 2004) joins a scale-space detector and a descriptor. Its descriptor records <em>which gradient directions occur where</em> around a point, rather than the grey values themselves. It has four stages, followed by matching.</p>
+<p class="zh">尺度不變特徵轉換（SIFT，Lowe，2004）結合了尺度空間偵測器與描述子。描述子記錄的是點周圍<em>哪些位置出現哪些梯度方向</em>，而不是灰階值本身。它分為四個階段，之後再進行匹配。</p>
+<h3><span class="en">Stage 1: scale-space extrema</span><span class="zh">階段 1：尺度空間極值</span></h3>
+<p class="en">Build the DoG stack of the previous section and collect all samples that are larger or smaller than their 26 neighbours. Lowe starts at $\sigma=1.6$ and samples three scales per octave, so $k=2^{1/3}$.</p>
+<p class="zh">建立上一節的 DoG 堆疊，收集所有大於或小於 26 個鄰點的取樣點。Lowe 從 $\sigma=1.6$ 開始，每個八度取三個尺度，因此 $k=2^{1/3}$。</p>
+<h3><span class="en">Stage 2: keypoint localisation</span><span class="zh">階段 2：關鍵點定位</span></h3>
+<p class="en">The true extremum rarely falls on a sample. Let $\mathbf x=(x,y,\sigma)\T$ be the offset from the sample. A second-order Taylor expansion of $D$ gives a quadratic, whose extremum follows from setting the derivative to zero:</p>
+<p class="zh">真正的極值很少剛好落在取樣點上。令 $\mathbf x=(x,y,\sigma)\T$ 為相對於取樣點的位移。對 $D$ 做二階泰勒展開得到二次函數，令導數為零即可求得極值：</p>
+<div class="eq">$$D(\mathbf x)\approx D+\nabla D\T\mathbf x+\tfrac12\,\mathbf x\T H\,\mathbf x\quad\Longrightarrow\quad\hat{\mathbf x}=-H^{-1}\nabla D,\qquad D(\hat{\mathbf x})=D+\tfrac12\,\nabla D\T\hat{\mathbf x}$$</div>
+<p class="en">Here $\nabla D$ has three components and $H$ is the $3\times3$ Hessian of $D$ over $x$, $y$ and $\sigma$. If a component of $\hat{\mathbf x}$ exceeds 0.5, the extremum belongs to a neighbouring sample, and the fit is repeated there.</p>
+<p class="zh">此處 $\nabla D$ 有三個分量，$H$ 是 $D$ 對 $x$、$y$、$\sigma$ 的 $3\times3$ Hessian 矩陣。若 $\hat{\mathbf x}$ 的任一分量超過 0.5，表示極值屬於相鄰的取樣點，就移到該處重新擬合。</p>
+<figure class="fig" id="fig-refine" style="max-width:30rem"><svg viewBox="0 0 360 235" role="img" aria-label="Three samples, the parabola through them, and its vertex between two samples" data-zh-aria-label="三個取樣點、通過它們的拋物線，以及位於取樣點之間的頂點">
+<path class="ln-dim" d="M20 200L345 200M339.6 197.4L345 200L339.6 202.6"/><path class="ln-1" d="M31.5 208.7L35.3 202.1L39.2 195.7L43 189.4L46.9 183.2L50.8 177.1L54.6 171.3L58.4 165.5L62.3 159.9L66.1 154.4L70 149.1L73.8 143.9L77.7 138.9L81.5 134L85.4 129.2L89.2 124.6L93.1 120.1L96.9 115.8L100.8 111.6L104.6 107.5L108.5 103.6L112.3 99.8L116.2 96.2L120 92.7L123.9 89.4L127.8 86.2L131.6 83.1L135.4 80.2L139.3 77.4L143.1 74.8L147 72.3L150.8 69.9L154.7 67.7L158.5 65.7L162.4 63.7L166.3 61.9L170.1 60.3L173.9 58.8L177.8 57.4L181.6 56.2L185.5 55.1L189.3 54.2L193.2 53.4L197 52.7L200.9 52.2L204.7 51.8L208.6 51.6L212.4 51.5L216.3 51.6L220.1 51.7L224 52.1L227.8 52.6L231.7 53.2L235.5 53.9L239.4 54.8L243.3 55.9L247.1 57L250.9 58.4L254.8 59.8L258.6 61.4L262.5 63.2L266.3 65.1L270.2 67.1L274 69.3L277.9 71.6L281.8 74.1L285.6 76.7L289.4 79.4L293.3 82.3L297.1 85.3L301 88.5L304.8 91.8L308.7 95.2L312.5 98.8L316.4 102.5L320.3 106.4L324.1 110.4L327.9 114.6L331.8 118.9L335.6 123.3L339.5 127.9"/><path class="ln-dim dash" d="M70 200V149.1"/><circle class="f-ink" cx="70" cy="149.1" r="5"/><text x="70" y="218" class="t-mid t-sm" data-bi>−1</text><path class="ln-dim dash" d="M180 200V56.7"/><circle class="f-ink" cx="180" cy="56.7" r="5"/><text x="180" y="218" class="t-mid t-sm" data-bi>0</text><path class="ln-dim dash" d="M290 200V79.8"/><circle class="f-ink" cx="290" cy="79.8" r="5"/><text x="290" y="218" class="t-mid t-sm" data-bi>1</text><path class="ln-2" d="M213 200V51.5"/><circle class="f-2" cx="213" cy="51.5" r="5.5"/><text x="217" y="38" class="t-2 t-b" data-bi>x̂ = 0.3</text><text x="20" y="232" class="en t-sm t-dim">offset from the sample</text><text x="20" y="232" class="zh t-sm t-dim">相對於取樣點的位移</text>
+</svg><figcaption><span class="en">One-dimensional version of the refinement. The largest sample is at 0, but the fitted curve peaks at 0.3 of a pixel.</span><span class="zh">一維版本的精細定位。最大的取樣點在 0，但擬合曲線的峰值位於 0.3 個像素處。</span></figcaption></figure>
+<p class="en">Two tests then remove unreliable points.</p>
+<p class="zh">接著以兩項測試移除不可靠的點。</p>
+<ul>
+<li><span class="en"><b>Low contrast.</b> Reject if $|D(\hat{\mathbf x})|&lt;0.03$, with intensities scaled to 0–1.</span><span class="zh"><b>對比度過低。</b>若 $|D(\hat{\mathbf x})|&lt;0.03$ 則剔除（強度縮放到 0–1）。</span></li>
+<li><span class="en"><b>Edge response.</b> DoG also reacts along edges, where the position is unstable. There one principal curvature is much larger than the other. The same trick as in Harris avoids eigenvalues. With the $2\times2$ spatial Hessian and a ratio limit $r=10$, keep the point only if</span><span class="zh"><b>邊緣響應。</b>DoG 沿著邊緣也會有響應，但位置並不穩定，此時一個主曲率遠大於另一個。這裡可用和 Harris 相同的技巧避開特徵值計算。以 $2\times2$ 的空間 Hessian 矩陣與比值上限 $r=10$，只有滿足下式才保留</span></li>
+</ul>
+<div class="eq">$$H_{xy}=\begin{bmatrix}D_{xx}&amp;D_{xy}\\D_{xy}&amp;D_{yy}\end{bmatrix},\qquad\det H_{xy}>0\quad\land\quad\frac{(\tr H_{xy})^2}{\det H_{xy}}&lt;\frac{(r+1)^2}{r}=12.1$$</div>
+<p class="en">The structure tensor $M$ and the Hessian $H$ are easy to confuse. $M$ contains products of <em>first</em> derivatives, summed over a window. $H$ contains <em>second</em> derivatives at one point.</p>
+<p class="zh">結構張量 $M$ 與 Hessian 矩陣 $H$ 容易混淆。$M$ 是<em>一階</em>導數的乘積在視窗內的總和；$H$ 則是單一點上的<em>二階</em>導數。</p>
+<h3><span class="en">Stage 3: orientation assignment</span><span class="zh">階段 3：方向指派</span></h3>
+<p class="en">To make the descriptor independent of image rotation, every keypoint receives a direction taken from the image itself. In the blurred image $L$ whose scale is closest to the keypoint, compute for each pixel nearby</p>
+<p class="zh">為了讓描述子不受影像旋轉影響，每個關鍵點都會由影像本身取得一個方向。在尺度最接近關鍵點的模糊影像 $L$ 中，對附近每個像素計算</p>
+<div class="eq">$$\begin{aligned}d_x&amp;=L(x{+}1,y)-L(x{-}1,y),\qquad d_y=L(x,y{+}1)-L(x,y{-}1)\\ m&amp;=\sqrt{d_x^2+d_y^2},\qquad\theta=\operatorname{atan2}(d_y,d_x)\end{aligned}$$</div>
+<p class="en">Use $\operatorname{atan2}$ rather than $\tan^{-1}(d_y/d_x)$. The plain arctangent cannot tell opposite directions apart, so it covers only half of the circle, and it fails for $d_x=0$.</p>
+<p class="zh">請使用 $\operatorname{atan2}$，不要用 $\tan^{-1}(d_y/d_x)$。一般的反正切函數無法分辨相反的方向，只涵蓋半個圓，而且在 $d_x=0$ 時無法計算。</p>
+<ol class="algo">
+<li><p class="en">Collect the directions in a histogram with 36 bins of 10°. Each pixel adds its magnitude $m$, multiplied by a Gaussian weight of width $1.5\sigma$ around the keypoint.</p>
+<p class="zh">把方向累積到 36 格、每格 10° 的直方圖。每個像素加入的量是強度 $m$ 乘上以關鍵點為中心、寬度 $1.5\sigma$ 的高斯權重。</p></li>
+<li><p class="en">Smooth the histogram and take its highest peak as the orientation of the keypoint. A parabola through the peak bin and its two neighbours gives a finer angle.</p>
+<p class="zh">平滑直方圖，以最高峰作為關鍵點的方向。用峰值與左右兩格擬合拋物線，可以得到更精細的角度。</p></li>
+<li><p class="en">Every other peak that reaches 80% of the highest one creates an additional keypoint with the same position and scale but its own orientation. This happens for about 15% of the points and noticeably improves the stability of matching.</p>
+<p class="zh">其他達到最高峰 80% 的峰值，會各自產生一個額外的關鍵點，位置與尺度相同，但方向不同。約 15% 的點有這種情形，對匹配的穩定性有明顯幫助。</p></li>
+</ol>
+<p class="en">If the peak lies in the bin from 20° to 30°, for example, the orientation is about 25°, the centre of that bin.</p>
+<p class="zh">舉例來說，若峰值落在 20° 到 30° 這一格，方向約為這一格的中心 25°。</p>
+<h3><span class="en">Stage 4: the descriptor</span><span class="zh">階段 4：描述子</span></h3>
+<p class="en">A keypoint now has position, scale and orientation. What should describe its surroundings? Raw intensities would react to lighting and to errors of a pixel or two. Edelman, Intrator and Poggio (1997) had modelled cells in the visual cortex that respond to a gradient of a certain orientation but allow its position to shift a little. SIFT does the same with histograms.</p>
+<p class="zh">關鍵點現在具有位置、尺度與方向。那麼該用什麼來描述周圍區域？直接使用強度會受光照以及一兩個像素的位置誤差影響。Edelman、Intrator 與 Poggio（1997）曾為視覺皮質中的細胞建立模型：這些細胞對特定方向的梯度有反應，但容許位置稍微移動。SIFT 用直方圖達到同樣的效果。</p>
+<ol class="algo">
+<li><p class="en">Sample gradients on a 16 × 16 grid around the keypoint. The grid is scaled with $\sigma$ and rotated to the orientation of the keypoint. Gradient directions are measured relative to that orientation.</p>
+<p class="zh">在關鍵點周圍的 16 × 16 網格上取樣梯度。網格依 $\sigma$ 縮放，並旋轉到關鍵點的方向；梯度方向也以該方向為基準量測。</p></li>
+<li><p class="en">Weight the magnitudes with a Gaussian centred on the keypoint, so that samples at the border count less.</p>
+<p class="zh">以關鍵點為中心的高斯對強度加權，使邊界附近的取樣點影響較小。</p></li>
+<li><p class="en">Divide the grid into 4 × 4 cells and build a histogram with 8 directions in each. Each sample is shared between neighbouring cells and directions by linear interpolation, so that small shifts cause only small changes.</p>
+<p class="zh">把網格分成 4 × 4 個單元，在每個單元內建立 8 個方向的直方圖。每個取樣點以線性內插分配到相鄰的單元與方向，因此微小的位移只會造成微小的變化。</p></li>
+<li><p class="en">Join the histograms to a vector with 4 × 4 × 8 = 128 numbers.</p>
+<p class="zh">把所有直方圖串接成 4 × 4 × 8 = 128 維的向量。</p></li>
+<li><p class="en">Normalise the vector to unit length, clip every component at 0.2, and normalise again.</p>
+<p class="zh">把向量正規化為單位長度，將每個分量限制在 0.2 以內，再正規化一次。</p></li>
+</ol>
+<p class="en">The last step handles lighting. An offset $b$ does not affect gradients at all. A gain $a$ multiplies all gradients by $a$ and is cancelled by the first normalisation. Saturation and light from another direction change some magnitudes strongly but directions much less, and clipping limits the influence of such single large values. Note that the limit 0.2 applies to the components of the <em>normalised vector</em>, not to the gradients of the image.</p>
+<p class="zh">最後一步處理光照。偏移 $b$ 完全不影響梯度。增益 $a$ 使所有梯度乘上 $a$，會被第一次正規化抵消。飽和以及光源方向改變，會大幅改變部分梯度的強度，但對方向的影響小得多；限制上限可以降低這些個別大數值的影響。請注意，0.2 這個上限作用在<em>正規化後向量</em>的分量上，而不是影像的梯度。</p>
+<div class="demo" data-demo="corner-sift">
+<p class="demo-fallback en">Interactive figure: rotate and relight an image and compare the resulting descriptors. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：旋轉影像並改變光照，比較得到的描述子。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Matching</span><span class="zh">匹配</span></h3>
+<p class="en">For each descriptor in one image, find the nearest descriptor in the other by Euclidean distance. A fixed distance limit works poorly, because some descriptors are far more distinctive than others. Lowe compares the nearest distance $d_1$ with the second nearest $d_2$ and accepts the match only if $d_1/d_2&lt;0.8$. In his tests this <em>ratio test</em> removed 90% of the false matches and less than 5% of the correct ones.</p>
+<p class="zh">對一張影像中的每個描述子，以歐氏距離在另一張影像中尋找最近的描述子。固定的距離上限效果不佳，因為有些描述子比其他的獨特得多。Lowe 比較最近距離 $d_1$ 與次近距離 $d_2$，只有 $d_1/d_2&lt;0.8$ 時才接受匹配。在他的測試中，這項<em>比值測試</em>移除了 90% 的錯誤匹配，而失去的正確匹配不到 5%。</p>
+<h3><span class="en">How well it works, and where it stops</span><span class="zh">效果與限制</span></h3>
+<p class="en">SIFT is invariant to image scale and rotation by construction, and tolerant of lighting changes and moderate changes of viewpoint. In the comparison by <a href="https://doi.org/10.1109/TPAMI.2005.188">Mikolajczyk and Schmid (2005)</a>, SIFT-based descriptors performed best in most tests. It is not invariant to strong perspective changes, it finds little on surfaces without texture, repeated patterns defeat the ratio test, and 128 floating-point numbers per point are costly. Faster binary descriptors such as ORB and learned features such as SuperPoint were developed in response, but the sequence detect, describe, match has remained.</p>
+<p class="zh">SIFT 在設計上對影像尺度與旋轉不變，也能容忍光照變化與中等程度的視角變化。在 <a href="https://doi.org/10.1109/TPAMI.2005.188">Mikolajczyk 與 Schmid（2005）</a>的比較中，以 SIFT 為基礎的描述子在大多數測試中表現最好。它的限制是：無法應付強烈的透視變化，在缺乏紋理的表面上找不到什麼特徵，重複圖樣會讓比值測試失效，而且每個點需要 128 個浮點數，成本較高。後來因此發展出更快的二元描述子（如 ORB）與學習式特徵（如 SuperPoint），但偵測、描述、匹配的流程一直沿用至今。</p>
+</section>
+
+<section id="practice" data-slides="83, 86, 110-117">
+<h2><span class="en">Coding practice from the lecture</span><span class="zh">課堂程式練習</span></h2>
+<p class="en">The lecture has three short coding quizzes, for which library functions are allowed. (They are separate from HW2, where they are not.) Try each one before you open the solution. The solutions below differ from a first attempt in a few places, and those places are the point of the exercise.</p>
+<p class="zh">課堂上有三個簡短的程式練習，可以使用函式庫函式。（這與 HW2 不同，HW2 不允許使用。）請先自己嘗試，再打開參考解答。以下解答與一般的第一次嘗試有幾處不同，而這些差異正是練習的重點。</p>
+<div class="tabs">
+<section data-tab="1. LoG" data-zh-tab="1. LoG 濾波">
+<p class="en">Write a function that returns the Laplacian of Gaussian of an image and sets weak responses to zero.</p>
+<p class="zh">寫一個函式，回傳影像的高斯 Laplacian，並把微弱的響應設為零。</p>
+<details class="more"><summary><span class="en">Solution</span><span class="zh">參考解答</span></summary>
+<pre><code>import cv2
+import numpy as np
+
+def laplacian_of_gaussian(image_path, sigma=1, threshold=0):
+    gray = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE).astype(np.float64)
+    blurred = cv2.GaussianBlur(gray, (0, 0), sigma)   # kernel size follows from sigma
+    log = cv2.Laplacian(blurred, cv2.CV_64F)
+    log[np.abs(log) &lt; threshold] = 0                  # keep both signs
+    return log</code></pre>
+<p class="en">The response is negative on the bright side of an edge and positive on the dark side. A test such as <code>log &lt; threshold</code> with threshold 0 would delete every negative value, and with it all zero crossings and all bright blobs. Compare the absolute value instead.</p>
+<p class="zh">響應在邊緣較亮的一側為負，較暗的一側為正。若以閾值 0 寫成 <code>log &lt; threshold</code>，會刪掉所有負值，零交越點與明亮斑點也會一併消失。應改為比較絕對值。</p>
+</details>
+</section>
+<section data-tab="2. DoG" data-zh-tab="2. DoG 濾波">
+<p class="en">Write a function that subtracts two Gaussian-blurred versions of an image.</p>
+<p class="zh">寫一個函式，把影像的兩個高斯模糊版本相減。</p>
+<details class="more"><summary><span class="en">Solution</span><span class="zh">參考解答</span></summary>
+<pre><code>def difference_of_gaussian(image_path, sigma1=1, sigma2=2, threshold=0):
+    gray = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE).astype(np.float64)
+    blurred1 = cv2.GaussianBlur(gray, (0, 0), sigma1)
+    blurred2 = cv2.GaussianBlur(gray, (0, 0), sigma2)
+    dog = blurred2 - blurred1                         # larger minus smaller sigma
+    dog[np.abs(dog) &lt; threshold] = 0
+    return dog</code></pre>
+<p class="en">The conversion to <code>float64</code> is essential. Images are read as unsigned 8-bit integers, and in NumPy such a subtraction wraps around: 120 − 125 gives 251 instead of −5. Small negative differences then appear as bright areas, and the result looks like a black-and-white stencil instead of a smooth DoG image.</p>
+<p class="zh">轉換為 <code>float64</code> 是必要的。影像讀入時是 8 位元無號整數，NumPy 對這種型別相減時會繞回：120 − 125 會得到 251，而不是 −5。微小的負差值因此變成明亮區域，結果看起來像黑白版畫，而不是平滑的 DoG 影像。</p>
+</details>
+</section>
+<section data-tab="3. SIFT" data-zh-tab="3. SIFT 特徵">
+<p class="en">Detect SIFT keypoints, compute their descriptors, and draw the keypoints with their scale and orientation.</p>
+<p class="zh">偵測 SIFT 關鍵點、計算描述子，並畫出關鍵點的尺度與方向。</p>
+<details class="more"><summary><span class="en">Solution</span><span class="zh">參考解答</span></summary>
+<pre><code>def sift_keypoints(image_path):
+    image = cv2.imread(image_path)
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    sift = cv2.SIFT_create()                          # only sets the parameters
+    # detection, localisation, orientation, descriptor: all in this call
+    keypoints, descriptors = sift.detectAndCompute(gray, None)
+    drawn = cv2.drawKeypoints(image, keypoints, None,
+                              flags=cv2.DRAW_MATCHES_FLAGS_DRAW_RICH_KEYPOINTS)
+    return drawn, descriptors                         # descriptors: N x 128</code></pre>
+<p class="en"><code>SIFT_create</code> does no computation on the image. All four stages run inside <code>detectAndCompute</code>, in the order of Section 5.12: the orientation is assigned <em>before</em> the descriptor, because the descriptor is measured relative to it. The drawing flag adds circles for the scale and a line for the orientation.</p>
+<p class="zh"><code>SIFT_create</code> 不會對影像做任何計算。四個階段都在 <code>detectAndCompute</code> 內依第 5.12 節的順序執行：方向指派在描述子<em>之前</em>，因為描述子是以該方向為基準量測的。繪圖旗標會加上代表尺度的圓與代表方向的線。</p>
+</details>
+</section>
+</div>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">Why is a point on a long straight edge a poor choice for tracking?</p>
+<p class="zh">為什麼長直線邊緣上的點不適合用來追蹤？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Its gradient is too weak to be measured.</span><span class="zh">它的梯度太弱，無法量測。</span></div><div class="why"><span class="en">The gradient on an edge is strong. Strength is not the problem.</span><span class="zh">邊緣上的梯度很強，問題不在強度。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Moving along the edge hardly changes the window, so the position in that direction is unknown.</span><span class="zh">沿著邊緣移動時視窗內容幾乎不變，因此無法確定該方向上的位置。</span></div><div class="why"><span class="en">One eigenvalue is close to zero, and its eigenvector points along the edge. This is known as the aperture problem.</span><span class="zh">其中一個特徵值接近零，其特徵向量沿著邊緣方向。這稱為孔徑問題。</span></div></li>
+<li><div class="opt"><span class="en">Edges disappear when the image is rotated.</span><span class="zh">影像旋轉後邊緣會消失。</span></div><div class="why"><span class="en">Edges survive rotation, they only change direction.</span><span class="zh">旋轉後邊緣仍然存在，只是方向改變。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">A window has $M=\begin{bmatrix}5&amp;2\\2&amp;2\end{bmatrix}$. With $k=0.05$, what is $R$?</p>
+<p class="zh">某視窗的 $M=\begin{bmatrix}5&amp;2\\2&amp;2\end{bmatrix}$。當 $k=0.05$ 時，$R$ 是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">$7.55$</span><span class="zh">$7.55$</span></div><div class="why"><span class="en">You did not subtract $b^2$ in the determinant: $5\cdot2=10$ is only part of it.</span><span class="zh">計算行列式時沒有減去 $b^2$：$5\cdot2=10$ 只是其中一部分。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$3.55$</span><span class="zh">$3.55$</span></div><div class="why"><span class="en">$\det M=10-4=6$ and $\tr M=7$, so $R=6-0.05\cdot49=3.55$. The eigenvalues are 6 and 1.</span><span class="zh">$\det M=10-4=6$、$\tr M=7$，因此 $R=6-0.05\cdot49=3.55$。特徵值為 6 與 1。</span></div></li>
+<li><div class="opt"><span class="en">$5.65$</span><span class="zh">$5.65$</span></div><div class="why"><span class="en">The trace must be squared: $0.05\cdot7^2=2.45$, not $0.35$.</span><span class="zh">跡必須平方：$0.05\cdot7^2=2.45$，不是 $0.35$。</span></div></li>
+<li><div class="opt"><span class="en">$-2.45$</span><span class="zh">$-2.45$</span></div><div class="why"><span class="en">That is only the second term, $-k(\tr M)^2$. The determinant is 6, not 0.</span><span class="zh">這只是第二項 $-k(\tr M)^2$。行列式是 6，不是 0。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">The eigenvalues are $\lambda_1=100$ and $\lambda_2=4$. What does the ellipse $E(u,v)=1$ look like?</p>
+<p class="zh">特徵值為 $\lambda_1=100$、$\lambda_2=4$。橢圓 $E(u,v)=1$ 是什麼樣子？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The long axis is 25 times the short one and points along the eigenvector of $\lambda_1$.</span><span class="zh">長軸是短軸的 25 倍，沿著 $\lambda_1$ 的特徵向量。</span></div><div class="why"><span class="en">The axes scale with $1/\sqrt\lambda$, so neither the ratio nor the direction is right.</span><span class="zh">軸長與 $1/\sqrt\lambda$ 成正比，因此比例與方向都不正確。</span></div></li>
+<li><div class="opt"><span class="en">The long axis is 5 times the short one and points along the eigenvector of $\lambda_1$.</span><span class="zh">長軸是短軸的 5 倍，沿著 $\lambda_1$ 的特徵向量。</span></div><div class="why"><span class="en">The ratio is right, but a large eigenvalue means fast change, and therefore a short axis.</span><span class="zh">比例正確，但特徵值大代表變化快，因此對應的是短軸。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The long axis is 5 times the short one and points along the eigenvector of $\lambda_2$.</span><span class="zh">長軸是短軸的 5 倍，沿著 $\lambda_2$ 的特徵向量。</span></div><div class="why"><span class="en">The half-axes are $1/\sqrt{100}=0.1$ and $1/\sqrt4=0.5$. The long one belongs to the direction of slowest change.</span><span class="zh">半軸長為 $1/\sqrt{100}=0.1$ 與 $1/\sqrt4=0.5$，長軸對應變化最慢的方向。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4" data-multi>
+<div class="quiz-q"><p class="en">Which changes leave the set of Harris corners unchanged, apart from resampling errors, if the threshold on $R$ is a fixed number?</p>
+<p class="zh">若 $R$ 的閾值是固定數值，忽略重新取樣誤差時，下列哪些變化不會改變 Harris 角點的集合？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">Rotating the image</span><span class="zh">旋轉影像</span></div><div class="why"><span class="en">Eigenvalues do not depend on the coordinate axes. The points rotate with the image.</span><span class="zh">特徵值與座標軸無關，角點會隨影像一起旋轉。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Adding 20 to every pixel, without saturation</span><span class="zh">每個像素加 20（未飽和）</span></div><div class="why"><span class="en">Derivatives remove a constant.</span><span class="zh">微分會消去常數。</span></div></li>
+<li><div class="opt"><span class="en">Halving the contrast</span><span class="zh">對比度減半</span></div><div class="why"><span class="en">$R$ falls to $1/16$, so weak corners drop below the fixed threshold.</span><span class="zh">$R$ 變為 $1/16$，較弱的角點會低於固定閾值。</span></div></li>
+<li><div class="opt"><span class="en">Reducing the image to half size</span><span class="zh">把影像縮小為一半</span></div><div class="why"><span class="en">The window now covers twice as much of the scene. Rounded curves can become corners, and close corners merge.</span><span class="zh">視窗涵蓋的場景範圍變為兩倍，圓弧可能變成角點，相鄰的角點則會合併。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">What happens to the Harris detector if $k$ is set to 0.3?</p>
+<p class="zh">如果把 $k$ 設為 0.3，Harris 偵測器會如何？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">It finds more corners, because the second term is stronger.</span><span class="zh">會找到更多角點，因為第二項更強。</span></div><div class="why"><span class="en">The second term is subtracted, so a larger $k$ makes $R$ smaller.</span><span class="zh">第二項是被減去的，因此 $k$ 越大，$R$ 越小。</span></div></li>
+<li><div class="opt"><span class="en">It finds only perfectly symmetric corners.</span><span class="zh">只會找到完全對稱的角點。</span></div><div class="why"><span class="en">Even for $\lambda_1=\lambda_2=\lambda$ we get $R=\lambda^2-0.3\cdot4\lambda^2&lt;0$.</span><span class="zh">即使 $\lambda_1=\lambda_2=\lambda$，也有 $R=\lambda^2-0.3\cdot4\lambda^2&lt;0$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">It finds nothing, because $R$ is never positive.</span><span class="zh">什麼都找不到，因為 $R$ 永遠不會是正值。</span></div><div class="why"><span class="en">$(\lambda_1+\lambda_2)^2\ge4\lambda_1\lambda_2$, so $R\le(1-4k)\,\lambda_1\lambda_2$, which cannot be positive for $k\ge0.25$.</span><span class="zh">因為 $(\lambda_1+\lambda_2)^2\ge4\lambda_1\lambda_2$，所以 $R\le(1-4k)\,\lambda_1\lambda_2$，在 $k\ge0.25$ 時不可能為正。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">A bright disc has a radius of 12 px. A second image shows the scene at half size. At which σ does the normalised Laplacian peak at the centre of the disc in the second image?</p>
+<p class="zh">一個明亮圓盤的半徑為 12 像素。第二張影像中，場景縮小為一半。在第二張影像中，正規化 Laplacian 在圓盤中心的峰值位於哪個 σ？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">About 8.5 px</span><span class="zh">約 8.5 像素</span></div><div class="why"><span class="en">That is $12/\sqrt2$, the answer for the first image.</span><span class="zh">這是 $12/\sqrt2$，也就是第一張影像的答案。</span></div></li>
+<li data-correct><div class="opt"><span class="en">About 4.2 px</span><span class="zh">約 4.2 像素</span></div><div class="why"><span class="en">The radius is now 6 px and $\sigma=r/\sqrt2=6/\sqrt2\approx4.24$. It is half the value of the first image, as it must be.</span><span class="zh">半徑變為 6 像素，$\sigma=r/\sqrt2=6/\sqrt2\approx4.24$，正好是第一張影像的一半。</span></div></li>
+<li><div class="opt"><span class="en">About 6 px</span><span class="zh">約 6 像素</span></div><div class="why"><span class="en">The radius and the characteristic $\sigma$ differ by the factor $\sqrt2$.</span><span class="zh">半徑與特徵尺度 $\sigma$ 相差 $\sqrt2$ 倍。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">Two blurred images are stored as unsigned 8-bit NumPy arrays. At one pixel their values are 120 and 125. What does 120 − 125 give, and why does it matter for DoG?</p>
+<p class="zh">兩張模糊影像以 8 位元無號整數的 NumPy 陣列儲存，某個像素的值分別為 120 與 125。120 − 125 會得到什麼？這對 DoG 有何影響？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">−5, so nothing special happens.</span><span class="zh">得到 −5，沒有特別的影響。</span></div><div class="why"><span class="en">An unsigned type cannot store negative numbers.</span><span class="zh">無號型別無法儲存負數。</span></div></li>
+<li><div class="opt"><span class="en">0, because negative results are cut off.</span><span class="zh">得到 0，因為負值會被截斷。</span></div><div class="why"><span class="en"><code>cv2.subtract</code> behaves like this, but the minus operator of NumPy does not.</span><span class="zh"><code>cv2.subtract</code> 會這樣處理，但 NumPy 的減號運算子不會。</span></div></li>
+<li data-correct><div class="opt"><span class="en">251, so small negative differences turn into very bright pixels.</span><span class="zh">得到 251，微小的負差值會變成非常亮的像素。</span></div><div class="why"><span class="en">The result wraps around modulo 256: $-5+256=251$. Convert to floating point before subtracting.</span><span class="zh">結果以 256 為模數繞回：$-5+256=251$。相減前應先轉換為浮點數。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">The smoothed orientation histogram of a keypoint has local peaks with heights 100, 85, 79 and 40. How many SIFT keypoints are created at this position?</p>
+<p class="zh">某關鍵點平滑後的方向直方圖，局部峰值高度為 100、85、79 與 40。這個位置會產生幾個 SIFT 關鍵點？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">One</span><span class="zh">一個</span></div><div class="why"><span class="en">Peaks that reach 80% of the highest one also count.</span><span class="zh">達到最高峰 80% 的峰值也要計入。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Two</span><span class="zh">兩個</span></div><div class="why"><span class="en">100 and 85 reach the limit of 80. The peak with 79 narrowly fails.</span><span class="zh">100 與 85 達到門檻 80，79 則以些微差距未達標。</span></div></li>
+<li><div class="opt"><span class="en">Three</span><span class="zh">三個</span></div><div class="why"><span class="en">79 is below 80% of 100.</span><span class="zh">79 低於 100 的 80%。</span></div></li>
+<li><div class="opt"><span class="en">Four</span><span class="zh">四個</span></div><div class="why"><span class="en">Weak peaks are ignored.</span><span class="zh">較弱的峰值會被忽略。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q9" data-multi>
+<div class="quiz-q"><p class="en">Which statements about the SIFT descriptor are true?</p>
+<p class="zh">關於 SIFT 描述子，下列哪些敘述正確？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">It has 128 components, from 4 × 4 cells with 8 directions each.</span><span class="zh">它有 128 個分量，來自 4 × 4 個單元、每個單元 8 個方向。</span></div><div class="why"><span class="en">$4\cdot4\cdot8=128$.</span><span class="zh">共 $4\cdot4\cdot8=128$ 個。</span></div></li>
+<li><div class="opt"><span class="en">A contrast gain leaves the image gradients unchanged.</span><span class="zh">對比度增益不會改變影像梯度。</span></div><div class="why"><span class="en">A gain multiplies the gradients. It is the normalisation of the vector that removes it. An offset is what leaves gradients unchanged.</span><span class="zh">增益會使梯度等比例放大，是向量的正規化把它消除的。不會改變梯度的是偏移。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Clipping at 0.2 limits the influence of a few very strong gradients.</span><span class="zh">以 0.2 為上限可以限制少數極強梯度的影響。</span></div><div class="why"><span class="en">It is applied to the normalised vector, which is then normalised again.</span><span class="zh">它作用在正規化後的向量上，之後再正規化一次。</span></div></li>
+<li><div class="opt"><span class="en">It must be computed before the orientation is assigned.</span><span class="zh">必須在指派方向之前計算。</span></div><div class="why"><span class="en">The other way round: the grid and all directions are measured relative to the assigned orientation.</span><span class="zh">正好相反：網格與所有方向都以指派的方向為基準。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">A corner is a point where a small window changes for every direction of shift. Edges fix a position in only one direction.</span><span class="zh">角點是小視窗往任何方向移動都會改變的位置；邊緣只能確定單一方向上的位置。</span></li>
+<li><span class="en">For small shifts $E(u,v)\approx[u\;v]\,M\,[u\;v]\T$. The structure tensor $M$ sums the products of first derivatives over a window.</span><span class="zh">對小位移，$E(u,v)\approx[u\;v]\,M\,[u\;v]\T$。結構張量 $M$ 是一階導數乘積在視窗內的總和。</span></li>
+<li><span class="en">The eigenvalues of $M$ are the largest and smallest change per unit shift: both large means corner, one large means edge, none large means flat.</span><span class="zh">$M$ 的特徵值就是單位位移下的最大與最小變化量：兩者都大是角點，只有一個大是邊緣，都不大則是平坦區域。</span></li>
+<li><span class="en">$R=\det M-k(\tr M)^2$ scores this without computing eigenvalues. Threshold it, then apply non-maximum suppression.</span><span class="zh">$R=\det M-k(\tr M)^2$ 不必計算特徵值就能評分。先取閾值，再做非極大值抑制。</span></li>
+<li><span class="en">Harris is invariant to rotation and brightness offset. A gain multiplies $R$ by $a^4$, and a change of scale breaks the detector.</span><span class="zh">Harris 對旋轉與亮度偏移不變；增益會使 $R$ 乘上 $a^4$；尺度改變則會讓偵測器失效。</span></li>
+<li><span class="en">The extremum of the normalised Laplacian over $\sigma$ gives a characteristic scale for each point, found in each image independently. DoG approximates it cheaply.</span><span class="zh">正規化 Laplacian 沿 $\sigma$ 的極值給出每一點的特徵尺度，可在每張影像中獨立求得。DoG 以低成本近似它。</span></li>
+<li><span class="en">SIFT adds subpixel localisation, an orientation and a 128-dimensional gradient histogram, so that points can be matched between images.</span><span class="zh">SIFT 再加上次像素定位、方向指派與 128 維的梯度直方圖，使不同影像之間的點可以互相匹配。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Corner / interest point</th><td data-bi lang="zh-Hant">角點／興趣點</td><td><span class="en">A point that can be localised in both image directions.</span><span class="zh">能在影像兩個方向上定位的點。</span></td></tr>
+<tr><th scope="row" data-bi>Structure tensor (second-moment matrix)</th><td data-bi lang="zh-Hant">結構張量（二階動差矩陣）</td><td><span class="en">Window sum of products of first derivatives, $M$.</span><span class="zh">一階導數乘積在視窗內的總和，即 $M$。</span></td></tr>
+<tr><th scope="row" data-bi>Eigenvalue / eigenvector</th><td data-bi lang="zh-Hant">特徵值／特徵向量</td><td><span class="en">Amount and direction of extreme change.</span><span class="zh">極值變化的大小與方向。</span></td></tr>
+<tr><th scope="row" data-bi>Corner response</th><td data-bi lang="zh-Hant">角點響應</td><td><span class="en">Score such as $R$ computed from $M$.</span><span class="zh">由 $M$ 計算的分數，例如 $R$。</span></td></tr>
+<tr><th scope="row" data-bi>Non-maximum suppression</th><td data-bi lang="zh-Hant">非極大值抑制</td><td><span class="en">Keeping only local maxima.</span><span class="zh">只保留局部極大值。</span></td></tr>
+<tr><th scope="row" data-bi>Repeatability</th><td data-bi lang="zh-Hant">重複率</td><td><span class="en">Share of points found again in another image.</span><span class="zh">在另一張影像中再次找到的點所占比例。</span></td></tr>
+<tr><th scope="row" data-bi>Scale space</th><td data-bi lang="zh-Hant">尺度空間</td><td><span class="en">All Gaussian-blurred versions of an image.</span><span class="zh">一張影像所有高斯模糊版本的集合。</span></td></tr>
+<tr><th scope="row" data-bi>Characteristic scale</th><td data-bi lang="zh-Hant">特徵尺度</td><td><span class="en">Scale at which a normalised response peaks.</span><span class="zh">正規化響應達到極值的尺度。</span></td></tr>
+<tr><th scope="row" data-bi>Laplacian of Gaussian (LoG)</th><td data-bi lang="zh-Hant">高斯 Laplacian（LoG）</td><td><span class="en">Sum of the second derivatives of a smoothed image.</span><span class="zh">平滑影像的二階導數之和。</span></td></tr>
+<tr><th scope="row" data-bi>Difference of Gaussians (DoG)</th><td data-bi lang="zh-Hant">高斯差（DoG）</td><td><span class="en">Difference of two blurred images; approximates LoG.</span><span class="zh">兩張模糊影像之差，可近似 LoG。</span></td></tr>
+<tr><th scope="row" data-bi>Octave</th><td data-bi lang="zh-Hant">八度</td><td><span class="en">Range of scales over which σ doubles.</span><span class="zh">σ 加倍所涵蓋的尺度範圍。</span></td></tr>
+<tr><th scope="row" data-bi>Hessian matrix</th><td data-bi lang="zh-Hant">Hessian 矩陣</td><td><span class="en">Matrix of second derivatives at one point.</span><span class="zh">單一點上二階導數組成的矩陣。</span></td></tr>
+<tr><th scope="row" data-bi>Keypoint</th><td data-bi lang="zh-Hant">關鍵點</td><td><span class="en">Point with position, scale and orientation.</span><span class="zh">具有位置、尺度與方向的點。</span></td></tr>
+<tr><th scope="row" data-bi>Descriptor</th><td data-bi lang="zh-Hant">描述子</td><td><span class="en">Vector that represents the region around a keypoint.</span><span class="zh">表示關鍵點周圍區域的向量。</span></td></tr>
+<tr><th scope="row" data-bi>Ratio test</th><td data-bi lang="zh-Hant">比值測試</td><td><span class="en">Accepting a match only if it is clearly better than the second best.</span><span class="zh">只有明顯優於次佳候選時才接受匹配。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>H. P. Moravec. Obstacle Avoidance and Navigation in the Real World by a Seeing Robot Rover. PhD thesis, Stanford University, 1980.</li>
+<li>S. Edelman, N. Intrator and T. Poggio. Complex cells and object recognition. Unpublished manuscript, 1997 (cited in Lowe, 2004).</li>
+<li>C. Harris and M. Stephens. A Combined Corner and Edge Detector. Alvey Vision Conference, 1988. <a href="https://doi.org/10.5244/C.2.23">doi:10.5244/C.2.23</a></li>
+<li>J. A. Noble. Finding corners. Alvey Vision Conference, 1987. <a href="https://bmva-archive.org.uk/bmvc/1987/avc-87-037.pdf">PDF</a></li>
+<li>J. A. Noble. Finding corners. Image and Vision Computing 6(2):121–128, 1988. <a href="https://doi.org/10.1016/0262-8856(88)90007-8">doi:10.1016/0262-8856(88)90007-8</a></li>
+<li>J. Shi and C. Tomasi. Good features to track. CVPR, 1994. <a href="https://doi.org/10.1109/CVPR.1994.323794">doi:10.1109/CVPR.1994.323794</a></li>
+<li>T. Lindeberg. Feature Detection with Automatic Scale Selection. IJCV 30(2):79–116, 1998. <a href="https://doi.org/10.1023/A:1008045108935">doi:10.1023/A:1008045108935</a></li>
+<li>C. Schmid, R. Mohr and C. Bauckhage. Evaluation of Interest Point Detectors. IJCV 37(2):151–172, 2000. <a href="https://doi.org/10.1023/A:1008199403446">doi:10.1023/A:1008199403446</a></li>
+<li>K. Mikolajczyk and C. Schmid. Indexing Based on Scale Invariant Interest Points. ICCV, 2001. <a href="https://doi.org/10.1109/ICCV.2001.937561">doi:10.1109/ICCV.2001.937561</a></li>
+<li>D. G. Lowe. Distinctive Image Features from Scale-Invariant Keypoints. IJCV 60(2):91–110, 2004. <a href="https://doi.org/10.1023/B:VISI.0000029664.99615.94">doi:10.1023/B:VISI.0000029664.99615.94</a></li>
+<li>K. Mikolajczyk and C. Schmid. A Performance Evaluation of Local Descriptors. IEEE TPAMI 27(10):1615–1630, 2005. <a href="https://doi.org/10.1109/TPAMI.2005.188">doi:10.1109/TPAMI.2005.188</a></li>
+<li>R. Szeliski. Computer Vision: Algorithms and Applications, 2nd edition, chapter 7. <a href="https://szeliski.org/Book/">szeliski.org/Book</a></li>
+</ul>
+<p class="en">This page follows lecture 05, Corner Detection. All figures were drawn for this site.</p>
+<p class="zh">本頁依講義 05「Corner Detection」編寫，所有圖片皆為本網站重新繪製。</p>
+</section>
+
+</main>
+</body>
+</html>

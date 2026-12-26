@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="影像分割｜電腦視覺">Image Segmentation | Computer Vision</title>
+<meta name="description" content="Otsu, k-means, EM, mean shift, normalised cuts, split and merge and intelligent scissors, with interactive figures." data-zh-content="Otsu、k-means、EM、平均移動、正規化切割、分裂與合併，以及 intelligent scissors，附互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('cv.lang');t=localStorage.getItem('cv.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/08-image-segmentation.js"></script>
+</head>
+<body data-page="08-image-segmentation">
+<main id="main" style="--ch:8">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 8</span><span class="zh">第 8 章</span></p>
+<h1><span class="en">Image Segmentation</span><span class="zh">影像分割</span></h1>
+<p class="en lead">Which pixels belong together, and how can a program decide that without being shown any examples? This chapter follows the question from a single threshold to clusters of colours, cuts in a graph and contours that snap to edges.</p>
+<p class="zh lead">哪些像素彼此相屬？程式沒有看過任何範例，又該如何判斷？本章從單一閾值出發，一路談到顏色分群、圖的切割，以及會自動貼合邊緣的輪廓。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Tell semantic, instance and panoptic segmentation apart, and say what classical methods can and cannot deliver.</span><span class="zh">區分語意、實體與全景分割，並說明傳統方法能做到與做不到的事。</span></li>
+<li><span class="en">Derive Otsu’s threshold from the identity total = within + between, and compute it by hand.</span><span class="zh">由「總變異 = 類內 + 類間」推導 Otsu 閾值，並能手算。</span></li>
+<li><span class="en">Explain when a local threshold is needed, and choose its block size and constant.</span><span class="zh">說明何時需要局部閾值，並選擇區塊大小與常數。</span></li>
+<li><span class="en">Run k-means, EM and mean shift by hand on small data, and state what each one assumes.</span><span class="zh">在小型資料上手算 k-means、EM 與平均移動，並說出各自的假設。</span></li>
+<li><span class="en">Explain why the minimum cut fails, and how the normalised cut leads to an eigenvector.</span><span class="zh">說明最小切割為何失敗，以及正規化切割如何導向特徵向量。</span></li>
+<li><span class="en">Describe split and merge, intelligent scissors and the Hough transform, and choose a method for a given image.</span><span class="zh">描述分裂與合併、intelligent scissors 與霍夫轉換，並為特定影像挑選方法。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Histograms (<a href="03-intensity-transformation.html">Chapter 3</a>), image gradients (<a href="04-edge-detection.html">Chapter 4</a>), mean and variance, eigenvectors of a symmetric matrix.</p>
+<p class="zh"><b>先備知識</b>直方圖（<a href="03-intensity-transformation.html">第 3 章</a>）、影像梯度（<a href="04-edge-detection.html">第 4 章</a>）、平均值與變異數，以及對稱矩陣的特徵向量。</p></div>
+<div><p class="en"><b>Related assignment</b><a href="../assignments/hw4.html">HW4, Semantic Segmentation</a></p>
+<p class="zh"><b>相關作業</b><a href="../assignments/hw4.html">HW4，語意分割</a></p></div>
+</div>
+</section>
+
+<section id="what-is-segmentation" data-slides="1-13">
+<h2><span class="en">What segmentation is</span><span class="zh">什麼是影像分割</span></h2>
+<p class="en">A camera gives you a grid of numbers. A person looking at the same picture sees a ball, a table and a wall. <em>Segmentation</em> is the first step from one to the other: divide the image into regions, so that the pixels of a region belong together. In this chapter, “belong together” is decided from the image itself, without labelled training data.</p>
+<p class="zh">相機給你的是一格一格的數字，人看同一張照片時看到的卻是球、桌子與牆。<em>影像分割</em>（segmentation）就是跨出這一步：把影像劃分成多個區域，使同一區域的像素彼此相屬。在本章中，「彼此相屬」由影像本身決定，不需要有標註的訓練資料。</p>
+<p class="en">The word is used for several tasks. They differ in what the answer looks like.</p>
+<p class="zh">同一個詞會用在好幾種任務上，差別在於答案的形式。</p>
+<figure class="fig" id="fig-tasks"><div class="fig-row" style="--min:15rem"><div>
+<svg viewBox="0 0 200 140" role="img" aria-label="Scene with two touching balls and a box on a table" data-zh-aria-label="桌上有兩顆相碰的球與一個盒子">
+<rect class="f-panel2" x="0" y="0" width="200" height="88"/><rect class="f-rule" x="0" y="88" width="200" height="52"/><circle class="f-dim" cx="70" cy="84" r="26"/><circle class="f-dim" cx="116" cy="90" r="20"/><rect class="f-ink" x="146" y="48" width="40" height="58"/><circle class="px-3" cx="62" cy="75" r="5" opacity=".7"/><circle class="px-3" cx="110" cy="83" r="4" opacity=".7"/><g class="ln-dim"><rect class="ln-dim" x="0.5" y="0.5" width="199" height="139"/></g>
+</svg>
+<p class="en"><b>Input.</b> Two balls and a box on a table.</p>
+<p class="zh"><b>輸入。</b>桌上有兩顆球與一個盒子。</p>
+</div><div>
+<svg viewBox="0 0 200 140" role="img" aria-label="One box around the main object" data-zh-aria-label="主要物體外有一個方框">
+<rect class="f-panel2" x="0" y="0" width="200" height="88"/><rect class="f-rule" x="0" y="88" width="200" height="52"/><circle class="f-dim" cx="70" cy="84" r="26"/><circle class="f-dim" cx="116" cy="90" r="20"/><rect class="f-ink" x="146" y="48" width="40" height="58"/><circle class="px-3" cx="62" cy="75" r="5" opacity=".7"/><circle class="px-3" cx="110" cy="83" r="4" opacity=".7"/><rect class="ln-2 thick" x="42" y="56" width="56" height="56"/><text x="44" y="52" class="en t-sm t-halo">ball</text><text x="44" y="52" class="zh t-sm t-halo">球</text><g class="ln-dim"><rect class="ln-dim" x="0.5" y="0.5" width="199" height="139"/></g>
+</svg>
+<p class="en"><b>Localisation.</b> One label and one box for the main object.</p>
+<p class="zh"><b>定位。</b>主要物體一個標籤、一個方框。</p>
+</div><div>
+<svg viewBox="0 0 200 140" role="img" aria-label="A box around every object" data-zh-aria-label="每個物體外都有方框">
+<rect class="f-panel2" x="0" y="0" width="200" height="88"/><rect class="f-rule" x="0" y="88" width="200" height="52"/><circle class="f-dim" cx="70" cy="84" r="26"/><circle class="f-dim" cx="116" cy="90" r="20"/><rect class="f-ink" x="146" y="48" width="40" height="58"/><circle class="px-3" cx="62" cy="75" r="5" opacity=".7"/><circle class="px-3" cx="110" cy="83" r="4" opacity=".7"/><rect class="ln-2 thick" x="42" y="56" width="56" height="56"/><text x="44" y="52" class="en t-sm t-halo">ball</text><text x="44" y="52" class="zh t-sm t-halo">球</text><rect class="ln-2 thick" x="96" y="69" width="41" height="42"/><text x="98" y="65" class="en t-sm t-halo">ball</text><text x="98" y="65" class="zh t-sm t-halo">球</text><rect class="ln-1 thick" x="143" y="45" width="46" height="64"/><text x="145" y="41" class="en t-sm t-halo">box</text><text x="145" y="41" class="zh t-sm t-halo">盒子</text><g class="ln-dim"><rect class="ln-dim" x="0.5" y="0.5" width="199" height="139"/></g>
+</svg>
+<p class="en"><b>Object detection.</b> One box and label per object.</p>
+<p class="zh"><b>物件偵測。</b>每個物體一個方框與標籤。</p>
+</div><div>
+<svg viewBox="0 0 200 140" role="img" aria-label="Every pixel coloured by class, both balls in one colour" data-zh-aria-label="每個像素依類別上色，兩顆球同色">
+<rect class="f-5" x="0" y="0" width="200" height="88"/><rect class="f-3" x="0" y="88" width="200" height="52"/><circle class="f-2" cx="70" cy="84" r="26"/><circle class="f-2" cx="116" cy="90" r="20"/><rect class="f-1" x="146" y="48" width="40" height="58"/><text x="10" y="20" class="en t-sm t-halo">wall</text><text x="10" y="20" class="zh t-sm t-halo">牆</text><text x="10" y="130" class="en t-sm t-halo">table</text><text x="10" y="130" class="zh t-sm t-halo">桌子</text><text x="62" y="88" class="en t-sm t-halo">ball</text><text x="62" y="88" class="zh t-sm t-halo">球</text><text x="155" y="80" class="en t-sm t-halo">box</text><text x="155" y="80" class="zh t-sm t-halo">盒子</text><g class="ln-dim"><rect class="ln-dim" x="0.5" y="0.5" width="199" height="139"/></g>
+</svg>
+<p class="en"><b>Semantic segmentation.</b> A class for every pixel. The two balls run together.</p>
+<p class="zh"><b>語意分割。</b>每個像素都有類別，兩顆球連成一片。</p>
+</div><div>
+<svg viewBox="0 0 200 140" role="img" aria-label="Only the objects are coloured, each in its own colour" data-zh-aria-label="只有物體上色，且各有自己的顏色">
+<rect class="f-panel" x="0" y="0" width="200" height="88"/><rect class="f-panel" x="0" y="88" width="200" height="52"/><circle class="f-2" cx="70" cy="84" r="26"/><circle class="f-4" cx="116" cy="90" r="20"/><rect class="f-1" x="146" y="48" width="40" height="58"/><text x="56" y="88" class="en t-sm t-halo">ball 1</text><text x="56" y="88" class="zh t-sm t-halo">球 1</text><text x="102" y="94" class="en t-sm t-halo">ball 2</text><text x="102" y="94" class="zh t-sm t-halo">球 2</text><text x="152" y="80" class="en t-sm t-halo">box 1</text><text x="152" y="80" class="zh t-sm t-halo">盒子 1</text><g class="ln-dim"><rect class="ln-dim" x="0.5" y="0.5" width="199" height="139"/></g>
+</svg>
+<p class="en"><b>Instance segmentation.</b> A mask for each countable object. Wall and table stay unlabelled.</p>
+<p class="zh"><b>實體分割。</b>每個可數物體一個遮罩，牆與桌子沒有標籤。</p>
+</div><div>
+<svg viewBox="0 0 200 140" role="img" aria-label="Every pixel has a class and every object its own colour" data-zh-aria-label="每個像素都有類別，每個物體也有自己的顏色">
+<rect class="f-5" x="0" y="0" width="200" height="88"/><rect class="f-3" x="0" y="88" width="200" height="52"/><circle class="f-2" cx="70" cy="84" r="26"/><circle class="f-4" cx="116" cy="90" r="20"/><rect class="f-1" x="146" y="48" width="40" height="58"/><text x="10" y="20" class="en t-sm t-halo">wall</text><text x="10" y="20" class="zh t-sm t-halo">牆</text><text x="10" y="130" class="en t-sm t-halo">table</text><text x="10" y="130" class="zh t-sm t-halo">桌子</text><text x="56" y="88" class="en t-sm t-halo">ball 1</text><text x="56" y="88" class="zh t-sm t-halo">球 1</text><text x="102" y="94" class="en t-sm t-halo">ball 2</text><text x="102" y="94" class="zh t-sm t-halo">球 2</text><text x="152" y="80" class="en t-sm t-halo">box 1</text><text x="152" y="80" class="zh t-sm t-halo">盒子 1</text><g class="ln-dim"><rect class="ln-dim" x="0.5" y="0.5" width="199" height="139"/></g>
+</svg>
+<p class="en"><b>Panoptic segmentation.</b> Both at once: a class for every pixel, and an identity for every object.</p>
+<p class="zh"><b>全景分割。</b>兩者兼具：每個像素有類別，每個物體有編號。</p>
+</div></div><figcaption><span class="en">One scene and five kinds of answer. A box says roughly where an object is. A mask says which pixels it covers.</span><span class="zh">同一個場景的五種答案。方框說明物體大概在哪裡，遮罩（mask）則說明它涵蓋哪些像素。</span></figcaption></figure>
+<p class="en">Semantic segmentation cannot count: two touching balls become one patch. Instance segmentation counts objects but ignores the background. Panoptic segmentation combines both, so instance and panoptic segmentation are related but not equal. All of these need names for the regions, and names have to be learned from examples. That is the topic of <a href="09-object-detection.html">Chapter 9</a> and <a href="10-deep-segmentation.html">Chapter 10</a>.</p>
+<p class="zh">語意分割無法計數：兩顆相碰的球會連成一片。實體分割能區分個別物體，但不處理背景。全景分割結合兩者，因此實體分割與全景分割相關但並不相等。這些任務都需要為區域命名，而名稱必須從範例中學習，這是<a href="09-object-detection.html">第 9 章</a>與<a href="10-deep-segmentation.html">第 10 章</a>的主題。</p>
+<div class="note">
+<h4><span class="en">Is this unsupervised learning?</span><span class="zh">這是非監督式學習嗎？</span></h4>
+<p class="en">Traditional segmentation is often called unsupervised, because nobody labels the pixels. k-means and EM do estimate parameters from the data. A fixed threshold learns nothing, and intelligent scissors rely on a person who clicks. “Works without labelled training data” is the accurate description of the whole group.</p>
+<p class="zh">傳統分割常被稱為非監督式學習，因為沒有人標註像素。k-means 與 EM 確實會從資料估計參數；固定閾值則什麼也沒學，intelligent scissors 還需要人來點選。對整組方法而言，「不需要有標註的訓練資料」才是準確的說法。</p>
+</div>
+<h3><span class="en">Two properties to build on: discontinuity and similarity</span><span class="zh">兩種依據：不連續性與相似性</span></h3>
+<p class="en">Every method in this chapter uses one of two observations. Either the values <em>jump</em> at the border of a region, or the values <em>inside</em> a region are alike.</p>
+<p class="zh">本章每種方法都利用兩種觀察之一：數值在區域邊界上會<em>跳躍</em>，或者區域<em>內部</em>的數值彼此相近。</p>
+<figure class="fig" id="fig-two"><div class="fig-row" style="--min:16rem"><div>
+<svg viewBox="0 0 310 176" role="img" aria-label="Grey levels along a row with the two jumps marked" data-zh-aria-label="一列灰階值，標出兩個跳躍">
+<path class="ln-dim" d="M34 20L34 150L298 150"/><text x="298" y="168" class="en t-sm t-end">position</text><text x="298" y="168" class="zh t-sm t-end">位置</text><text x="30" y="14" class="en t-sm">grey level</text><text x="30" y="14" class="zh t-sm">灰階值</text><path class="ln-1" d="M34 122.9L36.9 114.7L39.8 111.3L42.7 118.8L45.6 116.3L48.5 115.2L51.4 110.8L54.3 117.5L57.2 109L60.1 114.8L63 121.3L65.9 114.7L68.8 118.1L71.7 114.6L74.6 122.1L77.5 112.5L80.4 113.6L83.3 116L86.2 112.6L89.1 113.5L92 108.8L94.9 113.6L97.8 117.9L100.7 120.1L103.6 111.9L106.5 115.7L109.4 118.6L112.3 112.8L115.2 52.6L118.1 49.3L121 52.1L123.9 51.1L126.8 49.3L129.7 53.1L132.6 49.9L135.5 44.3L138.4 52.5L141.3 49.5L144.2 48L147.1 46.6L150 53L152.9 55.6L155.8 44.8L158.7 50.2L161.6 48.2L164.5 54.7L167.4 50.5L170.3 47.9L173.2 45.8L176.1 43.4L179 49.7L181.9 44.4L184.8 46.4L187.7 42.6L190.6 51.2L193.5 48.1L196.4 50.5L199.3 46.2L202.2 45.8L205.1 50.2L208 90.2L210.9 77.6L213.8 93.9L216.7 86L219.6 88.4L222.5 87.3L225.4 89.3L228.3 85.7L231.2 87.3L234.1 86.8L237 86.8L239.9 87.1L242.8 85.6L245.7 85.7L248.6 92.5L251.5 85.1L254.4 83.5L257.3 84.8L260.2 87.1L263.1 79.4L266 91.5L268.9 85.8L271.8 94.1L274.7 88.8L277.6 84.3L280.5 90L283.4 85.3L286.3 84.6L289.2 89.6L292.1 87.3"/><path class="ln-2 thick" d="M113.8 26L113.8 150"/><path class="ln-2 thick" d="M206.5 26L206.5 150"/>
+</svg>
+<p class="en"><b>Discontinuity.</b> Find the places where the value jumps (orange) and use them as borders.</p>
+<p class="zh"><b>不連續性。</b>找出數值跳躍的位置（橘色），作為邊界。</p>
+</div><div>
+<svg viewBox="0 0 310 176" role="img" aria-label="The same row with three groups of similar values" data-zh-aria-label="同一列灰階值，標出三群相近的數值">
+<path class="ln-dim" d="M34 20L34 150L298 150"/><text x="298" y="168" class="en t-sm t-end">position</text><text x="298" y="168" class="zh t-sm t-end">位置</text><text x="30" y="14" class="en t-sm">grey level</text><text x="30" y="14" class="zh t-sm">灰階值</text><rect class="s-3" x="34" y="102" width="79.2" height="24"/><rect class="s-3" x="115.2" y="36" width="90.8" height="24"/><rect class="s-3" x="208" y="75" width="85" height="24"/><path class="ln-1" d="M34 122.9L36.9 114.7L39.8 111.3L42.7 118.8L45.6 116.3L48.5 115.2L51.4 110.8L54.3 117.5L57.2 109L60.1 114.8L63 121.3L65.9 114.7L68.8 118.1L71.7 114.6L74.6 122.1L77.5 112.5L80.4 113.6L83.3 116L86.2 112.6L89.1 113.5L92 108.8L94.9 113.6L97.8 117.9L100.7 120.1L103.6 111.9L106.5 115.7L109.4 118.6L112.3 112.8L115.2 52.6L118.1 49.3L121 52.1L123.9 51.1L126.8 49.3L129.7 53.1L132.6 49.9L135.5 44.3L138.4 52.5L141.3 49.5L144.2 48L147.1 46.6L150 53L152.9 55.6L155.8 44.8L158.7 50.2L161.6 48.2L164.5 54.7L167.4 50.5L170.3 47.9L173.2 45.8L176.1 43.4L179 49.7L181.9 44.4L184.8 46.4L187.7 42.6L190.6 51.2L193.5 48.1L196.4 50.5L199.3 46.2L202.2 45.8L205.1 50.2L208 90.2L210.9 77.6L213.8 93.9L216.7 86L219.6 88.4L222.5 87.3L225.4 89.3L228.3 85.7L231.2 87.3L234.1 86.8L237 86.8L239.9 87.1L242.8 85.6L245.7 85.7L248.6 92.5L251.5 85.1L254.4 83.5L257.3 84.8L260.2 87.1L263.1 79.4L266 91.5L268.9 85.8L271.8 94.1L274.7 88.8L277.6 84.3L280.5 90L283.4 85.3L286.3 84.6L289.2 89.6L292.1 87.3"/><text x="74.6" y="97.8" class="t-mid t-b" data-bi>A</text><text x="161.6" y="31.8" class="t-mid t-b" data-bi>B</text><text x="251.5" y="70.8" class="t-mid t-b" data-bi>C</text>
+</svg>
+<p class="en"><b>Similarity.</b> Collect the pixels with similar values (green bands). Borders appear as a by-product.</p>
+<p class="zh"><b>相似性。</b>把數值相近的像素收集起來（綠色帶），邊界只是附帶的結果。</p>
+</div></div><figcaption><span class="en">The same row of grey levels, read in two ways.</span><span class="zh">同一列灰階值的兩種解讀方式。</span></figcaption></figure>
+<p class="en">Edge detection (<a href="04-edge-detection.html">Chapter 4</a>) follows the first idea. Its weakness is that the detected edges rarely form closed curves, and an open curve does not separate anything. Most of this chapter follows the second idea.</p>
+<p class="zh">邊緣偵測（<a href="04-edge-detection.html">第 4 章</a>）採用第一種想法。它的弱點是偵測到的邊緣很少構成封閉曲線，而沒有封閉的曲線無法隔開任何東西。本章大部分內容採用第二種想法。</p>
+<h3><span class="en">In which space are pixels alike?</span><span class="zh">在哪個空間中相似？</span></h3>
+<p class="en">“Alike” needs a description of a pixel. The choice of this <em>feature space</em> matters as much as the choice of the algorithm:</p>
+<p class="zh">要談「相近」，就得先決定如何描述一個像素。選擇哪個<em>特徵空間</em>（feature space）和選擇哪個演算法同樣重要：</p>
+<ul>
+<li><span class="en"><b>Histogram space:</b> only the grey level. Fast, but it forgets where the pixels are.</span><span class="zh"><b>直方圖空間：</b>只看灰階值。速度快，但忘記像素的位置。</span></li>
+<li><span class="en"><b>Colour space:</b> three numbers, for example $(R,G,B)$.</span><span class="zh"><b>顏色空間：</b>三個數值，例如 $(R,G,B)$。</span></li>
+<li><span class="en"><b>Texture space:</b> responses to a set of filters. It can hold a striped shirt together although its colours alternate.</span><span class="zh"><b>紋理空間：</b>一組濾波器的響應。條紋襯衫的顏色雖然交替出現，仍能被視為一體。</span></li>
+<li><span class="en"><b>Spatial domain:</b> row and column. Combined with colour it gives compact regions.</span><span class="zh"><b>空間域：</b>列與行（row、column）。與顏色合併後可得到緊密的區域。</span></li>
+</ul>
+<h3><span class="en">What the regions are good for</span><span class="zh">分割結果的用途</span></h3>
+<p class="en">Once a region is known, its contour can be followed, its shape measured, and its colour and texture described. These descriptions identify objects and support similarity search: a query picture of a red flower can be compared with the red regions of other pictures, instead of with their whole area including the leaves.</p>
+<p class="zh">知道區域之後，就能追蹤它的輪廓、量測形狀，並描述顏色與紋理。這些描述可以用來辨識物體，也能支援相似影像搜尋：以紅花照片查詢時，可以只和其他照片中的紅色區域比較，而不是連同葉子一起比較整張影像。</p>
+<h3><span class="en">Five families</span><span class="zh">五大類方法</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Family</span><span class="zh">類別</span></th><th scope="col"><span class="en">Methods in this chapter</span><span class="zh">本章的方法</span></th><th scope="col"><span class="en">Central question</span><span class="zh">核心問題</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Thresholding</span><span class="zh">閾值化</span></th><td><span class="en">Histogram, Otsu, adaptive threshold (8.2 to 8.4)</span><span class="zh">直方圖、Otsu、自適應閾值（8.2 至 8.4）</span></td><td><span class="en">Is the pixel brighter than $T$?</span><span class="zh">像素是否比 $T$ 亮？</span></td></tr>
+<tr><th scope="row"><span class="en">Colour clustering</span><span class="zh">顏色分群</span></th><td><span class="en">k-means, EM, mean shift (8.5 to 8.7)</span><span class="zh">k-means、EM、平均移動（8.5 至 8.7）</span></td><td><span class="en">Which group of colours does it belong to?</span><span class="zh">它屬於哪一群顏色？</span></td></tr>
+<tr><th scope="row"><span class="en">Regions</span><span class="zh">區域</span></th><td><span class="en">Graph cuts, normalised cuts, split and merge (8.9 to 8.11)</span><span class="zh">圖切割、正規化切割、分裂與合併（8.9 至 8.11）</span></td><td><span class="en">Is it similar to its neighbours?</span><span class="zh">它和鄰居相似嗎？</span></td></tr>
+<tr><th scope="row"><span class="en">Contours</span><span class="zh">輪廓</span></th><td><span class="en">Intelligent scissors (8.12)</span><span class="zh">Intelligent scissors（8.12）</span></td><td><span class="en">Where does the border run?</span><span class="zh">邊界走哪裡？</span></td></tr>
+<tr><th scope="row"><span class="en">Models</span><span class="zh">模型</span></th><td><span class="en">Hough transform (8.13)</span><span class="zh">霍夫轉換（8.13）</span></td><td><span class="en">Which known shape explains the edge points?</span><span class="zh">哪個已知形狀能解釋這些邊緣點？</span></td></tr>
+</tbody></table></div>
+<p class="en">“Split” and “merge” also have cousins elsewhere: 3D Gaussian Splatting refines a scene by <em>splitting</em> and <em>cloning</em> its Gaussians. The words are similar, but the purpose there is to represent a 3D scene more finely, not to group pixels (<a href="13-3d-vision.html">Chapter 13</a>).</p>
+<p class="zh">「分裂」與「合併」在別處也有類似的概念：3D Gaussian Splatting 會<em>分裂</em>（split）與<em>複製</em>（clone）高斯來細化場景。用詞相近，但目的是更精細地表示三維場景，而不是把像素分組（<a href="13-3d-vision.html">第 13 章</a>）。</p>
+</section>
+
+<section id="thresholding" data-slides="14-24">
+<h2><span class="en">Thresholding and the histogram</span><span class="zh">閾值化與直方圖</span></h2>
+<p class="en">The simplest segmentation compares every pixel with a number $T$. For an input image $f$ the output $g$ has two values, 255 (white) and 0 (black):</p>
+<p class="zh">最簡單的分割是把每個像素與一個數值 $T$ 比較。對輸入影像 $f$，輸出 $g$ 只有兩種值，255（白）與 0（黑）：</p>
+<div class="eq">$$g(x,y)=\begin{cases}255&amp;f(x,y)\ge T\\ 0&amp;f(x,y)&lt;T\end{cases}$$</div>
+<p class="en">If the object of interest is neither the darkest nor the brightest part, use two thresholds and keep the band between them: white if $T_1\le f(x,y)\le T_2$, black otherwise.</p>
+<p class="zh">如果目標物既不是最暗也不是最亮的部分，就用兩個閾值，保留中間的灰階帶：當 $T_1\le f(x,y)\le T_2$ 時為白，否則為黑。</p>
+<figure class="fig" id="fig-hist"><div class="fig-row" style="--min:16rem"><div>
+<svg viewBox="0 0 300 176" role="img" aria-label="Histogram with two peaks and one threshold in the valley" data-zh-aria-label="雙峰直方圖，一個閾值位於谷底">
+<path class="s-1" d="M20 150L20 149.8L23 149.7L26 149.5L29 149.2L32 148.8L35 148.3L38 147.5L41 146.5L44 145.2L47 143.4L50 141.2L53 138.5L56 135.3L59 131.4L62 127L65 122L68 116.6L71 110.9L74 105L77 99.3L80 93.8L83 88.9L86 84.8L89 81.7L92 79.7L95 79.1L98 79.7L101 81.7L104 84.8L107 88.9L110 93.8L113 99.2L116 105L119 110.8L122 116.5L125 121.8L128 126.7L131 131L134 134.7L137 137.8L140 140.1L143 141.9L146 143.1L146 150Z"/><path class="s-2" d="M146 150L146 143.1L149 143.7L152 143.7L155 143.3L158 142.5L161 141.1L164 139.4L167 137.3L170 134.8L173 132.1L176 129L179 125.9L182 122.6L185 119.4L188 116.3L191 113.4L194 111L197 109L200 107.6L203 106.8L206 106.7L209 107.3L212 108.5L215 110.3L218 112.6L221 115.3L224 118.3L227 121.5L230 124.8L233 128.1L236 131.2L239 134.1L242 136.8L245 139.2L248 141.3L251 143.1L254 144.6L257 145.9L260 146.9L263 147.7L266 148.3L269 148.8L272 149.1L275 149.4L275 150Z"/><path class="ln" d="M20 149.8L23 149.7L26 149.5L29 149.2L32 148.8L35 148.3L38 147.5L41 146.5L44 145.2L47 143.4L50 141.2L53 138.5L56 135.3L59 131.4L62 127L65 122L68 116.6L71 110.9L74 105L77 99.3L80 93.8L83 88.9L86 84.8L89 81.7L92 79.7L95 79.1L98 79.7L101 81.7L104 84.8L107 88.9L110 93.8L113 99.2L116 105L119 110.8L122 116.5L125 121.8L128 126.7L131 131L134 134.7L137 137.8L140 140.1L143 141.9L146 143.1L149 143.7L152 143.7L155 143.3L158 142.5L161 141.1L164 139.4L167 137.3L170 134.8L173 132.1L176 129L179 125.9L182 122.6L185 119.4L188 116.3L191 113.4L194 111L197 109L200 107.6L203 106.8L206 106.7L209 107.3L212 108.5L215 110.3L218 112.6L221 115.3L224 118.3L227 121.5L230 124.8L233 128.1L236 131.2L239 134.1L242 136.8L245 139.2L248 141.3L251 143.1L254 144.6L257 145.9L260 146.9L263 147.7L266 148.3L269 148.8L272 149.1L275 149.4"/><path class="ln-dim" d="M20 150L278 150"/><path class="ln-2 thick" d="M146 34L146 150"/><text x="146" y="28" class="t-mid t-i" data-bi>T</text><text x="278" y="168" class="en t-sm t-end">grey level</text><text x="278" y="168" class="zh t-sm t-end">灰階值</text>
+</svg>
+<p class="en"><b>One threshold.</b> Two peaks, two classes.</p>
+<p class="zh"><b>單一閾值。</b>兩個峰、兩類。</p>
+</div><div>
+<svg viewBox="0 0 300 176" role="img" aria-label="Histogram with three peaks and two thresholds" data-zh-aria-label="三峰直方圖與兩個閾值">
+<path class="s-1" d="M20 150L20 149.8L23 149.6L26 149.2L29 148.6L32 147.5L35 146L38 143.8L41 140.6L44 136.5L47 131.3L50 125.1L53 118.1L56 110.8L59 103.6L62 97.4L65 92.6L68 89.9L71 89.5L74 91.4L77 95.6L80 101.4L83 108.3L86 115.5L89 122.6L92 128.9L95 134.2L98 138.2L101 141L104 142.4L107 142.7L107 150Z"/><path class="s-2" d="M107 150L107 142.7L110 141.8L113 139.9L116 137L119 133.1L122 128.4L125 123.1L128 117.5L131 111.8L134 106.6L137 102.1L140 98.7L143 96.8L146 96.6L149 97.9L152 100.8L155 105L158 110L161 115.6L164 121.3L167 126.8L170 131.8L173 136.1L176 139.6L179 142.3L182 144.1L185 145.2L188 145.3L188 150Z"/><path class="s-3" d="M188 150L188 145.3L191 144.6L194 143L197 140.4L200 136.7L203 132.1L206 126.6L209 120.5L212 114.3L215 108.4L218 103.4L221 99.8L224 98.1L227 98.5L230 100.8L233 104.9L236 110.3L239 116.4L242 122.6L245 128.6L248 134L251 138.4L254 142L257 144.7L260 146.6L263 147.9L266 148.8L269 149.3L272 149.6L275 149.8L275 150Z"/><path class="ln" d="M20 149.8L23 149.6L26 149.2L29 148.6L32 147.5L35 146L38 143.8L41 140.6L44 136.5L47 131.3L50 125.1L53 118.1L56 110.8L59 103.6L62 97.4L65 92.6L68 89.9L71 89.5L74 91.4L77 95.6L80 101.4L83 108.3L86 115.5L89 122.6L92 128.9L95 134.2L98 138.2L101 141L104 142.4L107 142.7L110 141.8L113 139.9L116 137L119 133.1L122 128.4L125 123.1L128 117.5L131 111.8L134 106.6L137 102.1L140 98.7L143 96.8L146 96.6L149 97.9L152 100.8L155 105L158 110L161 115.6L164 121.3L167 126.8L170 131.8L173 136.1L176 139.6L179 142.3L182 144.1L185 145.2L188 145.3L191 144.6L194 143L197 140.4L200 136.7L203 132.1L206 126.6L209 120.5L212 114.3L215 108.4L218 103.4L221 99.8L224 98.1L227 98.5L230 100.8L233 104.9L236 110.3L239 116.4L242 122.6L245 128.6L248 134L251 138.4L254 142L257 144.7L260 146.6L263 147.9L266 148.8L269 149.3L272 149.6L275 149.8"/><path class="ln-dim" d="M20 150L278 150"/><path class="ln-2 thick" d="M107 34L107 150"/><text x="107" y="28" class="t-mid t-i" data-bi>T₁</text><path class="ln-2 thick" d="M188 34L188 150"/><text x="188" y="28" class="t-mid t-i" data-bi>T₂</text><text x="278" y="168" class="en t-sm t-end">grey level</text><text x="278" y="168" class="zh t-sm t-end">灰階值</text>
+</svg>
+<p class="en"><b>Two thresholds.</b> The middle band can be the object.</p>
+<p class="zh"><b>兩個閾值。</b>中間的灰階帶可以是目標物。</p>
+</div></div><figcaption><span class="en">Thresholds cut the grey axis. The histogram shows where a cut disturbs the fewest pixels.</span><span class="zh">閾值切開灰階軸。直方圖顯示在哪裡切會影響最少的像素。</span></figcaption></figure>
+<p class="en">Thresholding removes unnecessary detail and can bring out hidden detail, for instance faint writing whose grey level differs only slightly from the paper. The price is that everything depends on $T$. Take dark letters on bright paper and the rule above. If $T$ is <b>too low</b>, few pixels are dark enough to become black and the strokes break up. If $T$ is <b>too high</b>, the paper itself starts to turn black and the letters drown.</p>
+<p class="zh">閾值化能去除不必要的細節，也能顯現隱藏的細節，例如灰階只比紙張稍暗的淡淡字跡。代價是一切都取決於 $T$。以亮紙上的深色字與上述規則為例：$T$ <b>太低</b>時，夠暗而變成黑色的像素很少，筆畫會斷裂；$T$ <b>太高</b>時，連紙張都開始變黑，文字就被淹沒。</p>
+<h3><span class="en">The histogram as a probability distribution</span><span class="zh">把直方圖當成機率分布</span></h3>
+<p class="en">How many pixels are “gray”? The histogram answers this for every level: $n_i$ is the number of pixels with grey level $i$. Dividing by the number of pixels $N$ gives</p>
+<p class="zh">影像中有多少「灰色」像素？直方圖對每個灰階都給出答案：$n_i$ 是灰階為 $i$ 的像素數。除以像素總數 $N$ 得到</p>
+<div class="eq">$$\boxed{\,p_i=\frac{n_i}{N},\qquad \sum_{i=0}^{255}p_i=1\,}$$</div>
+<p class="en">so $p_i$ is the probability that a randomly chosen pixel has level $i$. (Do not confuse $N$ with $K$, the number of regions we want.) A peak of the histogram is called a <em>mode</em>. If object and background have different grey levels, each makes its own mode, and a good threshold lies in the valley between them.</p>
+<p class="zh">因此 $p_i$ 是隨機選取一個像素時灰階為 $i$ 的機率。（不要把 $N$ 和想要的區域數 $K$ 混淆。）直方圖的峰值稱為<em>眾數</em>（mode）。若物體與背景的灰階不同，兩者各自形成一個峰，好的閾值就位於兩峰之間的谷底。</p>
+<div class="warn">
+<h4><span class="en">Easy to see, hard to compute</span><span class="zh">一眼可見，計算卻難</span></h4>
+<p class="en">People count modes at a glance, because the eye smooths the histogram. A program sees hundreds of tiny local maxima. The two highest bins are often direct neighbours on the same peak. So smooth the histogram first, require a minimum distance between two peaks, and then take the lowest bin <em>between</em> them. Placing the threshold on a peak would cut a population in half.</p>
+<p class="zh">人一眼就能數出有幾個峰，因為眼睛會自動平滑直方圖；程式看到的卻是數百個微小的局部極大值，最高的兩個格子常常是同一個峰上的相鄰格。因此要先平滑直方圖，要求兩峰之間有最小距離，再取兩峰<em>之間</em>最低的格子。若把閾值放在峰上，就會把一個群體切成兩半。</p>
+</div>
+<h3><span class="en">K grey levels instead of two</span><span class="zh">從兩階到 K 階</span></h3>
+<p class="en">To obtain $K$ regions we can reduce the number of grey levels to $K$ and map each pixel to the closest one. The crude version spreads the $K$ levels evenly from 0 to 255. This is <em>uniform quantisation</em>, and it ignores the image: for $K=2$ it always cuts at 127.5, whether the picture is dark or bright. A useful version chooses the levels from the data. For two classes that is Otsu’s method, and for any number of classes it is k-means.</p>
+<p class="zh">想得到 $K$ 個區域，可以把灰階數減到 $K$，再把每個像素對應到最接近的灰階。最粗略的做法是把 $K$ 個灰階平均分布在 0 到 255 之間，稱為<em>均勻量化</em>（uniform quantisation）。它完全不看影像：當 $K=2$ 時，不論照片偏暗或偏亮，永遠切在 127.5。有用的做法是由資料決定灰階：兩類時就是 Otsu 方法，任意類數時就是 k-means。</p>
+<details class="more"><summary><span class="en">Python: valley between two peaks</span><span class="zh">Python：兩峰之間的谷底</span></summary>
+<pre><code>import numpy as np
+from scipy.ndimage import gaussian_filter1d
+from scipy.signal import find_peaks
+
+def valley_threshold(gray, sigma=4, min_distance=20):
+    hist = np.bincount(gray.ravel(), minlength=256).astype(float)
+    smooth = gaussian_filter1d(hist, sigma)
+    peaks, _ = find_peaks(np.pad(smooth, 1), distance=min_distance)   # padding lets a peak sit at 0 or 255
+    peaks = peaks - 1
+    if len(peaks) &lt; 2:
+        raise ValueError("the histogram has only one mode")
+    a, b = np.sort(peaks[np.argsort(smooth[peaks])[-2:]])             # the two highest peaks
+    return a + int(np.argmin(smooth[a:b + 1]))                        # lowest bin between them
+
+# mask = gray &gt; valley_threshold(gray)
+</code></pre>
+</details>
+</section>
+
+<section id="otsu" data-slides="25-30">
+<h2><span class="en">Otsu’s threshold</span><span class="zh">Otsu 閾值</span></h2>
+<p class="en">Otsu’s method, published in 1979, replaces the search for a valley by a clear criterion. It assumes that the histogram is bimodal, tries every threshold, and keeps the one that makes both classes as uniform as possible.</p>
+<p class="zh">Otsu 在 1979 年發表的方法，以明確的準則取代尋找谷底。它假設直方圖有兩個峰，嘗試所有閾值，保留讓兩類都盡可能均勻的那一個。</p>
+<p class="en">A threshold $t$ creates class 0 with levels $i\le t$ and class 1 with levels $i>t$. Their shares, means and variances are</p>
+<p class="zh">閾值 $t$ 產生類別 0（灰階 $i\le t$）與類別 1（灰階 $i>t$）。兩類的比例、平均值與變異數為</p>
+<div class="eq">$$w_0=\sum_{i\le t}p_i,\quad \mu_0=\frac1{w_0}\sum_{i\le t}i\,p_i,\quad \sigma_0^2=\frac1{w_0}\sum_{i\le t}(i-\mu_0)^2p_i$$</div>
+<p class="en">and the same for class 1 with $i>t$. The <em>within-class variance</em> is their weighted average, and Otsu’s threshold minimises it:</p>
+<p class="zh">類別 1 同理，改用 $i>t$。<em>類內變異數</em>（within-class variance）是兩者的加權平均，Otsu 閾值使它最小：</p>
+<div class="eq">$$\sigma_W^2(t)=w_0\sigma_0^2+w_1\sigma_1^2$$</div>
+<p class="en">Computing two variances for each of 256 thresholds is not hard, but there is a shorter way, and it explains why many programs <em>maximise</em> something instead.</p>
+<p class="zh">對 256 個閾值各計算兩個變異數並不難，但有更簡潔的方法，也能說明為什麼許多程式做的反而是<em>最大化</em>。</p>
+<div class="derive">
+<h4><span class="en">Derivation: total = within + between</span><span class="zh">推導：總變異 = 類內 + 類間</span></h4>
+<p class="en">Let $\mu$ be the mean and $\sigma^2$ the variance of the whole image. For a pixel of class $k$ write $i-\mu=(i-\mu_k)+(\mu_k-\mu)$ and square it. When we sum over the class, the mixed term contains $\sum(i-\mu_k)p_i=0$ and disappears:</p>
+<p class="zh">令 $\mu$ 與 $\sigma^2$ 為整張影像的平均值與變異數。對類別 $k$ 的像素，寫成 $i-\mu=(i-\mu_k)+(\mu_k-\mu)$ 再平方。對該類求和時，交叉項含有 $\sum(i-\mu_k)p_i=0$，因此消失：</p>
+<div class="eq">$$\sigma^2=\underbrace{w_0\sigma_0^2+w_1\sigma_1^2}_{\sigma_W^2}+\underbrace{w_0(\mu_0-\mu)^2+w_1(\mu_1-\mu)^2}_{\sigma_B^2}$$</div>
+<p class="en">Insert $\mu=w_0\mu_0+w_1\mu_1$ with $w_0+w_1=1$. Then $\mu_0-\mu=w_1(\mu_0-\mu_1)$ and $\mu_1-\mu=w_0(\mu_1-\mu_0)$, and the second part becomes</p>
+<p class="zh">代入 $\mu=w_0\mu_0+w_1\mu_1$ 與 $w_0+w_1=1$，得到 $\mu_0-\mu=w_1(\mu_0-\mu_1)$ 與 $\mu_1-\mu=w_0(\mu_1-\mu_0)$，第二部分變成</p>
+<div class="eq">$$\boxed{\begin{aligned}\sigma_B^2(t)&amp;=w_0w_1(\mu_0-\mu_1)^2\\ \sigma^2&amp;=\sigma_W^2(t)+\sigma_B^2(t)\end{aligned}}$$</div>
+</div>
+<p class="en">The left side $\sigma^2$ does not depend on $t$. So the threshold with the <em>smallest within-class</em> variance is the threshold with the <em>largest between-class</em> variance. The second is cheaper, because it needs only the shares and means, which can be updated from $t$ to $t+1$ with one addition each. Note the names: the product $w_0w_1(\mu_0-\mu_1)^2$ is the between-class (inter-class) variance, and it is maximised.</p>
+<p class="zh">左邊的 $\sigma^2$ 與 $t$ 無關。因此<em>類內變異數最小</em>的閾值，就是<em>類間變異數最大</em>的閾值。後者計算更便宜，因為只需要比例與平均值，而且從 $t$ 到 $t+1$ 只需各做一次加法。請注意名稱：乘積 $w_0w_1(\mu_0-\mu_1)^2$ 是類間（between-class、inter-class）變異數，要取最大值。</p>
+<div class="demo" data-demo="seg-otsu">
+<p class="demo-fallback en">Interactive figure: slide a threshold over a histogram and watch the within-class and between-class variance. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：讓閾值在直方圖上滑動，觀察類內與類間變異數。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">When Otsu fails</span><span class="zh">Otsu 何時失效</span></h3>
+<ul>
+<li><span class="en"><b>Very unequal classes.</b> The factor $w_0w_1$ is small when one class is tiny, so a small object cannot compete with a cut through the noise of a large background.</span><span class="zh"><b>兩類大小懸殊。</b>某一類極小時，因子 $w_0w_1$ 也很小，因此小物體敵不過把大片背景雜訊切成兩半的切法。</span></li>
+<li><span class="en"><b>Only one mode.</b> The method always returns a threshold, even when there is nothing to separate.</span><span class="zh"><b>只有一個峰。</b>即使沒有東西可分，這個方法仍會回傳一個閾值。</span></li>
+<li><span class="en"><b>Uneven light.</b> When the illumination changes across the image, the two populations overlap in the histogram. No single threshold can then be right, which leads to the next section.</span><span class="zh"><b>光照不均。</b>當光照在畫面上變化時，兩個群體在直方圖上會重疊，任何單一閾值都不可能正確。這就引出下一節。</span></li>
+</ul>
+<details class="more"><summary><span class="en">Python: Otsu in ten lines</span><span class="zh">Python：十行寫完 Otsu</span></summary>
+<p class="en">Classes and output use the same convention here: class 0 is <code>&lt;= t</code> and class 1 is <code>&gt; t</code>. Mixing two conventions shifts the threshold by one level.</p>
+<p class="zh">這裡的類別與輸出採用相同慣例：類別 0 為 <code>&lt;= t</code>，類別 1 為 <code>&gt; t</code>。混用兩種慣例會讓閾值偏移一階。</p>
+<pre><code>import numpy as np
+
+def otsu_threshold(gray):
+    p = np.bincount(gray.ravel(), minlength=256) / gray.size
+    i = np.arange(256)
+    w0 = np.cumsum(p)                 # share of class 0 (levels &lt;= t) for every t
+    m = np.cumsum(i * p)              # its first moment
+    w1 = 1 - w0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        between = (m[-1] * w0 - m) ** 2 / (w0 * w1)      # equals w0 w1 (mu0 - mu1)^2
+    between[(w0 &lt; 1e-12) | (w1 &lt; 1e-12)] = 0             # one class is empty
+    return int(np.argmax(between))
+
+# mask = gray &gt; otsu_threshold(gray)
+</code></pre>
+</details>
+</section>
+
+<section id="adaptive-threshold" data-slides="31-36">
+<h2><span class="en">Adaptive thresholding</span><span class="zh">自適應閾值化</span></h2>
+<p class="en">Photograph a page under a desk lamp and the paper in the shadow may be darker than the ink in the light. A global threshold must fail. Locally, however, the ink is still darker than the paper around it. So give every pixel its own threshold, computed from its neighbourhood.</p>
+<p class="zh">在檯燈下拍一張紙，陰影中的紙可能比亮處的墨跡還暗，全域閾值必然失敗。但在局部範圍內，墨跡仍然比周圍的紙暗。因此可以讓每個像素擁有自己的閾值，由鄰域計算。</p>
+<ol class="algo">
+<li><p class="en">Convert the image to grey levels. If it is noisy, blur it lightly.</p>
+<p class="zh">把影像轉成灰階。若雜訊明顯，先輕微模糊。</p></li>
+<li><p class="en">For every pixel compute the local mean $m(x,y)$ over a block of $n\times n$ pixels. The block can have equal weights (box) or Gaussian weights that favour the centre.</p>
+<p class="zh">對每個像素，計算 $n\times n$ 區塊的局部平均 $m(x,y)$。區塊的權重可以相等（方形），也可以採用偏重中心的高斯權重。</p></li>
+<li><p class="en">Compare the pixel with its own threshold $T(x,y)=m(x,y)-C$.</p>
+<p class="zh">把像素與它自己的閾值 $T(x,y)=m(x,y)-C$ 比較。</p></li>
+</ol>
+<div class="eq">$$\boxed{\,g(x,y)=\begin{cases}255&amp;f(x,y)&gt;m(x,y)-C\\ 0&amp;f(x,y)\le m(x,y)-C\end{cases}\,}$$</div>
+<p class="en">The constant $C$ answers the question “how much darker than its surroundings must a pixel be to count as ink?”. In an empty part of the page the local mean is about equal to every pixel, so with $C=0$ half of the noise falls below it. A positive $C$ keeps the empty paper white. For bright writing on a dark board, use the opposite inequality or a negative $C$.</p>
+<p class="zh">常數 $C$ 回答的問題是：「像素要比周圍暗多少才算墨跡？」在頁面的空白處，局部平均與每個像素差不多，若 $C=0$，就會有一半的雜訊低於它。取正的 $C$ 能讓空白紙面保持白色。若是深色黑板上的亮色字跡，則改用相反的不等式或負的 $C$。</p>
+<p class="en">The block size $n$ sets the meaning of “surroundings”. The block must be clearly wider than a stroke, so that it always contains some paper, but smaller than the distance over which the light changes.</p>
+<p class="zh">區塊大小 $n$ 決定「周圍」的意思。區塊必須明顯比筆畫寬，才會隨時包含一些紙張；但又要小於光照變化的距離。</p>
+<div class="demo" data-demo="seg-adaptive">
+<p class="demo-fallback en">Interactive figure: threshold a page with a shadow, once globally and once locally. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：對帶有陰影的頁面分別做全域與局部閾值化。需要啟用 JavaScript。</p>
+</div>
+<div class="warn">
+<h4><span class="en">What “Gaussian” refers to</span><span class="zh">「高斯」指的是什麼</span></h4>
+<p class="en">Two different procedures carry the name Gaussian adaptive threshold. In OpenCV, <code>ADAPTIVE_THRESH_GAUSSIAN_C</code> means that the local mean itself has Gaussian weights. Blurring the image with a small Gaussian and then taking a plain box mean is something else. It also works, but it is the <em>mean</em> method applied to a smoothed image. State which one you use when you report results.</p>
+<p class="zh">有兩種不同的程序都叫高斯自適應閾值。在 OpenCV 中，<code>ADAPTIVE_THRESH_GAUSSIAN_C</code> 是指局部平均本身採用高斯權重。先用小的高斯核模糊影像，再取一般的方形平均，則是另一回事：它也可行，但其實是把<em>平均</em>法用在平滑過的影像上。報告結果時請說明用的是哪一種。</p>
+</div>
+<details class="more"><summary><span class="en">Python: both versions</span><span class="zh">Python：兩種版本</span></summary>
+<pre><code>import cv2
+import numpy as np
+
+def adaptive_threshold(gray, block=25, C=10, gaussian=True):
+    f = gray.astype(np.float32)                       # avoid wrap-around of unsigned bytes
+    if gaussian:
+        mean = cv2.GaussianBlur(f, (block, block), 0)  # sigma follows from the block size
+    else:
+        mean = cv2.blur(f, (block, block))
+    return np.where(f &gt; mean - C, 255, 0).astype(np.uint8)
+
+# library version (uint8 input only; it rounds the mean and treats the border slightly differently):
+# cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 25, 10)
+</code></pre>
+</details>
+</section>
+
+<section id="k-means" data-slides="37-46">
+<h2><span class="en">k-means clustering</span><span class="zh">k-means 分群</span></h2>
+<p class="en">Suppose a picture may use only $K$ colours. Which $K$ colours represent it best? Draw every pixel as a point $x_j=(R,G,B)$ in colour space. Pixels of the same object form a cloud, so the question becomes: where should $K$ centres $c_1,\dots,c_K$ be placed so that every point is close to one of them? With $S_i$ for the points that belong to centre $c_i$, minimise</p>
+<p class="zh">假設一張照片只能使用 $K$ 種顏色，哪 $K$ 種最能代表它？把每個像素畫成顏色空間中的一點 $x_j=(R,G,B)$，同一物體的像素會聚成一團。於是問題變成：$K$ 個中心 $c_1,\dots,c_K$ 該放在哪裡，才能讓每個點都靠近其中一個？以 $S_i$ 表示屬於中心 $c_i$ 的點，要最小化的是</p>
+<div class="eq">$$\boxed{\,J=\sum_{i=1}^{K}\ \sum_{x_j\in S_i}\lVert x_j-c_i\rVert^2\,}$$</div>
+<p class="en">Minimising $J$ over centres and memberships together is hard. But each half is easy when the other half is known.</p>
+<p class="zh">同時對中心與歸屬最小化 $J$ 很困難，但只要知道其中一半，另一半就很容易。</p>
+<ul>
+<li><span class="en"><b>Centres known, which points belong to which?</b> Give each point to its closest centre.</span><span class="zh"><b>已知中心，點屬於誰？</b>把每個點分給最近的中心。</span></li>
+<li><span class="en"><b>Membership known, where are the centres?</b> Put each centre at the mean of its points.</span><span class="zh"><b>已知歸屬，中心在哪裡？</b>把每個中心放在所屬點的平均位置。</span></li>
+</ul>
+<p class="en">The algorithm starts with a guess and alternates between the two.</p>
+<p class="zh">演算法從一個猜測開始，在兩者之間交替進行。</p>
+<ol class="algo">
+<li><p class="en">Choose $K$ starting centres, for example $K$ random data points.</p>
+<p class="zh">選擇 $K$ 個起始中心，例如隨機取 $K$ 個資料點。</p></li>
+<li><p class="en">Assign every point to the closest centre.</p>
+<p class="zh">把每個點指派給最近的中心。</p></li>
+<li><p class="en">Move every centre to the mean of its points. If a cluster is empty, give it a new centre, because the mean of nothing is undefined.</p>
+<p class="zh">把每個中心移到所屬點的平均值。若某一群是空的，就重新給它一個中心，因為空集合沒有平均值。</p></li>
+<li><p class="en">If anything has changed, go back to step 2.</p>
+<p class="zh">只要有任何改變，就回到步驟 2。</p></li>
+</ol>
+<div class="demo" data-demo="seg-kmeans">
+<p class="demo-fallback en">Interactive figure: run k-means step by step from seeds you can drag. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：從可拖曳的起始點逐步執行 k-means。需要啟用 JavaScript。</p>
+</div>
+<div class="derive">
+<h4><span class="en">Why it always stops</span><span class="zh">為什麼一定會停止</span></h4>
+<p class="en"><b>Assignment.</b> Each term $\lVert x_j-c_i\rVert^2$ is replaced by the smallest available one, so $J$ cannot rise.</p>
+<p class="zh"><b>指派。</b>每一項 $\lVert x_j-c_i\rVert^2$ 都換成可選範圍內最小的，因此 $J$ 不會上升。</p>
+<p class="en"><b>Move.</b> For a fixed cluster, set the derivative to zero: $\sum_j 2(c_i-x_j)=0$ gives $c_i=\frac1{n_i}\sum_j x_j$. The mean is the unique minimum, so $J$ cannot rise here either.</p>
+<p class="zh"><b>移動。</b>固定某一群，令導數為零：由 $\sum_j 2(c_i-x_j)=0$ 得 $c_i=\frac1{n_i}\sum_j x_j$。平均值是唯一的最小點，因此這一步 $J$ 也不會上升。</p>
+<p class="en">There are only finitely many ways to divide $N$ points into $K$ groups, and no division with a larger $J$ can return. So the algorithm stops. It stops at a <em>local</em> minimum, which need not be the best one.</p>
+<p class="zh">把 $N$ 個點分成 $K$ 群的方法數有限，而且 $J$ 較大的分法不會再出現，因此演算法必定停止。但它停在<em>局部</em>極小值，不一定是最好的。</p>
+</div>
+<p class="en">In practice, run it several times and keep the result with the lowest $J$. A better start also helps: k-means++ picks the first centre at random and each further one with a probability proportional to its squared distance from the centres chosen so far, which spreads the seeds out.</p>
+<p class="zh">實務上會執行多次，保留 $J$ 最低的結果。更好的起始點也有幫助：k-means++ 隨機選第一個中心，之後每個中心被選中的機率與它到已選中心的平方距離成正比，使起始點分散開來。</p>
+<p class="en">$J$ cannot tell you $K$. Its minimum never grows when $K$ grows and reaches 0 when every distinct point has its own centre. Choose $K$ from the purpose, or look for the value after which $J$ falls only slowly.</p>
+<p class="zh">$J$ 無法告訴你 $K$ 該取多少。$K$ 增加時，$J$ 的最小值不會變大；當每個相異點都有自己的中心時，$J$ 等於 0。應依用途選擇 $K$，或找出從哪個值之後 $J$ 只緩慢下降。</p>
+<h3><span class="en">Colour alone, or colour and position</span><span class="zh">只用顏色，或同時使用顏色與位置</span></h3>
+<p class="en">k-means on $(R,G,B)$ does not know where a pixel is. A red flower and a red car end up in one cluster. Adding the position gives five numbers per pixel, $(R,G,B,\,s\,x,\,s\,y)$. The weight $s$ is necessary because grey levels and pixels are different units: it states how many grey levels one pixel of distance is worth.</p>
+<p class="zh">對 $(R,G,B)$ 做 k-means 時並不知道像素在哪裡，紅花與紅車會落在同一群。加入位置後，每個像素有五個數值 $(R,G,B,\,s\,x,\,s\,y)$。權重 $s$ 不可或缺，因為灰階與像素是不同的單位：它說明一個像素的距離相當於多少灰階。</p>
+<div class="demo" data-demo="seg-kmeans-image">
+<p class="demo-fallback en">Interactive figure: cluster the pixels of a picture by colour and position. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：依顏色與位置對影像的像素分群。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Quantisation, Otsu and k-means compared</span><span class="zh">量化、Otsu 與 k-means 的比較</span></h3>
+<p class="en">Uniform quantisation with $K=3$ fixes its three grey levels before it has seen the image. k-means moves them to where the pixels are, so its picture is closer to the original. For grey levels and $K=2$ there is an exact link. In one dimension the best clusters are always intervals, that is, a threshold. Inside those intervals $J=N\sigma_W^2$. <b>Otsu therefore finds the global minimum of 2-means on grey levels</b>, because it tries all thresholds. k-means looks for the same minimum by local steps and may miss it. The <a href="#worked-example">worked example</a> shows both.</p>
+<p class="zh">$K=3$ 的均勻量化在看到影像之前就固定了三個灰階；k-means 則把它們移到像素所在之處，因此結果更接近原圖。對灰階值且 $K=2$ 的情況，兩者有精確的關聯。在一維中，最佳的群一定是區間，也就是一個閾值；在這些區間上 $J=N\sigma_W^2$。<b>因此 Otsu 找到的正是灰階 2-means 的全域最小值</b>，因為它嘗試了所有閾值；k-means 以局部步驟尋找同一個最小值，可能會錯過。<a href="#worked-example">手算例題</a>會同時示範兩者。</p>
+<details class="more"><summary><span class="en">Python: k-means segmentation</span><span class="zh">Python：k-means 分割</span></summary>
+<pre><code>import numpy as np
+
+def kmeans(X, k, iterations=50, seed=0):
+    X = X.astype(float)
+    rng = np.random.default_rng(seed)
+    centres = X[rng.choice(len(X), k, replace=False)]
+    for _ in range(iterations):
+        d2 = ((X[:, None, :] - centres[None, :, :]) ** 2).sum(axis=2)     # N x k squared distances
+        label = d2.argmin(axis=1)
+        new = centres.copy()
+        for i in range(k):
+            members = X[label == i]
+            new[i] = members.mean(axis=0) if len(members) else X[rng.integers(len(X))]   # empty cluster
+        if np.allclose(new, centres):
+            break
+        centres = new
+    return label, centres
+
+# pixels = image.reshape(-1, 3)
+# label, centres = kmeans(pixels, k=4)
+# segmented = centres[label].reshape(image.shape).astype(np.uint8)
+</code></pre>
+</details>
+</section>
+
+<section id="em" data-slides="47-56">
+<h2><span class="en">EM and mixtures of Gaussians</span><span class="zh">EM 與高斯混合模型</span></h2>
+<p class="en">k-means gives every point one label and nothing more. It cannot say <em>how sure</em> it is that a point belongs to a cluster, or <em>what shape</em> the cluster has. To answer such questions, change the point of view: assume that the points were produced by a random process, and find the process that explains them best. Such a process is a <em>generative model</em>, and a vector $\theta$ holds its parameters.</p>
+<p class="zh">k-means 給每個點一個標籤，僅此而已。它無法說明<em>有多確定</em>某點屬於某群，也無法描述群的<em>形狀</em>。要回答這類問題，得換個角度：假設這些點由某個隨機過程產生，然後找出最能解釋資料的過程。這種過程稱為<em>生成模型</em>（generative model），由參數向量 $\theta$ 描述。</p>
+<h3><span class="en">The model: K blobs</span><span class="zh">模型：K 個高斯群</span></h3>
+<p class="en">To produce a point, first choose blob $b$ with probability $\alpha_b$. Then draw $x$ from a Gaussian with mean $\mu_b$ and covariance matrix $V_b$. In $d$ dimensions</p>
+<p class="zh">產生一個點時，先以機率 $\alpha_b$ 選擇第 $b$ 群，再從平均值 $\mu_b$、共變異數矩陣 $V_b$ 的高斯分布抽出 $x$。在 $d$ 維空間中</p>
+<div class="eq">$$P(x\mid\mu_b,V_b)=\frac{1}{\sqrt{(2\pi)^d\,|V_b|}}\;e^{-\frac12(x-\mu_b)\T V_b^{-1}(x-\mu_b)}$$</div>
+<p class="en">We never see which blob was chosen, so we add up all the possibilities:</p>
+<p class="zh">我們看不到選了哪一群，因此把所有可能加總：</p>
+<div class="eq">$$P(x\mid\theta)=\sum_{b=1}^{K}\alpha_b\,P(x\mid\mu_b,V_b),\qquad \sum_b\alpha_b=1,\qquad \theta=(\alpha_1,\dots,\alpha_K,\mu_1,\dots,\mu_K,V_1,\dots,V_K)$$</div>
+<p class="en">This is a <em>mixture of Gaussians</em>. The weights $\alpha_b$ belong to $\theta$ too, since they must also be estimated. The best $\theta$ makes the observed points most probable. With $N$ independent points, maximise the likelihood, or more conveniently its logarithm:</p>
+<p class="zh">這就是<em>高斯混合模型</em>（mixture of Gaussians）。權重 $\alpha_b$ 也屬於 $\theta$，因為同樣需要估計。最好的 $\theta$ 會讓觀察到的點出現機率最大。對 $N$ 個獨立的點，最大化概似函數，或更方便地最大化其對數：</p>
+<div class="eq">$$L(\theta)=\sum_{j=1}^{N}\log\Bigl(\sum_{b=1}^{K}\alpha_b\,P(x_j\mid\mu_b,V_b)\Bigr)$$</div>
+<p class="en">The sum inside the logarithm prevents a direct solution. Again there are two easy halves: if we knew the blobs, we could compute memberships, and if we knew the memberships, we could compute the blobs.</p>
+<p class="zh">對數裡面的求和使我們無法直接求解。但同樣有兩個容易的半邊：若知道各群的參數，就能計算歸屬；若知道歸屬，就能計算各群的參數。</p>
+<figure class="fig" id="fig-resp"><div class="fig-row" style="--min:16rem"><div>
+<svg viewBox="0 0 310 176" role="img" aria-label="Two Gaussian curves and their sum" data-zh-aria-label="兩條高斯曲線與它們的和">
+<path class="s-1" d="M30 150L30 149.3L32.6 149.1L35.2 148.8L37.8 148.3L40.4 147.8L43 147.1L45.6 146.2L48.2 145.1L50.8 143.7L53.4 142.1L56 140.1L58.6 137.7L61.2 134.9L63.8 131.6L66.4 127.9L69 123.7L71.6 118.9L74.2 113.7L76.8 108.1L79.4 102L82 95.6L84.6 89L87.2 82.2L89.8 75.5L92.4 68.9L95 62.6L97.6 56.7L100.2 51.4L102.8 46.9L105.4 43.2L108 40.5L110.6 38.9L113.2 38.3L115.8 38.9L118.4 40.5L121 43.2L123.6 46.9L126.2 51.4L128.8 56.7L131.4 62.6L134 68.9L136.6 75.5L139.2 82.2L141.8 89L144.4 95.6L147 102L149.6 108.1L152.2 113.7L154.8 118.9L157.4 123.7L160 127.9L162.6 131.6L165.2 134.9L167.8 137.7L170.4 140.1L173 142.1L175.6 143.7L178.2 145.1L180.8 146.2L183.4 147.1L186 147.8L188.6 148.3L191.2 148.8L193.8 149.1L196.4 149.3L199 149.5L201.6 149.7L204.2 149.8L206.8 149.8L209.4 149.9L212 149.9L214.6 149.9L217.2 150L219.8 150L222.4 150L225 150L227.6 150L230.2 150L232.8 150L235.4 150L238 150L240.6 150L243.2 150L245.8 150L248.4 150L251 150L253.6 150L256.2 150L258.8 150L261.4 150L264 150L266.6 150L269.2 150L271.8 150L274.4 150L277 150L279.6 150L282.2 150L284.8 150L287.4 150L290 150L290 150Z"/><path class="s-2" d="M30 150L30 150L32.6 150L35.2 150L37.8 150L40.4 150L43 150L45.6 150L48.2 150L50.8 150L53.4 149.9L56 149.9L58.6 149.9L61.2 149.9L63.8 149.9L66.4 149.8L69 149.8L71.6 149.7L74.2 149.6L76.8 149.6L79.4 149.5L82 149.3L84.6 149.2L87.2 149L89.8 148.8L92.4 148.5L95 148.2L97.6 147.9L100.2 147.5L102.8 147L105.4 146.4L108 145.8L110.6 145.1L113.2 144.3L115.8 143.4L118.4 142.3L121 141.2L123.6 139.9L126.2 138.5L128.8 137L131.4 135.3L134 133.4L136.6 131.4L139.2 129.3L141.8 127L144.4 124.6L147 122.1L149.6 119.4L152.2 116.6L154.8 113.8L157.4 110.8L160 107.8L162.6 104.8L165.2 101.8L167.8 98.8L170.4 95.9L173 93.1L175.6 90.4L178.2 87.8L180.8 85.4L183.4 83.2L186 81.3L188.6 79.6L191.2 78.1L193.8 77L196.4 76.2L199 75.7L201.6 75.5L204.2 75.7L206.8 76.2L209.4 77L212 78.1L214.6 79.6L217.2 81.3L219.8 83.2L222.4 85.4L225 87.8L227.6 90.4L230.2 93.1L232.8 95.9L235.4 98.8L238 101.8L240.6 104.8L243.2 107.8L245.8 110.8L248.4 113.8L251 116.6L253.6 119.4L256.2 122.1L258.8 124.6L261.4 127L264 129.3L266.6 131.4L269.2 133.4L271.8 135.3L274.4 137L277 138.5L279.6 139.9L282.2 141.2L284.8 142.3L287.4 143.4L290 144.3L290 150Z"/><path class="ln thick" d="M30 149.3L32.6 149.1L35.2 148.8L37.8 148.3L40.4 147.8L43 147.1L45.6 146.2L48.2 145.1L50.8 143.7L53.4 142L56 140L58.6 137.6L61.2 134.8L63.8 131.5L66.4 127.7L69 123.4L71.6 118.7L74.2 113.4L76.8 107.6L79.4 101.5L82 95L84.6 88.2L87.2 81.2L89.8 74.3L92.4 67.4L95 60.8L97.6 54.6L100.2 48.9L102.8 43.9L105.4 39.7L108 36.3L110.6 34L113.2 32.6L115.8 32.2L118.4 32.9L121 34.4L123.6 36.8L126.2 39.9L128.8 43.7L131.4 47.8L134 52.3L136.6 56.9L139.2 61.5L141.8 66L144.4 70.2L147 74.1L149.6 77.5L152.2 80.3L154.8 82.7L157.4 84.5L160 85.7L162.6 86.5L165.2 86.7L167.8 86.5L170.4 86L173 85.2L175.6 84.1L178.2 82.9L180.8 81.6L183.4 80.3L186 79L188.6 77.9L191.2 76.9L193.8 76.1L196.4 75.5L199 75.2L201.6 75.2L204.2 75.5L206.8 76L209.4 76.9L212 78L214.6 79.5L217.2 81.2L219.8 83.2L222.4 85.4L225 87.8L227.6 90.4L230.2 93.1L232.8 95.9L235.4 98.8L238 101.8L240.6 104.8L243.2 107.8L245.8 110.8L248.4 113.8L251 116.6L253.6 119.4L256.2 122.1L258.8 124.6L261.4 127L264 129.3L266.6 131.4L269.2 133.4L271.8 135.3L274.4 137L277 138.5L279.6 139.9L282.2 141.2L284.8 142.3L287.4 143.4L290 144.3"/><path class="ln-dim" d="M30 150L294 150"/><text x="61.2" y="70" class="t-sm t-mid" data-bi>α₁P(x|θ₁)</text><text x="253.6" y="80" class="t-sm t-mid" data-bi>α₂P(x|θ₂)</text><text x="294" y="168" class="t-i t-end" data-bi>x</text>
+</svg>
+<p class="en"><b>Mixture.</b> The thick curve is the sum of two weighted Gaussians.</p>
+<p class="zh"><b>混合分布。</b>粗曲線是兩個加權高斯的和。</p>
+</div><div>
+<svg viewBox="0 0 310 176" role="img" aria-label="Responsibilities change smoothly from one blob to the other" data-zh-aria-label="責任值由一群平滑過渡到另一群">
+<path class="ln-1 thick" d="M30 38.8L32.6 38.8L35.2 38.7L37.8 38.7L40.4 38.7L43 38.7L45.6 38.7L48.2 38.7L50.8 38.7L53.4 38.8L56 38.8L58.6 38.8L61.2 38.8L63.8 38.9L66.4 38.9L69 39L71.6 39L74.2 39.1L76.8 39.2L79.4 39.3L82 39.4L84.6 39.5L87.2 39.6L89.8 39.8L92.4 40L95 40.2L97.6 40.5L100.2 40.8L102.8 41.2L105.4 41.6L108 42.1L110.6 42.7L113.2 43.4L115.8 44.3L118.4 45.3L121 46.5L123.6 48L126.2 49.7L128.8 51.7L131.4 54.2L134 57L136.6 60.3L139.2 64.2L141.8 68.7L144.4 73.7L147 79.2L149.6 85.3L152.2 91.7L154.8 98.3L157.4 105L160 111.5L162.6 117.6L165.2 123.2L167.8 128.3L170.4 132.6L173 136.3L175.6 139.3L178.2 141.8L180.8 143.8L183.4 145.3L186 146.5L188.6 147.4L191.2 148.1L193.8 148.6L196.4 149L199 149.3L201.6 149.5L204.2 149.6L206.8 149.7L209.4 149.8L212 149.9L214.6 149.9L217.2 149.9L219.8 150L222.4 150L225 150L227.6 150L230.2 150L232.8 150L235.4 150L238 150L240.6 150L243.2 150L245.8 150L248.4 150L251 150L253.6 150L256.2 150L258.8 150L261.4 150L264 150L266.6 150L269.2 150L271.8 150L274.4 150L277 150L279.6 150L282.2 150L284.8 150L287.4 150L290 150"/><path class="ln-2 thick" d="M30 149.2L32.6 149.2L35.2 149.3L37.8 149.3L40.4 149.3L43 149.3L45.6 149.3L48.2 149.3L50.8 149.3L53.4 149.2L56 149.2L58.6 149.2L61.2 149.2L63.8 149.1L66.4 149.1L69 149L71.6 149L74.2 148.9L76.8 148.8L79.4 148.7L82 148.6L84.6 148.5L87.2 148.4L89.8 148.2L92.4 148L95 147.8L97.6 147.5L100.2 147.2L102.8 146.8L105.4 146.4L108 145.9L110.6 145.3L113.2 144.6L115.8 143.7L118.4 142.7L121 141.5L123.6 140L126.2 138.3L128.8 136.3L131.4 133.8L134 131L136.6 127.7L139.2 123.8L141.8 119.3L144.4 114.3L147 108.8L149.6 102.7L152.2 96.3L154.8 89.7L157.4 83L160 76.5L162.6 70.4L165.2 64.8L167.8 59.7L170.4 55.4L173 51.7L175.6 48.7L178.2 46.2L180.8 44.2L183.4 42.7L186 41.5L188.6 40.6L191.2 39.9L193.8 39.4L196.4 39L199 38.7L201.6 38.5L204.2 38.4L206.8 38.3L209.4 38.2L212 38.1L214.6 38.1L217.2 38.1L219.8 38L222.4 38L225 38L227.6 38L230.2 38L232.8 38L235.4 38L238 38L240.6 38L243.2 38L245.8 38L248.4 38L251 38L253.6 38L256.2 38L258.8 38L261.4 38L264 38L266.6 38L269.2 38L271.8 38L274.4 38L277 38L279.6 38L282.2 38L284.8 38L287.4 38L290 38"/><path class="ln-dim dash" d="M30 38L157.4 38L157.4 150L290 150"/><path class="ln-dim" d="M30 150L294 150"/><text x="24" y="42" class="t-sm t-end" data-bi>1</text><text x="24" y="154" class="t-sm t-end" data-bi>0</text><text x="56" y="58" class="en t-sm t-mid">blob 1</text><text x="56" y="58" class="zh t-sm t-mid">群 1</text><text x="264" y="58" class="en t-sm t-mid">blob 2</text><text x="264" y="58" class="zh t-sm t-mid">群 2</text><text x="294" y="168" class="t-i t-end" data-bi>x</text>
+</svg>
+<p class="en"><b>Responsibilities.</b> They add up to 1. The dashed line is the all-or-nothing choice of k-means.</p>
+<p class="zh"><b>責任值。</b>兩者相加為 1。虛線是 k-means 的全有或全無。</p>
+</div></div><figcaption><span class="en">A one-dimensional mixture. Near a centre the membership is almost certain, and between the blobs it is shared.</span><span class="zh">一維的混合模型。靠近中心時歸屬幾乎確定，兩群之間則由兩者分攤。</span></figcaption></figure>
+<h3><span class="en">E-step and M-step</span><span class="zh">E 步驟與 M 步驟</span></h3>
+<p class="en"><b>E-step.</b> Given the current $\theta$, compute the probability that point $x_j$ came from blob $b$. This is Bayes’ rule, and the result is called <em>responsibility</em> or ownership:</p>
+<p class="zh"><b>E 步驟。</b>在目前的 $\theta$ 之下，計算點 $x_j$ 來自第 $b$ 群的機率。這就是貝氏定理，結果稱為<em>責任值</em>（responsibility）：</p>
+<div class="eq">$$\boxed{\,r_{jb}=P(b\mid x_j,\theta)=\frac{\alpha_b\,P(x_j\mid\mu_b,V_b)}{\sum_{i=1}^{K}\alpha_i\,P(x_j\mid\mu_i,V_i)}\,}$$</div>
+<p class="en"><b>M-step.</b> Given the responsibilities, update the blobs. Every formula is an ordinary average in which point $j$ counts with weight $r_{jb}$:</p>
+<p class="zh"><b>M 步驟。</b>在已知責任值之下更新各群。每個公式都是普通的平均，只是第 $j$ 點以 $r_{jb}$ 為權重：</p>
+<div class="eq">$$\alpha_b=\frac1N\sum_{j}r_{jb},\qquad \mu_b=\frac{\sum_j r_{jb}\,x_j}{\sum_j r_{jb}},\qquad V_b=\frac{\sum_j r_{jb}\,(x_j-\mu_b)(x_j-\mu_b)\T}{\sum_j r_{jb}}$$</div>
+<p class="en">Repeat both until the log-likelihood stops rising. This is <em>expectation maximisation</em> (EM). For a segmentation, label each pixel with the blob of largest responsibility.</p>
+<p class="zh">重複兩個步驟，直到對數概似值不再上升。這就是<em>期望最大化</em>（expectation maximisation, EM）。要得到分割結果，就把每個像素標記為責任值最大的那一群。</p>
+<div class="demo" data-demo="seg-em">
+<p class="demo-fallback en">Interactive figure: fit Gaussian blobs to points with EM. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：用 EM 將高斯群擬合到資料點。需要啟用 JavaScript。</p>
+</div>
+<details class="more"><summary><span class="en">Why the log-likelihood never falls</span><span class="zh">為什麼對數概似值不會下降</span></summary>
+<p class="en">For any weights $r_{jb}>0$ with $\sum_b r_{jb}=1$, the logarithm of an average is at least the average of the logarithms (Jensen’s inequality):</p>
+<p class="zh">對任何滿足 $\sum_b r_{jb}=1$ 的權重 $r_{jb}>0$，平均的對數不小於對數的平均（Jensen 不等式）：</p>
+<div class="eq">$$L(\theta)=\sum_j\log\sum_b r_{jb}\,\frac{\alpha_bP(x_j\mid\mu_b,V_b)}{r_{jb}}\;\ge\;\sum_j\sum_b r_{jb}\log\frac{\alpha_bP(x_j\mid\mu_b,V_b)}{r_{jb}}=:Q(\theta,r)$$</div>
+<p class="en">The E-step chooses $r$ so that the fraction is the same for every $b$. Then the inequality becomes an equality, and $Q$ touches $L$ at the current $\theta$. The M-step maximises $Q$ over $\theta$ with $r$ fixed, which gives the three averages above. So $L(\theta_{\text{new}})\ge Q(\theta_{\text{new}},r)\ge Q(\theta_{\text{old}},r)=L(\theta_{\text{old}})$.</p>
+<p class="zh">E 步驟選擇的 $r$ 使分式對每個 $b$ 都相同，此時不等式成為等式，$Q$ 在目前的 $\theta$ 與 $L$ 相接。M 步驟固定 $r$，對 $\theta$ 最大化 $Q$，得到上面三個平均式。因此 $L(\theta_{\text{new}})\ge Q(\theta_{\text{new}},r)\ge Q(\theta_{\text{old}},r)=L(\theta_{\text{old}})$。</p>
+</details>
+<h3><span class="en">k-means is a limit of EM</span><span class="zh">k-means 是 EM 的極限</span></h3>
+<p class="en">Fix $V_b=\sigma^2 I$ and equal weights. Then $r_{jb}\propto e^{-\lVert x_j-\mu_b\rVert^2/2\sigma^2}$. As $\sigma\to0$ the closest centre wins completely, the responsibilities become 0 or 1, and the M-step for $\mu_b$ is the plain mean. That is k-means. It follows that k-means silently assumes round clusters of similar size, which explains why it cuts long clusters in the demo.</p>
+<p class="zh">固定 $V_b=\sigma^2 I$ 且權重相等，則 $r_{jb}\propto e^{-\lVert x_j-\mu_b\rVert^2/2\sigma^2}$。當 $\sigma\to0$ 時，最近的中心獲得全部，責任值變成 0 或 1，而 $\mu_b$ 的 M 步驟就是普通平均，這正是 k-means。由此可知，k-means 隱含地假設各群是圓的且大小相近，這也解釋了它為何在演示中切斷細長的群。</p>
+<h3><span class="en">Uses and limits</span><span class="zh">用途與限制</span></h3>
+<p class="en">EM serves far more than colour. It fits any clustering or model estimation problem with hidden or missing data. Typical uses are finding outliers (points that no blob explains), segmentation by motion, and separating a moving foreground from a static background with a mixture for each pixel.</p>
+<p class="zh">EM 的用途遠不止顏色。凡是含有隱藏或缺失資料的分群與模型估計問題都適用。典型用途包括：找出離群值（沒有任何群能解釋的點）、依運動分割，以及為每個像素建立混合模型，把移動的前景與靜止的背景分開。</p>
+<ul>
+<li><span class="en"><b>Local maxima.</b> The likelihood climbs to the nearest top, so the result depends on the start. A k-means result is a common starting point.</span><span class="zh"><b>局部極大值。</b>概似函數會爬上最近的山頂，因此結果取決於起點。常以 k-means 的結果作為起點。</span></li>
+<li><span class="en"><b>K must be chosen.</b> More blobs always fit at least as well, so likelihood alone cannot decide.</span><span class="zh"><b>必須選擇 K。</b>群數越多，擬合至少一樣好，因此不能只靠概似值決定。</span></li>
+<li><span class="en"><b>The model must be chosen.</b> A Gaussian is a poor description of a cluster shaped like a ring.</span><span class="zh"><b>必須選擇模型。</b>對環狀的群而言，高斯分布的描述很差。</span></li>
+<li><span class="en"><b>Collapse.</b> If a blob shrinks onto a single point, $|V_b|\to0$ and the likelihood grows without bound. Programs keep the variances above a small floor, for example by adding a constant to the diagonal of $V_b$.</span><span class="zh"><b>塌縮。</b>若某一群縮到單一點上，$|V_b|\to0$，概似值會無限增大。程式會讓變異數不低於某個小下限，例如在 $V_b$ 的對角線加上一個小常數。</span></li>
+</ul>
+</section>
+
+<section id="mean-shift" data-slides="57-63">
+<h2><span class="en">Mean shift</span><span class="zh">平均移動</span></h2>
+<p class="en">How many modes does a histogram have? For a person this is easy to see, and for a program hard to compute. Mean shift answers with a simple experiment: start somewhere, look around, and walk to where the data are denser. Where the walk ends, there is a mode.</p>
+<p class="zh">直方圖有幾個峰？人一看便知，程式卻不容易計算。平均移動（mean shift）用一個簡單的實驗回答：從某處出發，看看四周，往資料較密的地方走。走到停下來的地方，就是一個眾數。</p>
+<ol class="algo">
+<li><p class="en">Choose a starting position and a window $W$ of fixed size.</p>
+<p class="zh">選擇起始位置與固定大小的視窗 $W$。</p></li>
+<li><p class="en">Compute the centre of gravity of the data in the window. For a histogram $H$ this is $\displaystyle \bar x=\frac{\sum_{x\in W}x\,H(x)}{\sum_{x\in W}H(x)}$.</p>
+<p class="zh">計算視窗內資料的重心。對直方圖 $H$，重心為 $\displaystyle \bar x=\frac{\sum_{x\in W}x\,H(x)}{\sum_{x\in W}H(x)}$。</p></li>
+<li><p class="en">Move the window so that it is centred on this mean.</p>
+<p class="zh">移動視窗，使其中心位於這個平均值。</p></li>
+<li><p class="en">Repeat steps 2 and 3 until the window no longer moves.</p>
+<p class="zh">重複步驟 2 與 3，直到視窗不再移動。</p></li>
+</ol>
+<p class="en">The division by the total weight is essential: without it, the sum is not a position.</p>
+<p class="zh">除以總權重不可省略：少了它，那個總和就不是一個位置。</p>
+<figure class="fig" id="fig-ms"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 250" role="img" aria-label="A window climbing to the nearest peak of a histogram" data-zh-aria-label="視窗沿直方圖爬升到最近的峰值">
+<rect class="f-1" x="24.5" y="187.6" width="11" height="2.4"/><rect class="f-1" x="39.5" y="187.6" width="11" height="2.4"/><rect class="f-1" x="54.5" y="182.8" width="11" height="7.2"/><rect class="f-1" x="69.5" y="178" width="11" height="12"/><rect class="f-1" x="84.5" y="170.8" width="11" height="19.2"/><rect class="f-1" x="99.5" y="158.8" width="11" height="31.2"/><rect class="f-1" x="114.5" y="144.4" width="11" height="45.6"/><rect class="f-1" x="129.5" y="125.2" width="11" height="64.8"/><rect class="f-1" x="144.5" y="106" width="11" height="84"/><rect class="f-1" x="159.5" y="84.4" width="11" height="105.6"/><rect class="f-1" x="174.5" y="65.2" width="11" height="124.8"/><rect class="f-1" x="189.5" y="53.2" width="11" height="136.8"/><rect class="f-1" x="204.5" y="48.4" width="11" height="141.6"/><rect class="f-1" x="219.5" y="53.2" width="11" height="136.8"/><rect class="f-1" x="234.5" y="65.2" width="11" height="124.8"/><rect class="f-1" x="249.5" y="84.4" width="11" height="105.6"/><rect class="f-1" x="264.5" y="103.6" width="11" height="86.4"/><rect class="f-1" x="279.5" y="122.8" width="11" height="67.2"/><rect class="f-1" x="294.5" y="139.6" width="11" height="50.4"/><rect class="f-1" x="309.5" y="151.6" width="11" height="38.4"/><rect class="f-1" x="324.5" y="158.8" width="11" height="31.2"/><rect class="f-1" x="339.5" y="161.2" width="11" height="28.8"/><rect class="f-1" x="354.5" y="156.4" width="11" height="33.6"/><rect class="f-1" x="369.5" y="149.2" width="11" height="40.8"/><rect class="f-1" x="384.5" y="137.2" width="11" height="52.8"/><rect class="f-1" x="399.5" y="122.8" width="11" height="67.2"/><rect class="f-1" x="414.5" y="106" width="11" height="84"/><rect class="f-1" x="429.5" y="89.2" width="11" height="100.8"/><rect class="f-1" x="444.5" y="74.8" width="11" height="115.2"/><rect class="f-1" x="459.5" y="62.8" width="11" height="127.2"/><rect class="f-1" x="474.5" y="55.6" width="11" height="134.4"/><rect class="f-1" x="489.5" y="53.2" width="11" height="136.8"/><rect class="f-1" x="504.5" y="55.6" width="11" height="134.4"/><rect class="f-1" x="519.5" y="62.8" width="11" height="127.2"/><rect class="f-1" x="534.5" y="74.8" width="11" height="115.2"/><rect class="f-1" x="549.5" y="89.2" width="11" height="100.8"/><rect class="f-1" x="564.5" y="106" width="11" height="84"/><rect class="f-1" x="579.5" y="122.8" width="11" height="67.2"/><rect class="f-1" x="594.5" y="139.6" width="11" height="50.4"/><rect class="f-1" x="609.5" y="151.6" width="11" height="38.4"/><rect class="f-1" x="624.5" y="163.6" width="11" height="26.4"/><rect class="f-1" x="639.5" y="170.8" width="11" height="19.2"/><rect class="f-1" x="654.5" y="178" width="11" height="12"/><rect class="f-1" x="669.5" y="182.8" width="11" height="7.2"/><path class="ln-dim" d="M20 190L700 190"/><path class="ln-2 thick" d="M255 202L405 202"/><circle class="f-2" cx="330" cy="202" r="4"/><path class="ln-2 thick" d="M243.8 213L393.8 213"/><circle class="f-2" cx="318.8" cy="213" r="4"/><path class="ln-2 thick" d="M233 224L383 224"/><circle class="f-2" cx="308" cy="224" r="4"/><path class="ln-3 thick" d="M139.7 235L289.7 235"/><circle class="f-3" cx="214.7" cy="235" r="4"/><path class="ln-3 dash" d="M214.7 60L214.7 200"/><text x="415" y="206" class="en t-sm">start</text><text x="415" y="206" class="zh t-sm">起點</text><text x="129.7" y="239" class="en t-sm t-end">end: the mode</text><text x="129.7" y="239" class="zh t-sm t-end">終點：眾數</text><text x="700" y="206" class="en t-sm t-end">feature value</text><text x="700" y="206" class="zh t-sm t-end">特徵值</text>
+</svg>
+</div><figcaption><span class="en">A flat window (width 11 bins) starts at bin 20. Orange bars: positions at the start and after one and two steps. Green: the final position. Computed from the histogram shown.</span><span class="zh">寬 11 格的均勻視窗從第 20 格出發。橘色橫線：起點與走一步、兩步後的位置。綠色：最後的位置。由圖中的直方圖計算而得。</span></figcaption></figure>
+<div class="derive">
+<h4><span class="en">Why it climbs</span><span class="zh">為什麼會往上爬</span></h4>
+<p class="en">Estimate the density of the points $x_1,\dots,x_N$ by placing a small Gaussian of width $h$ on each of them:</p>
+<p class="zh">在每個點 $x_1,\dots,x_N$ 上放一個寬度為 $h$ 的小高斯，以此估計密度：</p>
+<div class="eq">$$f(x)\propto\sum_i g_i(x),\qquad g_i(x)=e^{-\lVert x-x_i\rVert^2/2h^2}$$</div>
+<p class="en">Its gradient is $\nabla f\propto\frac1{h^2}\sum_i g_i\,(x_i-x)$. Divide by $f$ and separate the two parts of the bracket:</p>
+<p class="zh">其梯度為 $\nabla f\propto\frac1{h^2}\sum_i g_i\,(x_i-x)$。除以 $f$，再把括號內的兩項分開：</p>
+<div class="eq">$$\boxed{\,m(x)=\frac{\sum_i g_i(x)\,x_i}{\sum_i g_i(x)}-x=h^2\,\frac{\nabla f(x)}{f(x)}\,}$$</div>
+<p class="en">The left side is the shift from $x$ to the weighted mean. So the shift always points uphill, and it vanishes where the gradient is zero. Because of the division by $f$, steps are large in empty regions and small near a mode, without any step size to tune.</p>
+<p class="zh">左邊正是從 $x$ 移到加權平均的位移。因此位移永遠指向上坡，並在梯度為零處消失。由於除以 $f$，在稀疏處步伐大、接近眾數時步伐小，不需要調整步長。</p>
+</div>
+<p class="en">To segment, start one window on <em>every</em> pixel. All pixels whose windows end at the same mode belong to one segment. The set of starting points that lead to one mode is its <em>basin of attraction</em>. The number of clusters is a result, not an input. What you choose instead is the window size, the <em>bandwidth</em> $h$.</p>
+<p class="zh">要做分割，就從<em>每個</em>像素各出發一個視窗。視窗停在同一個眾數的所有像素屬於同一段。通往同一眾數的起點集合稱為它的<em>吸引盆</em>（basin of attraction）。群數是結果而不是輸入；你要選擇的是視窗大小，也就是<em>頻寬</em>（bandwidth）$h$。</p>
+<div class="demo" data-demo="seg-mean-shift">
+<p class="demo-fallback en">Interactive figure: follow points as they climb to the modes of a density. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：觀察點如何爬升到密度的眾數。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Position and colour together</span><span class="zh">同時使用位置與顏色</span></h3>
+<p class="en">For images, run mean shift on $(R,G,B,x,y)$. Colour and position have different units, so each part gets its own bandwidth: $h_s$ for space and $h_r$ for colour (the “range”). A pixel is then averaged only with others that are both near and similar. This removes texture and keeps strong edges.</p>
+<p class="zh">處理影像時，在 $(R,G,B,x,y)$ 空間中執行平均移動。顏色與位置的單位不同，因此各有自己的頻寬：空間用 $h_s$，顏色（range）用 $h_r$。每個像素只會與既接近又相似的像素取平均，如此能去除紋理並保留明顯的邊緣。</p>
+<div class="demo" data-demo="seg-mean-shift-image">
+<p class="demo-fallback en">Interactive figure: filter and segment a picture with mean shift. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：用平均移動對影像做濾波與分割。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The price is time. A direct implementation compares every pixel with every other one in each iteration, and storing all these distances at once needs memory for $N^2$ numbers: about 10 billion for a picture of 100 000 pixels. Practical programs search only within the spatial window.</p>
+<p class="zh">代價是時間。直接的實作在每次迭代都要比較所有像素對，若一次儲存所有距離，需要 $N^2$ 個數的記憶體：對十萬像素的影像約為一百億個。實用的程式只在空間視窗內搜尋。</p>
+<details class="more"><summary><span class="en">Python: mean shift on feature vectors</span><span class="zh">Python：對特徵向量做平均移動</span></summary>
+<pre><code>import numpy as np
+
+def mean_shift(X, h, iterations=100, tol=1e-3):
+    """X: N x d features, already divided by their bandwidths if these differ."""
+    X = X.astype(float)
+    modes, label = [], np.empty(len(X), dtype=int)
+    for j, start in enumerate(X):
+        y = start.copy()
+        for _ in range(iterations):
+            w = np.exp(-((X - y) ** 2).sum(axis=1) / (2 * h * h))   # the data stay fixed, only y moves
+            new = (w[:, None] * X).sum(axis=0) / w.sum()
+            done = np.linalg.norm(new - y) &lt; tol * h
+            y = new
+            if done:
+                break
+        for i, m in enumerate(modes):                               # join end points that agree
+            if np.linalg.norm(y - m) &lt; 0.5 * h:
+                label[j] = i
+                break
+        else:
+            label[j] = len(modes)
+            modes.append(y)
+    return label, np.array(modes)
+
+# Use a small picture: the running time grows with the square of the number of pixels.
+</code></pre>
+</details>
+</section>
+
+<section id="gestalt" data-slides="64-67">
+<h2><span class="en">Grouping by the whole: Gestalt principles</span><span class="zh">整體的分組：完形（Gestalt）原則</span></h2>
+<p class="en">A colour histogram does not change when all pixels of a picture are shuffled. The segmentation of the shuffled picture, however, should be completely different. Position and arrangement carry information. The Gestalt psychologists studied how people use it. Their central statement is that the whole is <em>other</em> than the sum of its parts: we see arrangements that no single part contains.</p>
+<p class="zh">把照片的像素全部打亂，顏色直方圖不會改變，但打亂後的影像分割結果應該完全不同。位置與排列本身就帶有資訊。完形心理學家研究人如何運用這些資訊，其核心主張是：整體<em>不同於</em>部分之和，我們會看到任何單一部分都不具備的組織。</p>
+<figure class="fig" id="fig-gestalt"><div class="fig-row" style="--min:10.5rem"><div>
+<svg viewBox="0 0 180 110" role="img" aria-label="Dots in three close pairs of columns" data-zh-aria-label="點排成三組靠近的直行">
+<circle class="f-ink" cx="26" cy="16" r="6"/><circle class="f-ink" cx="43" cy="16" r="6"/><circle class="f-ink" cx="84" cy="16" r="6"/><circle class="f-ink" cx="101" cy="16" r="6"/><circle class="f-ink" cx="142" cy="16" r="6"/><circle class="f-ink" cx="159" cy="16" r="6"/><circle class="f-ink" cx="26" cy="42" r="6"/><circle class="f-ink" cx="43" cy="42" r="6"/><circle class="f-ink" cx="84" cy="42" r="6"/><circle class="f-ink" cx="101" cy="42" r="6"/><circle class="f-ink" cx="142" cy="42" r="6"/><circle class="f-ink" cx="159" cy="42" r="6"/><circle class="f-ink" cx="26" cy="68" r="6"/><circle class="f-ink" cx="43" cy="68" r="6"/><circle class="f-ink" cx="84" cy="68" r="6"/><circle class="f-ink" cx="101" cy="68" r="6"/><circle class="f-ink" cx="142" cy="68" r="6"/><circle class="f-ink" cx="159" cy="68" r="6"/><circle class="f-ink" cx="26" cy="94" r="6"/><circle class="f-ink" cx="43" cy="94" r="6"/><circle class="f-ink" cx="84" cy="94" r="6"/><circle class="f-ink" cx="101" cy="94" r="6"/><circle class="f-ink" cx="142" cy="94" r="6"/><circle class="f-ink" cx="159" cy="94" r="6"/>
+</svg>
+<p class="en"><b>Proximity.</b> Three pairs of columns, only because of the gaps.</p>
+<p class="zh"><b>接近性。</b>只因間隔不同，就看成三對直行。</p>
+</div><div>
+<svg viewBox="0 0 180 110" role="img" aria-label="Rows of circles and rows of squares" data-zh-aria-label="一列圓形與一列方形交錯">
+<circle class="f-1" cx="30" cy="16" r="6"/><circle class="f-1" cx="54" cy="16" r="6"/><circle class="f-1" cx="78" cy="16" r="6"/><circle class="f-1" cx="102" cy="16" r="6"/><circle class="f-1" cx="126" cy="16" r="6"/><circle class="f-1" cx="150" cy="16" r="6"/><rect class="f-2" x="24" y="36" width="12" height="12"/><rect class="f-2" x="48" y="36" width="12" height="12"/><rect class="f-2" x="72" y="36" width="12" height="12"/><rect class="f-2" x="96" y="36" width="12" height="12"/><rect class="f-2" x="120" y="36" width="12" height="12"/><rect class="f-2" x="144" y="36" width="12" height="12"/><circle class="f-1" cx="30" cy="68" r="6"/><circle class="f-1" cx="54" cy="68" r="6"/><circle class="f-1" cx="78" cy="68" r="6"/><circle class="f-1" cx="102" cy="68" r="6"/><circle class="f-1" cx="126" cy="68" r="6"/><circle class="f-1" cx="150" cy="68" r="6"/><rect class="f-2" x="24" y="88" width="12" height="12"/><rect class="f-2" x="48" y="88" width="12" height="12"/><rect class="f-2" x="72" y="88" width="12" height="12"/><rect class="f-2" x="96" y="88" width="12" height="12"/><rect class="f-2" x="120" y="88" width="12" height="12"/><rect class="f-2" x="144" y="88" width="12" height="12"/>
+</svg>
+<p class="en"><b>Similarity.</b> Equal spacing, but we see rows of equal shapes.</p>
+<p class="zh"><b>相似性。</b>間距相同，卻看成一列列相同的形狀。</p>
+</div><div>
+<svg viewBox="0 0 180 110" role="img" aria-label="Two smooth dotted curves that cross" data-zh-aria-label="兩條相交的平滑點線">
+<circle class="f-ink" cx="18" cy="88" r="3.6"/><circle class="f-ink" cx="18" cy="20" r="3.6"/><circle class="f-ink" cx="30" cy="82.4" r="3.6"/><circle class="f-ink" cx="30" cy="20.8" r="3.6"/><circle class="f-ink" cx="42" cy="76.8" r="3.6"/><circle class="f-ink" cx="42" cy="22.6" r="3.6"/><circle class="f-ink" cx="54" cy="71.2" r="3.6"/><circle class="f-ink" cx="54" cy="25.4" r="3.6"/><circle class="f-ink" cx="66" cy="65.6" r="3.6"/><circle class="f-ink" cx="66" cy="29.1" r="3.6"/><circle class="f-ink" cx="78" cy="60" r="3.6"/><circle class="f-ink" cx="78" cy="33.8" r="3.6"/><circle class="f-ink" cx="90" cy="54.4" r="3.6"/><circle class="f-ink" cx="102" cy="48.8" r="3.6"/><circle class="f-ink" cx="102" cy="46.2" r="3.6"/><circle class="f-ink" cx="114" cy="43.2" r="3.6"/><circle class="f-ink" cx="114" cy="53.8" r="3.6"/><circle class="f-ink" cx="126" cy="37.6" r="3.6"/><circle class="f-ink" cx="126" cy="62.4" r="3.6"/><circle class="f-ink" cx="138" cy="32" r="3.6"/><circle class="f-ink" cx="138" cy="71.9" r="3.6"/><circle class="f-ink" cx="150" cy="26.4" r="3.6"/><circle class="f-ink" cx="150" cy="82.5" r="3.6"/><circle class="f-ink" cx="162" cy="20.8" r="3.6"/><circle class="f-ink" cx="162" cy="94" r="3.6"/>
+</svg>
+<p class="en"><b>Good continuation.</b> Two smooth curves that cross, not two bent ones that touch.</p>
+<p class="zh"><b>良好連續。</b>看成兩條相交的平滑曲線，而不是兩條相碰的折線。</p>
+</div><div>
+<svg viewBox="0 0 180 110" role="img" aria-label="Circle and square outlines with gaps" data-zh-aria-label="有缺口的圓與方形輪廓">
+<path class="ln thick" d="M20 55A32 32 0 0 1 44 24M58 24A32 32 0 0 1 84 50M84 62A32 32 0 0 1 58 86M44 86A32 32 0 0 1 21 66M104 40V24H124M144 24H164V44M164 66V86H146M126 86H104V62"/>
+</svg>
+<p class="en"><b>Closure.</b> The gaps are filled in: a circle and a square.</p>
+<p class="zh"><b>封閉性。</b>自動補上缺口，看成圓形與方形。</p>
+</div><div>
+<svg viewBox="0 0 180 110" role="img" aria-label="Some dots move up while the others move down" data-zh-aria-label="部分點向上移動，其餘向下移動">
+<circle class="f-ink" cx="22" cy="55" r="6"/><path class="ln-2" d="M22 44L22 20M19.4 25.4L22 20L24.6 25.4"/><circle class="f-ink" cx="49" cy="55" r="6"/><path class="ln-1" d="M49 66L49 90M51.6 84.6L49 90L46.4 84.6"/><circle class="f-ink" cx="76" cy="55" r="6"/><path class="ln-2" d="M76 44L76 20M73.4 25.4L76 20L78.6 25.4"/><circle class="f-ink" cx="103" cy="55" r="6"/><path class="ln-1" d="M103 66L103 90M105.6 84.6L103 90L100.4 84.6"/><circle class="f-ink" cx="130" cy="55" r="6"/><path class="ln-2" d="M130 44L130 20M127.4 25.4L130 20L132.6 25.4"/><circle class="f-ink" cx="157" cy="55" r="6"/><path class="ln-1" d="M157 66L157 90M159.6 84.6L157 90L154.4 84.6"/>
+</svg>
+<p class="en"><b>Common fate.</b> Dots that move the same way belong together.</p>
+<p class="zh"><b>共同命運。</b>往同一方向移動的點屬於同一群。</p>
+</div><div>
+<svg viewBox="0 0 180 110" role="img" aria-label="Two pairs of mirrored curves" data-zh-aria-label="兩對鏡射的曲線">
+<path class="ln thick" d="M36 12C10 34 52 60 24 98M64 12C90 34 48 60 76 98"/><path class="ln thick" d="M116 12C90 34 132 60 104 98M144 12C170 34 128 60 156 98"/>
+</svg>
+<p class="en"><b>Symmetry.</b> Mirrored outlines join into one shape.</p>
+<p class="zh"><b>對稱性。</b>左右鏡射的輪廓合成一個形狀。</p>
+</div><div>
+<svg viewBox="0 0 180 110" role="img" aria-label="A light vase or two dark faces" data-zh-aria-label="亮色花瓶或兩張深色側臉">
+<rect class="px-3" x="14" y="6" width="152" height="98"/><path class="px-0" d="M14 6H66C66 24 84 30 80 42C78 50 70 52 76 58C80 66 60 80 58 104H14ZM166 6H114C114 24 96 30 100 42C102 50 110 52 104 58C100 66 120 80 122 104H166Z"/>
+</svg>
+<p class="en"><b>Figure and ground.</b> A light vase or two dark profiles, but never both at once.</p>
+<p class="zh"><b>圖與地。</b>看成亮色花瓶或兩張深色側臉，但不會同時看到兩者。</p>
+</div></div><figcaption><span class="en">Seven grouping principles, each in a drawing that shows only that principle.</span><span class="zh">七個分組原則，各以一張圖示意。</span></figcaption></figure>
+<p class="en">Several algorithms encode one or two of these principles. The weight between two pixels in a graph expresses proximity and similarity. The live wire in Section 8.12 prefers good continuation. Grouping by motion is common fate. Closure and figure-ground are much harder, because they need knowledge of what shapes usually look like.</p>
+<p class="zh">許多演算法實現了其中一兩個原則：圖中兩像素之間的權重表達接近性與相似性；第 8.12 節的 live wire 偏好良好連續；依運動分組就是共同命運。封閉性與圖地關係則困難得多，因為需要知道形狀通常長什麼樣子。</p>
+<p class="en">The lesson for this chapter is that <em>regions</em>, not isolated pixels, are the right unit. The next three sections work with regions directly.</p>
+<p class="zh">對本章而言，這裡的啟示是：正確的單位是<em>區域</em>，而不是孤立的像素。接下來三節直接處理區域。</p>
+</section>
+
+<section id="graph-cuts" data-slides="68-71">
+<h2><span class="en">Images as graphs</span><span class="zh">把影像視為圖</span></h2>
+<p class="en">Let every pixel be a node and join pairs of pixels by links. Each link carries a weight $c_{pq}$ that says how <em>similar</em> the two pixels are. This weight is called <em>affinity</em>. A common choice is</p>
+<p class="zh">讓每個像素成為一個節點，並用連結接起成對的像素。每條連結帶有權重 $c_{pq}$，表示兩個像素有多<em>相似</em>，稱為<em>親和度</em>（affinity）。常見的選擇是</p>
+<div class="eq">$$c_{pq}=\exp\!\Bigl(-\frac{\lVert I_p-I_q\rVert^2}{\sigma_I^2}\Bigr)\cdot\exp\!\Bigl(-\frac{\lVert x_p-x_q\rVert^2}{\sigma_x^2}\Bigr)$$</div>
+<p class="en">The first factor compares colours, the second positions. Equal neighbours get a weight close to 1, and very different or distant pixels get almost 0. In a fully connected graph every pair has a link. For $N$ pixels that is about $N^2/2$ links, so programs keep only pairs within a small radius.</p>
+<p class="zh">第一個因子比較顏色，第二個比較位置。相同的鄰居權重接近 1，差異大或距離遠的像素則接近 0。完全連接圖中每一對都有連結，$N$ 個像素約有 $N^2/2$ 條，因此程式只保留小半徑內的像素對。</p>
+<p class="en">A segmentation is now a set of links to delete, so that the graph falls apart into pieces. Similar pixels should stay together and dissimilar pixels should be separated. So the links to break are those with <b>low</b> affinity.</p>
+<p class="zh">分割於是變成刪除一組連結，讓圖分裂成幾塊。相似的像素應該留在一起，不相似的應該分開，因此該切斷的是親和度<b>低</b>的連結。</p>
+<p class="en">For two groups $A$ and $B$, the links between them form a <em>cut</em>, and its cost is</p>
+<p class="zh">對兩群 $A$ 與 $B$，兩者之間的所有連結構成一個<em>切割</em>（cut），其代價為</p>
+<div class="eq">$$\boxed{\,\mathrm{cut}(A,B)=\sum_{p\in A,\;q\in B}c_{pq}\,}$$</div>
+<p class="en">The division with the lowest cost is the <em>minimum cut</em>. It can be found by fast algorithms, and it is a segmentation. Unfortunately, it is often not a useful one.</p>
+<p class="zh">代價最低的分法就是<em>最小切割</em>（minimum cut）。它有快速的演算法可解，也確實是一種分割，可惜往往不是有用的分割。</p>
+<figure class="fig" id="fig-graph"><div class="fig-row" style="--min:15rem"><div>
+<svg viewBox="0 0 210 176" role="img" aria-label="Nine pixels joined by thick links when similar and dashed links when different" data-zh-aria-label="九個像素，相似者以粗線相連，不同者以虛線相連">
+<path class="ln" d="M45 35L105 35" style="stroke-width:5"/><path class="ln" d="M45 35L45 87" style="stroke-width:5"/><path class="ln-2 dash" d="M105 35L165 35"/><path class="ln" d="M105 35L105 87" style="stroke-width:5"/><path class="ln" d="M165 35L165 87" style="stroke-width:5"/><path class="ln" d="M45 87L105 87" style="stroke-width:5"/><path class="ln" d="M45 87L45 139" style="stroke-width:5"/><path class="ln-2 dash" d="M105 87L165 87"/><path class="ln-2 dash" d="M105 87L105 139"/><path class="ln" d="M165 87L165 139" style="stroke-width:5"/><path class="ln-2 dash" d="M45 139L105 139"/><path class="ln" d="M105 139L165 139" style="stroke-width:5"/><circle class="ln f-paper" cx="45" cy="35" r="15"/><text x="45" y="40" class="t-mid" data-bi>9</text><circle class="ln f-paper" cx="105" cy="35" r="15"/><text x="105" y="40" class="t-mid" data-bi>9</text><circle class="ln f-1" cx="165" cy="35" r="15"/><text x="165" y="40" class="t-mid t-halo" data-bi>2</text><circle class="ln f-paper" cx="45" cy="87" r="15"/><text x="45" y="92" class="t-mid" data-bi>9</text><circle class="ln f-paper" cx="105" cy="87" r="15"/><text x="105" y="92" class="t-mid" data-bi>8</text><circle class="ln f-1" cx="165" cy="87" r="15"/><text x="165" y="92" class="t-mid t-halo" data-bi>2</text><circle class="ln f-paper" cx="45" cy="139" r="15"/><text x="45" y="144" class="t-mid" data-bi>8</text><circle class="ln f-1" cx="105" cy="139" r="15"/><text x="105" y="144" class="t-mid t-halo" data-bi>2</text><circle class="ln f-1" cx="165" cy="139" r="15"/><text x="165" y="144" class="t-mid t-halo" data-bi>2</text>
+</svg>
+<p class="en"><b>Pixels as nodes.</b> Thick: similar neighbours, high affinity. Dashed: low affinity, cheap to cut.</p>
+<p class="zh"><b>以像素為節點。</b>粗線：相似的鄰居，親和度高。虛線：親和度低，切斷的代價小。</p>
+</div><div>
+<svg viewBox="0 0 250 176" role="img" aria-label="Two groups of points and one lonely point, with two possible cuts" data-zh-aria-label="兩群點與一個孤立點，以及兩種切法">
+<circle class="f-1" cx="57.8" cy="63.1" r="5"/><circle class="f-1" cx="25.2" cy="69.9" r="5"/><circle class="f-1" cx="31.7" cy="108.9" r="5"/><circle class="f-1" cx="48.6" cy="98" r="5"/><circle class="f-1" cx="72.6" cy="31.6" r="5"/><circle class="f-1" cx="40.4" cy="43.7" r="5"/><circle class="f-1" cx="63.9" cy="69.2" r="5"/><circle class="f-1" cx="49.8" cy="109.8" r="5"/><circle class="f-1" cx="72.8" cy="88.8" r="5"/><circle class="f-3" cx="159.1" cy="66.2" r="5"/><circle class="f-3" cx="124.4" cy="87.3" r="5"/><circle class="f-3" cx="129.6" cy="44.4" r="5"/><circle class="f-3" cx="147.9" cy="112.7" r="5"/><circle class="f-3" cx="142.2" cy="50.8" r="5"/><circle class="f-3" cx="156.9" cy="66.3" r="5"/><circle class="f-3" cx="141.2" cy="68.5" r="5"/><circle class="f-3" cx="133.8" cy="88.4" r="5"/><circle class="f-ink" cx="222" cy="132" r="5"/><path class="ln-2 thick dash" d="M192 166L196 120L240 104"/><path class="ln thick" d="M98 14L98 150"/><text x="98" y="168" class="en t-sm t-mid">balanced cut</text><text x="98" y="168" class="zh t-sm t-mid">平衡的切割</text><text x="246" y="96" class="en t-sm t-end t-halo">minimum cut</text><text x="246" y="96" class="zh t-sm t-end t-halo">最小切割</text>
+</svg>
+<p class="en"><b>Bias of the minimum cut.</b> The dashed cut breaks few weak links, the solid one breaks many.</p>
+<p class="zh"><b>最小切割的偏好。</b>虛線只切斷少數弱連結，實線則切斷許多連結。</p>
+</div></div><figcaption><span class="en">Left: a 3 × 3 image as a graph of neighbours. Right: why the cheapest cut may be a poor one.</span><span class="zh">左：3 × 3 影像的鄰居圖。右：為什麼最便宜的切割可能很差。</span></figcaption></figure>
+<p class="en">The cost is a <em>sum</em>, so it grows with the number of links that are cut. If $|A|$ of $N$ nodes lie on one side of a fully connected graph, $|A|\,(N-|A|)$ links cross. That is $N-1$ for a single node but $N^2/4$ for two equal halves. The minimum cut therefore prefers to separate a few isolated pixels.</p>
+<p class="zh">代價是<em>總和</em>，會隨被切斷的連結數增加。在完全連接圖中，若 $N$ 個節點有 $|A|$ 個在一側，就有 $|A|\,(N-|A|)$ 條連結跨越：單一節點時為 $N-1$，兩個相等的一半則為 $N^2/4$。因此最小切割偏好分出少數孤立的像素。</p>
+<details class="more"><summary><span class="en">Where minimum cuts work well: with a little help from the user</span><span class="zh">最小切割適用的場合：使用者提供少許協助</span></summary>
+<p class="en">Boykov and Jolly (2001) add two extra nodes, “object” and “background”, and the user marks some pixels of each. Every pixel is linked to both nodes with weights that measure how well it fits the marked examples. The minimum cut that separates the two extra nodes is found exactly with a maximum-flow algorithm. The marked pixels and the additional links prevent the trivial solution.</p>
+<p class="zh">Boykov 與 Jolly（2001）加入「物體」與「背景」兩個額外節點，使用者為兩者各標記一些像素。每個像素都與這兩個節點相連，權重表示它與標記範例的吻合程度。分開這兩個額外節點的最小切割可以用最大流演算法精確求得。標記的像素與新增的連結避免了無意義的解。</p>
+</details>
+</section>
+
+<section id="normalised-cuts" data-slides="72-77">
+<h2><span class="en">Normalised cuts</span><span class="zh">正規化切割</span></h2>
+<p class="en">The remedy, proposed by Shi and Malik, is to compare the cost of the cut with the size of the two groups. Size is measured by links, not by pixels.</p>
+<p class="zh">Shi 與 Malik 提出的補救方法，是把切割代價與兩群的大小相比。這裡的大小用連結衡量，而不是像素數。</p>
+<div class="eq">$$\mathrm{vol}(A)=\sum_{p\in A}\ \sum_{q\in V}c_{pq}$$</div>
+<div class="eq">$$\boxed{\,\mathrm{Ncut}(A,B)=\frac{\mathrm{cut}(A,B)}{\mathrm{vol}(A)}+\frac{\mathrm{cut}(A,B)}{\mathrm{vol}(B)}\,}$$</div>
+<p class="en">$V$ is the set of all nodes. The volume adds up the affinities of all links that touch $A$. Links with both ends in $A$ are counted twice, once from each end. For one isolated node, every link it has is cut, so $\mathrm{cut}/\mathrm{vol}=1$, and Ncut is at least 1 however weak the links are. (This leaves out links from a node to itself. Programs often keep $c_{pp}=1$, as the code below does. The ratio is then below 1, but no volume can be zero.) A good division of two solid groups has a value close to 0.</p>
+<p class="zh">$V$ 是所有節點的集合。volume 加總所有接觸 $A$ 的連結親和度，兩端都在 $A$ 內的連結會從兩端各算一次，共兩次。對單一孤立節點而言，它所有的連結都被切斷，因此 $\mathrm{cut}/\mathrm{vol}=1$，不論連結多弱，Ncut 至少為 1。（這裡不計節點與自己的連結。程式常保留 $c_{pp}=1$，下方的程式也是如此；此時比值會小於 1，但 volume 不會為零。）而兩個紮實群體之間的良好分法，數值會接近 0。</p>
+<h3><span class="en">From a combinatorial problem to an eigenvector</span><span class="zh">從組合問題到特徵向量</span></h3>
+<p class="en">Trying all divisions is impossible: $N$ nodes allow $2^{N-1}-1$ of them. Finding the best Ncut exactly is NP-hard. The way out is to write the problem with matrices and then relax it. Let $W$ hold the affinities $W_{ij}=c_{ij}$, and let $D$ be diagonal with $D_{ii}=\sum_j W_{ij}$.</p>
+<p class="zh">嘗試所有分法是不可能的：$N$ 個節點有 $2^{N-1}-1$ 種。精確求出最佳 Ncut 是 NP-hard 問題。出路是把問題寫成矩陣形式，再放寬條件。令 $W$ 存放親和度 $W_{ij}=c_{ij}$，$D$ 為對角矩陣，$D_{ii}=\sum_j W_{ij}$。</p>
+<div class="derive">
+<h4><span class="en">Matrix form</span><span class="zh">矩陣形式</span></h4>
+<p class="en">Describe a division by a vector with $y_i=1$ on $A$ and $y_i=-b$ on $B$, where $b=\mathrm{vol}(A)/\mathrm{vol}(B)$. For any $y$, $\;y\T(D-W)y=\tfrac12\sum_{i,j}W_{ij}(y_i-y_j)^2$. Only links across the cut contribute, each with $(1+b)^2$:</p>
+<p class="zh">用向量描述分法：在 $A$ 上 $y_i=1$，在 $B$ 上 $y_i=-b$，其中 $b=\mathrm{vol}(A)/\mathrm{vol}(B)$。對任何 $y$，$\;y\T(D-W)y=\tfrac12\sum_{i,j}W_{ij}(y_i-y_j)^2$。只有跨越切割的連結有貢獻，每條為 $(1+b)^2$：</p>
+<div class="eq">$$y\T(D-W)y=\mathrm{cut}\,(1+b)^2,\qquad y\T Dy=\mathrm{vol}(A)+b^2\,\mathrm{vol}(B)=\mathrm{vol}(A)\,(1+b)$$</div>
+<p class="en">The quotient is $\mathrm{cut}\,\dfrac{1+b}{\mathrm{vol}(A)}=\mathrm{cut}\Bigl(\dfrac1{\mathrm{vol}(A)}+\dfrac1{\mathrm{vol}(B)}\Bigr)$. Also $y\T D\mathbf 1=\mathrm{vol}(A)-b\,\mathrm{vol}(B)=0$. Hence</p>
+<p class="zh">兩者之商為 $\mathrm{cut}\,\dfrac{1+b}{\mathrm{vol}(A)}=\mathrm{cut}\Bigl(\dfrac1{\mathrm{vol}(A)}+\dfrac1{\mathrm{vol}(B)}\Bigr)$。此外 $y\T D\mathbf 1=\mathrm{vol}(A)-b\,\mathrm{vol}(B)=0$。因此</p>
+<div class="eq">$$\begin{gathered}\boxed{\,\mathrm{Ncut}(A,B)=\frac{y\T(D-W)\,y}{y\T D\,y}\,}\\[4pt] y_i\in\{1,-b\},\quad y\T D\mathbf 1=0\end{gathered}$$</div>
+</div>
+<p class="en">Now <em>relax</em>: allow $y$ to take any real values. The minimum of this quotient is given by a generalised eigenvalue problem, which the substitution $z=D^{1/2}y$ turns into an ordinary symmetric one:</p>
+<p class="zh">接著<em>放寬</em>條件：允許 $y$ 取任意實數。這個商的最小值由廣義特徵值問題給出，再以 $z=D^{1/2}y$ 代換，就變成一般的對稱特徵值問題：</p>
+<div class="eq">$$(D-W)\,y=\lambda D\,y\qquad\Longleftrightarrow\qquad D^{-1/2}(D-W)D^{-1/2}z=\lambda z$$</div>
+<p class="en">The smallest eigenvalue is always $\lambda_1=0$ with $y=\mathbf 1$, because the rows of $D-W$ add up to zero. That solution puts all nodes in one group and violates $y\T D\mathbf 1=0$. The next one satisfies the condition automatically, since eigenvectors of a symmetric matrix are orthogonal. So the <b>eigenvector of the second smallest eigenvalue</b> solves the relaxed problem.</p>
+<p class="zh">最小的特徵值永遠是 $\lambda_1=0$，對應 $y=\mathbf 1$，因為 $D-W$ 每一列的和都為零。這個解把所有節點放在同一群，也違反 $y\T D\mathbf 1=0$。下一個特徵向量自動滿足條件，因為對稱矩陣的特徵向量互相正交。因此<b>第二小特徵值的特徵向量</b>就是放寬後問題的解。</p>
+<div class="warn">
+<h4><span class="en">An approximation, not the optimum</span><span class="zh">這是近似，不是最佳解</span></h4>
+<p class="en">The entries of the eigenvector are real numbers, not two values. $\lambda_2$ is only a lower bound for the best Ncut. To get a division, choose a splitting point: 0, the median, or better, try several thresholds and keep the one with the smallest Ncut. The number $\lambda_2$ alone does not say which pixel belongs where.</p>
+<p class="zh">特徵向量的分量是實數，而不是只有兩種值。$\lambda_2$ 只是最佳 Ncut 的下界。要得到分法，必須選擇分割點：0、中位數，或者更好的做法是嘗試多個閾值，保留 Ncut 最小的那一個。單靠 $\lambda_2$ 這個數字，並不知道哪個像素屬於哪一群。</p>
+</div>
+<div class="demo" data-demo="seg-ncut">
+<p class="demo-fallback en">Interactive figure: cut a small graph with the minimum cut, the normalised cut and the eigenvector. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：用最小切割、正規化切割與特徵向量切開一個小圖。需要啟用 JavaScript。</p>
+</div>
+<p class="en">For more than two regions, apply the method again to each part and stop when the best Ncut of a part is too large to justify another cut.</p>
+<p class="zh">若需要兩個以上的區域，就對每一部分再次套用，直到某部分的最佳 Ncut 太大、不值得再切為止。</p>
+<div class="note">
+<h4><span class="en">The scale matters</span><span class="zh">尺度很重要</span></h4>
+<p class="en">Affinities need a sensible $\sigma$. With grey levels from 0 to 255 and no scale, two pixels that differ by only 4 levels already have $e^{-16}\approx10^{-7}$, and the graph falls apart into isolated pixels. Without a position factor, distant pixels of the same colour stick together.</p>
+<p class="zh">親和度需要合理的 $\sigma$。若灰階為 0 到 255 而不設尺度，兩個只差 4 階的像素親和度就只剩 $e^{-16}\approx10^{-7}$，整個圖會碎成孤立的像素。若沒有位置因子，相距很遠但顏色相同的像素會黏在一起。</p>
+</div>
+<details class="more"><summary><span class="en">Python: one normalised cut on a small grey image</span><span class="zh">Python：對小型灰階影像做一次正規化切割</span></summary>
+<pre><code>import numpy as np
+
+def ncut_bipartition(gray, sigma_i=20.0, sigma_x=6.0, radius=8):
+    h, w = gray.shape                                  # keep it small: the matrices are (h w) x (h w)
+    yy, xx = np.mgrid[0:h, 0:w]
+    pos = np.stack([xx.ravel(), yy.ravel()], axis=1).astype(float)
+    val = gray.ravel().astype(float)
+    dx2 = ((pos[:, None] - pos[None]) ** 2).sum(axis=2)
+    W = np.exp(-(val[:, None] - val[None]) ** 2 / sigma_i**2 - dx2 / sigma_x**2) * (dx2 &lt;= radius**2)
+    d = W.sum(axis=1)
+    s = 1 / np.sqrt(d)
+    L = np.eye(len(d)) - s[:, None] * W * s[None]      # D^-1/2 (D - W) D^-1/2
+    _, vec = np.linalg.eigh(L)                         # eigenvalues in ascending order
+    y = s * vec[:, 1]                                  # second smallest
+
+    def ncut(t):
+        a = y &gt; t
+        if a.all() or not a.any():
+            return np.inf
+        cut = W[a][:, ~a].sum()
+        return cut / d[a].sum() + cut / d[~a].sum()
+
+    t = min(np.quantile(y, np.linspace(0.05, 0.95, 19)), key=ncut)
+    return (y &gt; t).reshape(h, w)
+</code></pre>
+</details>
+</section>
+
+<section id="split-merge" data-slides="78-86">
+<h2><span class="en">Splitting and merging</span><span class="zh">分裂與合併</span></h2>
+<p class="en">The next method works with blocks. It asks a simple question about each block: is it uniform? If not, cut it into four and ask again.</p>
+<p class="zh">下一個方法以方塊為單位。它對每個方塊問一個簡單的問題：是否均勻？如果不是，就切成四塊再問一次。</p>
+<ol class="algo">
+<li><p class="en"><b>Split.</b> Divide the image into four quarters.</p>
+<p class="zh"><b>分裂。</b>把影像分成四個象限。</p></li>
+<li><p class="en"><b>Describe.</b> Compute a characteristic of each block: mean intensity, colour or texture.</p>
+<p class="zh"><b>描述。</b>計算每個方塊的特徵：平均亮度、顏色或紋理。</p></li>
+<li><p class="en"><b>Test.</b> Where a block is not homogeneous, divide it again. Stop when it is homogeneous or has reached the minimum size.</p>
+<p class="zh"><b>測試。</b>方塊若不均勻，就再分裂。直到均勻或達到最小尺寸為止。</p></li>
+<li><p class="en"><b>Merge.</b> Join <em>adjacent</em> regions whose characteristics are similar enough. Repeat until no pair can be joined.</p>
+<p class="zh"><b>合併。</b>把特徵夠相似的<em>相鄰</em>區域合併，重複到沒有可合併的對為止。</p></li>
+</ol>
+<p class="en">The blocks form a <em>quadtree</em>: each node is a block, and its four children are its quarters.</p>
+<p class="zh">這些方塊構成<em>四元樹</em>（quadtree）：每個節點是一個方塊，四個子節點是它的四個象限。</p>
+<figure class="fig" id="fig-quad"><div class="fig-row" style="--min:15rem"><div>
+<svg viewBox="0 0 180 180" role="img" aria-label="Square divided into blocks; three blocks form the dark region" data-zh-aria-label="正方形被分成區塊，三個區塊構成深色區域">
+<rect class="px-3" x="10" y="10" width="160" height="160"/><rect class="px-1" x="90" y="10" width="80" height="120"/><rect class="ln" x="10" y="10" width="80" height="80"/><rect class="ln" x="90" y="10" width="80" height="80"/><rect class="ln" x="10" y="90" width="80" height="80"/><rect class="ln" x="90" y="90" width="40" height="40"/><rect class="ln" x="130" y="90" width="40" height="40"/><rect class="ln" x="90" y="130" width="40" height="40"/><rect class="ln" x="130" y="130" width="40" height="40"/><rect class="ln-2 thick" x="90" y="10" width="80" height="120"/><text x="50" y="54" class="t-mid t-sm t-halo" data-bi>1</text><text x="130" y="54" class="t-mid t-sm t-halo" data-bi>2</text><text x="50" y="134" class="t-mid t-sm t-halo" data-bi>3</text><text x="110" y="114" class="t-mid t-sm t-halo" data-bi>4a</text><text x="150" y="114" class="t-mid t-sm t-halo" data-bi>4b</text><text x="110" y="154" class="t-mid t-sm t-halo" data-bi>4c</text><text x="150" y="154" class="t-mid t-sm t-halo" data-bi>4d</text>
+</svg>
+<p class="en"><b>Blocks.</b> The dark region covers 2, 4a and 4b.</p>
+<p class="zh"><b>區塊。</b>深色區域涵蓋 2、4a 與 4b。</p>
+</div><div>
+<svg viewBox="0 0 320 180" role="img" aria-label="Quadtree of the same picture" data-zh-aria-label="同一張圖的四元樹">
+<path class="ln-dim" d="M145 30L40 85"/><path class="ln-dim" d="M145 30L105 85"/><path class="ln-dim" d="M145 30L170 85"/><path class="ln-dim" d="M145 30L250 85"/><path class="ln-dim" d="M250 85L145 150"/><path class="ln-dim" d="M250 85L195 150"/><path class="ln-dim" d="M250 85L245 150"/><path class="ln-dim" d="M250 85L295 150"/><rect class="f-panel2" x="110" y="13" width="70" height="28"/><text x="145" y="32" class="en t-mid t-sm">image</text><text x="145" y="32" class="zh t-mid t-sm">影像</text><rect class="f-panel2" x="24" y="72" width="32" height="26"/><text x="40" y="90" class="t-mid t-sm" data-bi>1</text><rect class="s-2" x="89" y="72" width="32" height="26"/><text x="105" y="90" class="t-mid t-sm" data-bi>2</text><rect class="f-panel2" x="154" y="72" width="32" height="26"/><text x="170" y="90" class="t-mid t-sm" data-bi>3</text><rect class="f-panel2" x="234" y="72" width="32" height="26"/><text x="250" y="90" class="t-mid t-sm" data-bi>4</text><rect class="s-2" x="129" y="137" width="32" height="26"/><text x="145" y="155" class="t-mid t-sm" data-bi>4a</text><rect class="s-2" x="179" y="137" width="32" height="26"/><text x="195" y="155" class="t-mid t-sm" data-bi>4b</text><rect class="f-panel2" x="229" y="137" width="32" height="26"/><text x="245" y="155" class="t-mid t-sm" data-bi>4c</text><rect class="f-panel2" x="279" y="137" width="32" height="26"/><text x="295" y="155" class="t-mid t-sm" data-bi>4d</text>
+</svg>
+<p class="en"><b>Tree.</b> Block 2 and blocks 4a, 4b have different parents, so merging must look at neighbours in the picture, not at brothers in the tree.</p>
+<p class="zh"><b>樹。</b>區塊 2 與 4a、4b 的父節點不同，因此合併時要看畫面上的相鄰關係，而不是樹上的兄弟關係。</p>
+</div></div><figcaption><span class="en">Splitting builds the tree. Merging has to ignore it.</span><span class="zh">分裂建立這棵樹，合併則必須忽略它。</span></figcaption></figure>
+<h3><span class="en">Why both steps are needed</span><span class="zh">為什麼兩個步驟都需要</span></h3>
+<p class="en">Splitting alone cuts uniform areas along lines that have nothing to do with the image. Merging repairs this. It must compare all pairs of regions that <em>touch in the picture</em>. If only the four children of one parent may be joined, nothing is gained: they were divided because they differed. A program also has to return a <em>label</em> for each region. Pasting the blocks back together would simply return the input image.</p>
+<p class="zh">只做分裂會沿著與影像無關的線切開均勻區域，合併就是用來修正這一點。它必須比較所有<em>在畫面上相接</em>的區域對。若只允許合併同一父節點的四個子節點，就毫無收穫，因為它們正是由於不同才被分開。程式還必須為每個區域回傳一個<em>標籤</em>；若只是把方塊拼回去，得到的不過是輸入影像本身。</p>
+<div class="demo" data-demo="seg-quadtree">
+<p class="demo-fallback en">Interactive figure: split a picture into blocks and merge similar neighbours. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把影像分裂成方塊，再合併相似的鄰居。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Choosing the homogeneity test</span><span class="zh">選擇均勻性測試</span></h3>
+<p class="en">Comparing the means of the four quarters is cheap, but it can be fooled: a disc in the centre of a block gives four equal means. The standard deviation or the range (maximum minus minimum) inside the block notices the disc. A minimum block size is also necessary. Without it, splitting goes on down to single pixels, and a single pixel cannot be divided into four.</p>
+<p class="zh">比較四個象限的平均值很便宜，但可能被騙：方塊正中央的圓盤會使四個平均值相同。方塊內的標準差或全距（最大值減最小值）則能察覺圓盤。此外也必須設定最小方塊尺寸，否則會一直分裂到單一像素，而單一像素無法再分成四份。</p>
+<p class="en">Splitting from the top and merging from the bottom generally give different results, and so does a different order of merging. The final borders tend to look like staircases, because they follow block edges.</p>
+<p class="zh">由上而下的分裂與由下而上的合併，通常得到不同的結果；合併順序不同，結果也會不同。最後的邊界往往呈階梯狀，因為它們沿著方塊的邊緣走。</p>
+<details class="more"><summary><span class="en">Python: split, then merge over the adjacency of regions</span><span class="zh">Python：先分裂，再依區域相鄰關係合併</span></summary>
+<pre><code>import numpy as np
+
+def split_and_merge(gray, split_std=10.0, merge_diff=14.0, min_size=4):
+    g = gray.astype(float)
+    label = np.empty(g.shape, dtype=int)
+    count = 0
+
+    def split(y, x, h, w):
+        nonlocal count
+        block = g[y:y + h, x:x + w]
+        if block.std() &gt; split_std and h // 2 &gt;= min_size and w // 2 &gt;= min_size:
+            a, b = h // 2, w // 2
+            for q in ((y, x, a, b), (y, x + b, a, w - b), (y + a, x, h - a, b), (y + a, x + b, h - a, w - b)):
+                split(*q)
+        else:
+            label[y:y + h, x:x + w] = count
+            count += 1
+
+    split(0, 0, *g.shape)
+    while True:                                              # one merge per round: simple, not fast
+        size = np.bincount(label.ravel(), minlength=count)
+        mean = np.bincount(label.ravel(), g.ravel(), minlength=count) / np.maximum(size, 1)
+        pairs = np.vstack([np.stack([label[:, :-1].ravel(), label[:, 1:].ravel()], 1),
+                           np.stack([label[:-1].ravel(), label[1:].ravel()], 1)])
+        pairs = pairs[pairs[:, 0] != pairs[:, 1]]            # regions that touch
+        if len(pairs) == 0:
+            break
+        diff = np.abs(mean[pairs[:, 0]] - mean[pairs[:, 1]])
+        k = diff.argmin()
+        if diff[k] &gt; merge_diff:
+            break
+        label[label == pairs[k, 1]] = pairs[k, 0]
+    return np.unique(label, return_inverse=True)[1].reshape(g.shape)
+</code></pre>
+</details>
+</section>
+
+<section id="contours" data-slides="87-100">
+<h2><span class="en">Contours and intelligent scissors</span><span class="zh">輪廓與 intelligent scissors</span></h2>
+<p class="en">So far we have collected pixels. Now we follow the border between them. Edge detection gives the raw material.</p>
+<p class="zh">到目前為止我們都在收集像素，現在改為追蹤它們之間的邊界。邊緣偵測提供原始材料。</p>
+<h3><span class="en">Recap: gradient and Sobel</span><span class="zh">複習：梯度與 Sobel</span></h3>
+<p class="en">Real edges are noisy and discrete. An edge operator should report a magnitude and an orientation, find most true edges, and place them accurately. The gradient $\nabla f=(\partial f/\partial x,\ \partial f/\partial y)$ points to the fastest increase, with</p>
+<p class="zh">真實的邊緣帶有雜訊而且是離散的。邊緣運算子應該給出強度與方向、找出大多數真正的邊緣，並準確定位。梯度 $\nabla f=(\partial f/\partial x,\ \partial f/\partial y)$ 指向上升最快的方向，並有</p>
+<div class="eq">$$\norm{\nabla f}=\sqrt{\Bigl(\frac{\partial f}{\partial x}\Bigr)^2+\Bigl(\frac{\partial f}{\partial y}\Bigr)^2},\qquad \theta=\operatorname{atan2}\Bigl(\frac{\partial f}{\partial y},\frac{\partial f}{\partial x}\Bigr)$$</div>
+<p class="en">The edge itself runs at a right angle to the gradient. On a pixel grid, derivatives become differences, in the simplest case $\partial f/\partial x\approx f(x+1,y)-f(x,y)$, and the Sobel masks add smoothing across the derivative direction:</p>
+<p class="zh">邊緣本身與梯度垂直。在像素格上，導數變成差分，最簡單的形式為 $\partial f/\partial x\approx f(x+1,y)-f(x,y)$；Sobel 遮罩則在與微分垂直的方向上加入平滑：</p>
+<div class="eq">$$S_x=\begin{bmatrix}-1&amp;0&amp;1\\-2&amp;0&amp;2\\-1&amp;0&amp;1\end{bmatrix},\qquad S_y=\begin{bmatrix}1&amp;2&amp;1\\0&amp;0&amp;0\\-1&amp;-2&amp;-1\end{bmatrix}$$</div>
+<p class="en">This $S_y$ measures the increase <em>upwards</em>. If $y$ points down, as in image arrays, its sign is reversed. Check with a vertical step whose columns are $10,10,20$: $G_x=(1+2+1)(20-10)=40$, $G_y=0$, so $G=\sqrt{40^2+0^2}=40$. The factor $\tfrac18$ would turn this into 5, the true mean slope per pixel. It does not matter for finding edges, but it does for the value of the gradient. On a constant patch both responses are 0.</p>
+<p class="zh">這個 $S_y$ 量測<em>向上</em>的增加量；若 $y$ 軸向下（影像陣列即是如此），符號就要相反。以各行（column）為 $10,10,20$ 的垂直階梯驗算：$G_x=(1+2+1)(20-10)=40$、$G_y=0$，因此 $G=\sqrt{40^2+0^2}=40$。乘上 $\tfrac18$ 會得到 5，也就是每像素的真正平均斜率。這個係數對尋找邊緣沒有影響，但對梯度數值有影響。在常數區塊上兩個響應都是 0。</p>
+<p class="en">Small masks such as Roberts (2 × 2) locate an edge precisely but react to noise. Larger masks such as Sobel 5 × 5 suppress noise but blur the position. The 3 × 3 mask with equal weights $(1,1,1)$ is called Prewitt. Details are in <a href="04-edge-detection.html">Chapter 4</a>.</p>
+<p class="zh">Roberts（2 × 2）等小遮罩定位精確，但對雜訊敏感；Sobel 5 × 5 等較大的遮罩能抑制雜訊，但位置較模糊。權重相等 $(1,1,1)$ 的 3 × 3 遮罩稱為 Prewitt。細節請見<a href="04-edge-detection.html">第 4 章</a>。</p>
+<h3><span class="en">From edge pixels to a contour: the live wire</span><span class="zh">從邊緣像素到輪廓：live wire</span></h3>
+<p class="en">Edge pixels have gaps and false branches. Intelligent scissors, by Mortensen and Barrett, let a person and the computer share the work. You click a starting point on the border. While you move the mouse, the program continuously shows the best contour from the starting point to the cursor. It seems to snap to the edge like a wire. When the contour begins to leave the border, click again to fix it and continue from there.</p>
+<p class="zh">邊緣像素會有缺口與錯誤的分支。Mortensen 與 Barrett 提出的 intelligent scissors 讓人與電腦分工：你在邊界上點一個起點，移動滑鼠時，程式不斷顯示從起點到游標的最佳輪廓，它就像一條線一樣貼到邊緣上。當輪廓開始偏離邊界時，再點一下把它固定，然後從那裡繼續。</p>
+<p class="en">“Best” has a precise meaning. Every step from a pixel $p$ to a neighbour $q$ has a local cost $l(p,q)$ that is low along strong edges. The contour is the path $P$ from the seed $s$ to the free point $t$ with the lowest total cost:</p>
+<p class="zh">「最佳」有精確的定義。從像素 $p$ 走到相鄰像素 $q$ 的每一步都有局部成本 $l(p,q)$，沿著強邊緣時成本較低。輪廓就是從種子點 $s$ 到自由點 $t$ 總成本最低的路徑 $P$：</p>
+<div class="eq">$$\boxed{\,P^\ast=\argmin_{P:\,s\to t}\ \sum_{(p,q)\in P} l(p,q)\,}$$</div>
+<div class="eq">$$l(p,q)=\omega_Z\,f_Z(q)+\omega_G\,f_G(q)+\omega_D\,f_D(p,q)$$</div>
+<ul>
+<li><span class="en">$f_Z$ is 0 on a zero crossing of the Laplacian and 1 elsewhere. It places the contour exactly.</span><span class="zh">$f_Z$ 在 Laplacian 零交越處為 0，其餘為 1，用來精確定位輪廓。</span></li>
+<li><span class="en">$f_G=1-G/\max G$ is small where the gradient magnitude $G$ is large.</span><span class="zh">$f_G=1-G/\max G$ 在梯度強度 $G$ 大的地方很小。</span></li>
+<li><span class="en">$f_D$ penalises a contour that turns sharply against the local edge direction.</span><span class="zh">$f_D$ 懲罰與局部邊緣方向急遽不一致的輪廓。</span></li>
+</ul>
+<p class="en">In their 1995 paper the authors give the weights $\omega_Z=0.43$, $\omega_D=0.43$ and $\omega_G=0.14$, which they found by experiment. Other features of a contour point, such as its curvature, can be added as further terms. Note that the costs belong to <em>steps between neighbours</em>, and that low means “good place for a border”. In graph cuts it was the affinity inside regions that was described.</p>
+<p class="zh">作者在 1995 年的論文中給出 $\omega_Z=0.43$、$\omega_D=0.43$、$\omega_G=0.14$，這是由實驗得到的權重。輪廓點的其他特徵（例如曲率）也可以作為額外的項加入。請注意，成本屬於<em>相鄰像素之間的一步</em>，成本低表示「適合當邊界」；圖切割中描述的則是區域內部的親和度。</p>
+<h3><span class="en">Finding the path: Dijkstra’s algorithm</span><span class="zh">尋找路徑：Dijkstra 演算法</span></h3>
+<ol class="algo">
+<li><p class="en">Give the seed the total cost 0 and every other pixel infinity.</p>
+<p class="zh">把種子點的總成本設為 0，其他像素設為無限大。</p></li>
+<li><p class="en">Take the unfinished pixel with the lowest total cost and mark it as finished.</p>
+<p class="zh">取出尚未完成且總成本最低的像素，標記為完成。</p></li>
+<li><p class="en">For each neighbour, check whether the way through this pixel is cheaper than the best way known so far. If it is, store the new cost and a pointer back to this pixel.</p>
+<p class="zh">對每個鄰居檢查：經過這個像素是否比目前已知的走法便宜？若是，就記下新的成本，以及指回這個像素的指標。</p></li>
+<li><p class="en">Repeat until all pixels are finished.</p>
+<p class="zh">重複到所有像素都完成。</p></li>
+</ol>
+<figure class="fig" id="fig-wire"><div class="fig-row" style="--min:15rem"><div>
+<svg viewBox="0 0 248 190" role="img" aria-label="Grid of local costs with the cheapest path" data-zh-aria-label="局部成本網格與最便宜的路徑">
+<rect class="f-paper" x="10" y="10" width="38" height="34"/><rect class="ln-dim" x="10" y="10" width="38" height="34"/><text x="29" y="32" class="t-mid" data-bi>9</text><rect class="f-paper" x="48" y="10" width="38" height="34"/><rect class="ln-dim" x="48" y="10" width="38" height="34"/><text x="67" y="32" class="t-mid" data-bi>9</text><rect class="s-2" x="86" y="10" width="38" height="34"/><rect class="ln-dim" x="86" y="10" width="38" height="34"/><text x="105" y="32" class="t-mid t-b" data-bi>1</text><rect class="s-2" x="124" y="10" width="38" height="34"/><rect class="ln-dim" x="124" y="10" width="38" height="34"/><text x="143" y="32" class="t-mid t-b" data-bi>1</text><rect class="f-paper" x="162" y="10" width="38" height="34"/><rect class="ln-dim" x="162" y="10" width="38" height="34"/><text x="181" y="32" class="t-mid" data-bi>9</text><rect class="f-paper" x="200" y="10" width="38" height="34"/><rect class="ln-dim" x="200" y="10" width="38" height="34"/><text x="219" y="32" class="t-mid" data-bi>9</text><rect class="f-paper" x="10" y="44" width="38" height="34"/><rect class="ln-dim" x="10" y="44" width="38" height="34"/><text x="29" y="66" class="t-mid" data-bi>9</text><rect class="s-2" x="48" y="44" width="38" height="34"/><rect class="ln-dim" x="48" y="44" width="38" height="34"/><text x="67" y="66" class="t-mid t-b" data-bi>1</text><rect class="f-paper" x="86" y="44" width="38" height="34"/><rect class="ln-dim" x="86" y="44" width="38" height="34"/><text x="105" y="66" class="t-mid" data-bi>8</text><rect class="f-paper" x="124" y="44" width="38" height="34"/><rect class="ln-dim" x="124" y="44" width="38" height="34"/><text x="143" y="66" class="t-mid" data-bi>9</text><rect class="s-2" x="162" y="44" width="38" height="34"/><rect class="ln-dim" x="162" y="44" width="38" height="34"/><text x="181" y="66" class="t-mid t-b" data-bi>1</text><rect class="f-paper" x="200" y="44" width="38" height="34"/><rect class="ln-dim" x="200" y="44" width="38" height="34"/><text x="219" y="66" class="t-mid" data-bi>9</text><rect class="s-2" x="10" y="78" width="38" height="34"/><rect class="ln-dim" x="10" y="78" width="38" height="34"/><text x="29" y="100" class="t-mid t-b" data-bi>1</text><rect class="f-paper" x="48" y="78" width="38" height="34"/><rect class="ln-dim" x="48" y="78" width="38" height="34"/><text x="67" y="100" class="t-mid" data-bi>9</text><rect class="f-paper" x="86" y="78" width="38" height="34"/><rect class="ln-dim" x="86" y="78" width="38" height="34"/><text x="105" y="100" class="t-mid" data-bi>9</text><rect class="f-paper" x="124" y="78" width="38" height="34"/><rect class="ln-dim" x="124" y="78" width="38" height="34"/><text x="143" y="100" class="t-mid" data-bi>9</text><rect class="f-paper" x="162" y="78" width="38" height="34"/><rect class="ln-dim" x="162" y="78" width="38" height="34"/><text x="181" y="100" class="t-mid" data-bi>9</text><rect class="s-2" x="200" y="78" width="38" height="34"/><rect class="ln-dim" x="200" y="78" width="38" height="34"/><text x="219" y="100" class="t-mid t-b" data-bi>1</text><rect class="s-2" x="10" y="112" width="38" height="34"/><rect class="ln-dim" x="10" y="112" width="38" height="34"/><text x="29" y="134" class="t-mid t-b" data-bi>2</text><rect class="f-paper" x="48" y="112" width="38" height="34"/><rect class="ln-dim" x="48" y="112" width="38" height="34"/><text x="67" y="134" class="t-mid" data-bi>9</text><rect class="f-paper" x="86" y="112" width="38" height="34"/><rect class="ln-dim" x="86" y="112" width="38" height="34"/><text x="105" y="134" class="t-mid" data-bi>9</text><rect class="f-paper" x="124" y="112" width="38" height="34"/><rect class="ln-dim" x="124" y="112" width="38" height="34"/><text x="143" y="134" class="t-mid" data-bi>9</text><rect class="f-paper" x="162" y="112" width="38" height="34"/><rect class="ln-dim" x="162" y="112" width="38" height="34"/><text x="181" y="134" class="t-mid" data-bi>9</text><rect class="s-2" x="200" y="112" width="38" height="34"/><rect class="ln-dim" x="200" y="112" width="38" height="34"/><text x="219" y="134" class="t-mid t-b" data-bi>1</text><rect class="f-paper" x="10" y="146" width="38" height="34"/><rect class="ln-dim" x="10" y="146" width="38" height="34"/><text x="29" y="168" class="t-mid" data-bi>9</text><rect class="f-paper" x="48" y="146" width="38" height="34"/><rect class="ln-dim" x="48" y="146" width="38" height="34"/><text x="67" y="168" class="t-mid" data-bi>9</text><rect class="f-paper" x="86" y="146" width="38" height="34"/><rect class="ln-dim" x="86" y="146" width="38" height="34"/><text x="105" y="168" class="t-mid" data-bi>9</text><rect class="f-paper" x="124" y="146" width="38" height="34"/><rect class="ln-dim" x="124" y="146" width="38" height="34"/><text x="143" y="168" class="t-mid" data-bi>9</text><rect class="s-2" x="162" y="146" width="38" height="34"/><rect class="ln-dim" x="162" y="146" width="38" height="34"/><text x="181" y="168" class="t-mid t-b" data-bi>1</text><rect class="f-paper" x="200" y="146" width="38" height="34"/><rect class="ln-dim" x="200" y="146" width="38" height="34"/><text x="219" y="168" class="t-mid" data-bi>9</text><rect class="ln-3 thick" x="10" y="112" width="38" height="34"/><rect class="ln-2 thick" x="162" y="146" width="38" height="34"/>
+</svg>
+<p class="en"><b>Local cost.</b> Low on edges. Green frame: seed. Orange frame: free point.</p>
+<p class="zh"><b>局部成本。</b>邊緣上較低。綠框：種子點。橘框：自由點。</p>
+</div><div>
+<svg viewBox="0 0 248 190" role="img" aria-label="Lowest total cost from the seed to every pixel" data-zh-aria-label="從種子點到每個像素的最低總成本">
+<rect class="f-paper" x="10" y="10" width="38" height="34"/><rect class="ln-dim" x="10" y="10" width="38" height="34"/><text x="29" y="32" class="t-mid" data-bi>11</text><rect class="f-paper" x="48" y="10" width="38" height="34"/><rect class="ln-dim" x="48" y="10" width="38" height="34"/><text x="67" y="32" class="t-mid" data-bi>11</text><rect class="s-2" x="86" y="10" width="38" height="34"/><rect class="ln-dim" x="86" y="10" width="38" height="34"/><text x="105" y="32" class="t-mid t-b" data-bi>3</text><rect class="s-2" x="124" y="10" width="38" height="34"/><rect class="ln-dim" x="124" y="10" width="38" height="34"/><text x="143" y="32" class="t-mid t-b" data-bi>4</text><rect class="f-paper" x="162" y="10" width="38" height="34"/><rect class="ln-dim" x="162" y="10" width="38" height="34"/><text x="181" y="32" class="t-mid" data-bi>13</text><rect class="f-paper" x="200" y="10" width="38" height="34"/><rect class="ln-dim" x="200" y="10" width="38" height="34"/><text x="219" y="32" class="t-mid" data-bi>14</text><rect class="f-paper" x="10" y="44" width="38" height="34"/><rect class="ln-dim" x="10" y="44" width="38" height="34"/><text x="29" y="66" class="t-mid" data-bi>10</text><rect class="s-2" x="48" y="44" width="38" height="34"/><rect class="ln-dim" x="48" y="44" width="38" height="34"/><text x="67" y="66" class="t-mid t-b" data-bi>2</text><rect class="f-paper" x="86" y="44" width="38" height="34"/><rect class="ln-dim" x="86" y="44" width="38" height="34"/><text x="105" y="66" class="t-mid" data-bi>10</text><rect class="f-paper" x="124" y="44" width="38" height="34"/><rect class="ln-dim" x="124" y="44" width="38" height="34"/><text x="143" y="66" class="t-mid" data-bi>12</text><rect class="s-2" x="162" y="44" width="38" height="34"/><rect class="ln-dim" x="162" y="44" width="38" height="34"/><text x="181" y="66" class="t-mid t-b" data-bi>5</text><rect class="f-paper" x="200" y="44" width="38" height="34"/><rect class="ln-dim" x="200" y="44" width="38" height="34"/><text x="219" y="66" class="t-mid" data-bi>14</text><rect class="s-2" x="10" y="78" width="38" height="34"/><rect class="ln-dim" x="10" y="78" width="38" height="34"/><text x="29" y="100" class="t-mid t-b" data-bi>1</text><rect class="f-paper" x="48" y="78" width="38" height="34"/><rect class="ln-dim" x="48" y="78" width="38" height="34"/><text x="67" y="100" class="t-mid" data-bi>9</text><rect class="f-paper" x="86" y="78" width="38" height="34"/><rect class="ln-dim" x="86" y="78" width="38" height="34"/><text x="105" y="100" class="t-mid" data-bi>11</text><rect class="f-paper" x="124" y="78" width="38" height="34"/><rect class="ln-dim" x="124" y="78" width="38" height="34"/><text x="143" y="100" class="t-mid" data-bi>14</text><rect class="f-paper" x="162" y="78" width="38" height="34"/><rect class="ln-dim" x="162" y="78" width="38" height="34"/><text x="181" y="100" class="t-mid" data-bi>14</text><rect class="s-2" x="200" y="78" width="38" height="34"/><rect class="ln-dim" x="200" y="78" width="38" height="34"/><text x="219" y="100" class="t-mid t-b" data-bi>6</text><rect class="s-2" x="10" y="112" width="38" height="34"/><rect class="ln-dim" x="10" y="112" width="38" height="34"/><text x="29" y="134" class="t-mid t-b" data-bi>0</text><rect class="f-paper" x="48" y="112" width="38" height="34"/><rect class="ln-dim" x="48" y="112" width="38" height="34"/><text x="67" y="134" class="t-mid" data-bi>9</text><rect class="f-paper" x="86" y="112" width="38" height="34"/><rect class="ln-dim" x="86" y="112" width="38" height="34"/><text x="105" y="134" class="t-mid" data-bi>18</text><rect class="f-paper" x="124" y="112" width="38" height="34"/><rect class="ln-dim" x="124" y="112" width="38" height="34"/><text x="143" y="134" class="t-mid" data-bi>17</text><rect class="f-paper" x="162" y="112" width="38" height="34"/><rect class="ln-dim" x="162" y="112" width="38" height="34"/><text x="181" y="134" class="t-mid" data-bi>15</text><rect class="s-2" x="200" y="112" width="38" height="34"/><rect class="ln-dim" x="200" y="112" width="38" height="34"/><text x="219" y="134" class="t-mid t-b" data-bi>7</text><rect class="f-paper" x="10" y="146" width="38" height="34"/><rect class="ln-dim" x="10" y="146" width="38" height="34"/><text x="29" y="168" class="t-mid" data-bi>9</text><rect class="f-paper" x="48" y="146" width="38" height="34"/><rect class="ln-dim" x="48" y="146" width="38" height="34"/><text x="67" y="168" class="t-mid" data-bi>9</text><rect class="f-paper" x="86" y="146" width="38" height="34"/><rect class="ln-dim" x="86" y="146" width="38" height="34"/><text x="105" y="168" class="t-mid" data-bi>18</text><rect class="f-paper" x="124" y="146" width="38" height="34"/><rect class="ln-dim" x="124" y="146" width="38" height="34"/><text x="143" y="168" class="t-mid" data-bi>17</text><rect class="s-2" x="162" y="146" width="38" height="34"/><rect class="ln-dim" x="162" y="146" width="38" height="34"/><text x="181" y="168" class="t-mid t-b" data-bi>8</text><rect class="f-paper" x="200" y="146" width="38" height="34"/><rect class="ln-dim" x="200" y="146" width="38" height="34"/><text x="219" y="168" class="t-mid" data-bi>16</text><rect class="ln-3 thick" x="10" y="112" width="38" height="34"/><rect class="ln-2 thick" x="162" y="146" width="38" height="34"/>
+</svg>
+<p class="en"><b>Lowest total cost</b> from the seed. Going back along the smallest values gives the path.</p>
+<p class="zh"><b>最低總成本</b>（從種子點算起）。由終點往回追溯就得到路徑。</p>
+</div></div><figcaption><span class="en">Entering a cell costs its number, diagonal steps included. The path takes the long way over the cheap cells and costs 8. The direct way along the fourth row costs 28.</span><span class="zh">進入一格的成本就是格內數字，斜走也一樣。路徑繞遠路走便宜的格子，總成本為 8；沿第四列直接走過去則為 28。</span></figcaption></figure>
+<p class="en">One run yields the best path to <em>all</em> pixels. After that, moving the mouse only means following pointers, which is why the wire reacts immediately. This is also what a program lacks if it merely picks the nearest detected contour: it never searches for a path.</p>
+<p class="zh">執行一次就得到通往<em>所有</em>像素的最佳路徑。之後移動滑鼠只需沿著指標往回走，因此線條能立即反應。若程式只是挑選最近的已偵測輪廓，缺少的正是這個路徑搜尋。</p>
+<div class="demo" data-demo="seg-scissors">
+<p class="demo-fallback en">Interactive figure: find the cheapest path along the edges between two points. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在兩點之間沿邊緣尋找最便宜的路徑。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The demo uses a simplified cost, $\text{step length}\times\bigl(0.02+(1-G/\max G)^{\gamma}\bigr)$, with the gradient term only. The pixels <em>on</em> the path are the border. A region exists only after the path has been closed, and then it consists of the pixels inside.</p>
+<p class="zh">演示採用簡化的成本 $\text{步長}\times\bigl(0.02+(1-G/\max G)^{\gamma}\bigr)$，只含梯度項。路徑<em>上</em>的像素是邊界。只有當路徑封閉之後才有區域，而區域由內部的像素構成。</p>
+</section>
+
+<section id="hough" data-slides="101-123">
+<h2><span class="en">Model-based segmentation: the Hough transform</span><span class="zh">以模型為基礎的分割：霍夫轉換</span></h2>
+<p class="en">Sometimes we know what we are looking for: a straight lane marking, a round coin. Then we can ask which instance of the model explains the edge points. The edges need not be connected and the object need not be completely visible, because every edge pixel <em>votes</em> independently for all models it could belong to. <a href="06-line-detection.html">Chapter 6</a> treats the method in detail and has interactive figures. Here is what you need for segmentation.</p>
+<p class="zh">有時我們知道要找什麼：筆直的車道線、圓形的硬幣。這時可以問：模型的哪一個實例能解釋這些邊緣點？邊緣不必相連，物體也不必完全可見，因為每個邊緣像素都會獨立<em>投票</em>給所有它可能屬於的模型。<a href="06-line-detection.html">第 6 章</a>有詳細說明與互動圖，這裡只整理分割所需的重點。</p>
+<h3><span class="en">Points become lines, lines become points</span><span class="zh">點變成線，線變成點</span></h3>
+<p class="en">Write a line as $y=mx+b$. One line in the image is one point $(m,b)$ in <em>parameter space</em>. Conversely, an edge point $(x_i,y_i)$ allows all lines with $b=-x_i\,m+y_i$, which is a line in parameter space. If several edge points lie on one image line, their lines in parameter space meet at that line’s $(m,b)$.</p>
+<p class="zh">把直線寫成 $y=mx+b$。影像中的一條線是<em>參數空間</em>中的一個點 $(m,b)$。反過來，一個邊緣點 $(x_i,y_i)$ 允許所有滿足 $b=-x_i\,m+y_i$ 的直線，這在參數空間中是一條線。若多個邊緣點位於同一條影像直線上，它們在參數空間的線就會相交於該直線的 $(m,b)$。</p>
+<p class="en">This parameterisation has a flaw: vertical lines need $m=\infty$, and equal steps of $m$ are not equal steps of direction. Use the normal form instead, with the angle $\theta$ of the normal and the distance $\rho$ from the origin:</p>
+<p class="zh">這種參數化有缺點：鉛直線需要 $m=\infty$，而且 $m$ 的等距並不是方向的等距。因此改用法線式，以法線角度 $\theta$ 與到原點的距離 $\rho$ 表示：</p>
+<div class="eq">$$\boxed{\,\rho=x\cos\theta+y\sin\theta\,},\qquad 0\le\theta&lt;\pi$$</div>
+<p class="en">Both parameters are now bounded: $|\rho|$ cannot exceed the image diagonal. With $\theta$ limited to $[0,\pi)$, $\rho$ may be negative. Using $[0,2\pi)$ and $\rho\ge0$ describes the same lines. A point now becomes a sinusoid.</p>
+<p class="zh">兩個參數現在都有界：$|\rho|$ 不會超過影像對角線。當 $\theta$ 限於 $[0,\pi)$ 時，$\rho$ 可以為負；改用 $[0,2\pi)$ 且 $\rho\ge0$ 則描述相同的直線。此時一個點對應到一條正弦曲線。</p>
+<ol class="algo">
+<li><p class="en">Set all accumulator cells $A[\theta,\rho]$ to zero.</p>
+<p class="zh">把所有累加器格子 $A[\theta,\rho]$ 設為零。</p></li>
+<li><p class="en">For each edge point $(x,y)$ and each $\theta$, compute $\rho$ and add 1 to $A[\theta,\rho]$.</p>
+<p class="zh">對每個邊緣點 $(x,y)$ 與每個 $\theta$，計算 $\rho$ 並把 $A[\theta,\rho]$ 加 1。</p></li>
+<li><p class="en">Find the local maxima above a threshold. Each one is a line.</p>
+<p class="zh">找出高於閾值的局部極大值，每一個就是一條直線。</p></li>
+</ol>
+<h3><span class="en">How large should a cell be?</span><span class="zh">格子該多大？</span></h3>
+<ul>
+<li><span class="en"><b>Too small:</b> noise spreads the votes of one line over several cells, so its peak drops. There are also more cells, which costs memory and time.</span><span class="zh"><b>太小：</b>雜訊把同一條線的票分散到多個格子，峰值因而下降。格子數也變多，耗費更多記憶體與時間。</span></li>
+<li><span class="en"><b>Too large:</b> neighbouring lines fall into the same cell, the position is inaccurate, and false peaks appear. The voting itself is faster.</span><span class="zh"><b>太大：</b>相鄰的線落入同一格，位置不準確，還會出現假峰值。投票本身則較快。</span></li>
+<li><span class="en"><b>Middle way:</b> use large cells to find candidates, then verify and refine them with the original edge points. If the gradient direction is reliable, vote only for angles close to it. That saves time but adds sensitivity to noise.</span><span class="zh"><b>折衷做法：</b>先用大格子找候選，再以原本的邊緣點驗證與修正。若梯度方向可靠，可以只投給相近的角度；這能節省時間，但對雜訊更敏感。</span></li>
+</ul>
+<figure class="fig" id="fig-hough"><div class="fig-row" style="--min:15rem"><div>
+<svg viewBox="0 0 300 192" role="img" aria-label="Votes for a line fall as position noise grows" data-zh-aria-label="位置雜訊增加時，直線的票數下降">
+<path class="ln-dim thin" d="M40 150L280 150" style="opacity:.4"/><text x="34" y="154" class="t-sm t-end" data-bi>0</text><path class="ln-dim thin" d="M40 112L280 112" style="opacity:.4"/><text x="34" y="116" class="t-sm t-end" data-bi>5</text><path class="ln-dim thin" d="M40 74L280 74" style="opacity:.4"/><text x="34" y="78" class="t-sm t-end" data-bi>10</text><path class="ln-dim thin" d="M40 36L280 36" style="opacity:.4"/><text x="34" y="40" class="t-sm t-end" data-bi>15</text><text x="40" y="166" class="t-sm t-mid" data-bi>0</text><text x="160" y="166" class="t-sm t-mid" data-bi>0.05</text><text x="280" y="166" class="t-sm t-mid" data-bi>0.1</text><path class="ln-1 thick" d="M40 51.2L52 51.7L64 56.7L88 73L112 85.9L136 93.8L160 99.3L184 101.6L232 105.7L280 109.6"/><circle class="f-1" cx="40" cy="51.2" r="3"/><circle class="f-1" cx="52" cy="51.7" r="3"/><circle class="f-1" cx="64" cy="56.7" r="3"/><circle class="f-1" cx="88" cy="73" r="3"/><circle class="f-1" cx="112" cy="85.9" r="3"/><circle class="f-1" cx="136" cy="93.8" r="3"/><circle class="f-1" cx="160" cy="99.3" r="3"/><circle class="f-1" cx="184" cy="101.6" r="3"/><circle class="f-1" cx="232" cy="105.7" r="3"/><circle class="f-1" cx="280" cy="109.6" r="3"/><text x="280" y="184" class="en t-sm t-end">noise (fraction of the image width)</text><text x="280" y="184" class="zh t-sm t-end">雜訊（影像寬度的比例）</text><text x="12" y="20" class="en t-sm">votes in the fullest bin</text><text x="12" y="20" class="zh t-sm">最高票數</text>
+</svg>
+<p class="en"><b>20 points on one line.</b> Noise spreads the votes over several bins.</p>
+<p class="zh"><b>同一直線上的 20 個點。</b>雜訊使票數分散到多個格子。</p>
+</div><div>
+<svg viewBox="0 0 300 192" role="img" aria-label="Random points alone produce larger and larger peaks" data-zh-aria-label="只有隨機點時，峰值越來越高">
+<path class="ln-dim thin" d="M40 150L280 150" style="opacity:.4"/><text x="34" y="154" class="t-sm t-end" data-bi>0</text><path class="ln-dim thin" d="M40 112L280 112" style="opacity:.4"/><text x="34" y="116" class="t-sm t-end" data-bi>5</text><path class="ln-dim thin" d="M40 74L280 74" style="opacity:.4"/><text x="34" y="78" class="t-sm t-end" data-bi>10</text><path class="ln-dim thin" d="M40 36L280 36" style="opacity:.4"/><text x="34" y="40" class="t-sm t-end" data-bi>15</text><text x="40" y="166" class="t-sm t-mid" data-bi>0</text><text x="160" y="166" class="t-sm t-mid" data-bi>100</text><text x="280" y="166" class="t-sm t-mid" data-bi>200</text><path class="ln-2 thick" d="M52 126.1L64 117.4L88 105.5L112 94.3L136 84.9L160 75.4L184 68.5L208 60.8L232 51.9L256 45.1L280 37.4"/><circle class="f-2" cx="52" cy="126.1" r="3"/><circle class="f-2" cx="64" cy="117.4" r="3"/><circle class="f-2" cx="88" cy="105.5" r="3"/><circle class="f-2" cx="112" cy="94.3" r="3"/><circle class="f-2" cx="136" cy="84.9" r="3"/><circle class="f-2" cx="160" cy="75.4" r="3"/><circle class="f-2" cx="184" cy="68.5" r="3"/><circle class="f-2" cx="208" cy="60.8" r="3"/><circle class="f-2" cx="232" cy="51.9" r="3"/><circle class="f-2" cx="256" cy="45.1" r="3"/><circle class="f-2" cx="280" cy="37.4" r="3"/><text x="280" y="184" class="en t-sm t-end">number of random points</text><text x="280" y="184" class="zh t-sm t-end">隨機點的數量</text><text x="12" y="20" class="en t-sm">votes in the fullest bin</text><text x="12" y="20" class="zh t-sm">最高票數</text>
+</svg>
+<p class="en"><b>No line at all.</b> With enough random points, the highest bin looks like a line.</p>
+<p class="zh"><b>完全沒有直線。</b>隨機點夠多時，最高的格子看起來就像一條線。</p>
+</div></div><figcaption><span class="en">Our own simulation in a unit square with 100 × 100 cells, average of 200 runs. A line of 20 points with noise 0.05 scores about 7 votes, which 60 random points reach without any line.</span><span class="zh">自行模擬：單位正方形、100 × 100 個格子，取 200 次平均。20 個點的直線在雜訊 0.05 時約得 7 票，而 60 個隨機點在沒有任何直線時也能達到。</span></figcaption></figure>
+<p class="en">Two lessons follow. The height of a peak has to be judged against the number of points, and cleaning up the edge map before voting pays off. A complete pipeline therefore runs edge detection first, then voting, then peak detection, and finally draws the lines on the picture.</p>
+<p class="zh">由此得到兩個啟示：峰值高低必須對照點的總數判斷，而且投票前先清理邊緣圖是值得的。因此完整的流程是先做邊緣偵測，再投票、找峰值，最後把直線畫回影像。</p>
+</section>
+
+<section id="compare">
+<h2><span class="en">Which method when?</span><span class="zh">何時用哪種方法？</span></h2>
+<p class="en">No method is best for every picture. Use the table to choose, and to predict what will go wrong.</p>
+<p class="zh">沒有任何方法適合所有影像。下表可用來挑選方法，也可用來預測會出什麼問題。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Method</span><span class="zh">方法</span></th><th scope="col"><span class="en">You choose</span><span class="zh">需要選擇</span></th><th scope="col"><span class="en">Uses position?</span><span class="zh">使用位置嗎？</span></th><th scope="col"><span class="en">Fails when</span><span class="zh">何時失效</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Otsu</span><span class="zh">Otsu</span></th><td><span class="en">Nothing</span><span class="zh">無</span></td><td><span class="en">No</span><span class="zh">否</span></td><td><span class="en">Uneven light, tiny objects, one mode</span><span class="zh">光照不均、極小物體、只有一個峰</span></td></tr>
+<tr><th scope="row"><span class="en">Adaptive threshold</span><span class="zh">自適應閾值</span></th><td><span class="en">Block size, $C$</span><span class="zh">區塊大小、$C$</span></td><td><span class="en">Yes, through the block</span><span class="zh">是，透過區塊</span></td><td><span class="en">Objects larger than the block become hollow</span><span class="zh">物體大於區塊時會變成空心</span></td></tr>
+<tr><th scope="row"><span class="en">k-means</span><span class="zh">k-means</span></th><td><span class="en">$K$, start, position weight</span><span class="zh">$K$、起始點、位置權重</span></td><td><span class="en">Only as a feature</span><span class="zh">僅作為特徵</span></td><td><span class="en">Long or unequal clusters, bad start</span><span class="zh">細長或大小懸殊的群、起始不佳</span></td></tr>
+<tr><th scope="row"><span class="en">EM</span><span class="zh">EM</span></th><td><span class="en">$K$, model, start</span><span class="zh">$K$、模型、起始點</span></td><td><span class="en">Only as a feature</span><span class="zh">僅作為特徵</span></td><td><span class="en">Collapse, local maxima, wrong model</span><span class="zh">塌縮、局部極大值、模型不符</span></td></tr>
+<tr><th scope="row"><span class="en">Mean shift</span><span class="zh">平均移動</span></th><td><span class="en">Bandwidths $h_s$, $h_r$</span><span class="zh">頻寬 $h_s$、$h_r$</span></td><td><span class="en">Usually</span><span class="zh">通常是</span></td><td><span class="en">Bandwidth wrong; slow on large images</span><span class="zh">頻寬不當；大影像速度慢</span></td></tr>
+<tr><th scope="row"><span class="en">Normalised cut</span><span class="zh">正規化切割</span></th><td><span class="en">Affinity scales, number of cuts</span><span class="zh">親和度尺度、切割次數</span></td><td><span class="en">Yes, in the affinity</span><span class="zh">是，在親和度中</span></td><td><span class="en">Large uniform areas may be cut; heavy computation</span><span class="zh">大片均勻區可能被切開；計算量大</span></td></tr>
+<tr><th scope="row"><span class="en">Split and merge</span><span class="zh">分裂與合併</span></th><td><span class="en">Two thresholds, smallest block</span><span class="zh">兩個閾值、最小方塊</span></td><td><span class="en">Yes, by adjacency</span><span class="zh">是，透過相鄰關係</span></td><td><span class="en">Smooth shading; staircase borders</span><span class="zh">平緩的明暗變化；階梯狀邊界</span></td></tr>
+<tr><th scope="row"><span class="en">Intelligent scissors</span><span class="zh">Intelligent scissors</span></th><td><span class="en">Seed points, by hand</span><span class="zh">手動選種子點</span></td><td><span class="en">Yes, along the path</span><span class="zh">是，沿著路徑</span></td><td><span class="en">Weak borders beside strong ones</span><span class="zh">弱邊界緊鄰強邊界</span></td></tr>
+<tr><th scope="row"><span class="en">Hough transform</span><span class="zh">霍夫轉換</span></th><td><span class="en">Model, cell size, peak threshold</span><span class="zh">模型、格子大小、峰值閾值</span></td><td><span class="en">Yes, through the model</span><span class="zh">是，透過模型</span></td><td><span class="en">Shape unknown, much clutter</span><span class="zh">形狀未知、雜亂點過多</span></td></tr>
+</tbody></table></div>
+<p class="en">All of them share one limit. They group pixels by appearance, but they do not know what a “sofa” is. A white cushion on a white wall is one region for every method in the table. Naming regions, and separating them when appearance does not help, requires learning from examples: continue with <a href="10-deep-segmentation.html">Chapter 10</a> and <a href="../assignments/hw4.html">HW4</a>.</p>
+<p class="zh">這些方法有一個共同的限制：它們依外觀把像素分組，卻不知道什麼是「沙發」。對表中的每一種方法而言，白牆前的白色靠墊就是同一個區域。要為區域命名，或在外觀無法區分時把它們分開，就必須從範例中學習：請繼續閱讀<a href="10-deep-segmentation.html">第 10 章</a>與<a href="../assignments/hw4.html">HW4</a>。</p>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: Otsu by hand, then k-means</span><span class="zh">手算例題：先做 Otsu，再做 k-means</span></h2>
+<p class="en">A tiny image has 20 pixels and 8 grey levels. We look for the best threshold and check every step with the identity from Section 8.3.</p>
+<p class="zh">一張小影像有 20 個像素、8 個灰階。我們要找出最佳閾值，並用第 8.3 節的恆等式檢查每一步。</p>
+<div class="grids"><div><p class="en">Grey level $i$ (first row) and pixel count $n_i$ (second row)</p>
+<p class="zh">灰階 $i$（第一列）與像素數 $n_i$（第二列）</p><table class="grid-table"><tbody><tr><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr><tr><td class="hot">2</td><td class="hot">4</td><td class="hot">3</td><td class="hot">1</td><td>0</td><td>2</td><td>5</td><td>3</td></tr></tbody></table></div></div>
+<ol class="algo">
+<li><p class="en"><b>Whole image.</b> $\sum i\,n_i=74$, so $\mu=74/20=3.7$. $\sum i^2n_i=402$, so $\sigma^2=402/20-3.7^2=20.1-13.69=6.41$.</p>
+<p class="zh"><b>整張影像。</b>$\sum i\,n_i=74$，所以 $\mu=74/20=3.7$。$\sum i^2n_i=402$，所以 $\sigma^2=402/20-3.7^2=20.1-13.69=6.41$。</p></li>
+<li><p class="en"><b>Try $t=2$.</b> Class 0 has $2+4+3=9$ pixels with sum $10$, class 1 has 11 with sum $64$. So $w_0=0.45$, $w_1=0.55$, $\mu_0=1.111$, $\mu_1=5.818$ and $\sigma_B^2=0.45\cdot0.55\cdot4.707^2=5.484$.</p>
+<p class="zh"><b>嘗試 $t=2$。</b>類別 0 有 $2+4+3=9$ 個像素，總和 $10$；類別 1 有 11 個，總和 $64$。因此 $w_0=0.45$、$w_1=0.55$、$\mu_0=1.111$、$\mu_1=5.818$，$\sigma_B^2=0.45\cdot0.55\cdot4.707^2=5.484$。</p></li>
+<li><p class="en"><b>Try $t=3$.</b> Ten pixels on each side, $\mu_0=1.3$, $\mu_1=6.1$, and $\sigma_B^2=0.5\cdot0.5\cdot4.8^2=5.76$. This is larger.</p>
+<p class="zh"><b>嘗試 $t=3$。</b>兩側各 10 個像素，$\mu_0=1.3$、$\mu_1=6.1$，$\sigma_B^2=0.5\cdot0.5\cdot4.8^2=5.76$，比較大。</p></li>
+<li><p class="en"><b>Check $t=3$.</b> The class variances are $0.81$ and $0.49$, so $\sigma_W^2=0.5\cdot0.81+0.5\cdot0.49=0.65$. Indeed $0.65+5.76=6.41$.</p>
+<p class="zh"><b>檢查 $t=3$。</b>兩類的變異數為 $0.81$ 與 $0.49$，因此 $\sigma_W^2=0.5\cdot0.81+0.5\cdot0.49=0.65$。果然 $0.65+5.76=6.41$。</p></li>
+</ol>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>$t$</th><th scope="col" data-bi>0</th><th scope="col" data-bi>1</th><th scope="col" data-bi>2</th><th scope="col" data-bi>3</th><th scope="col" data-bi>4</th><th scope="col" data-bi>5</th><th scope="col" data-bi>6</th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>$\sigma_W^2$</th><td data-bi>4.889</td><td data-bi>2.467</td><td data-bi>0.926</td><td data-bi><b>0.650</b></td><td data-bi><b>0.650</b></td><td data-bi>1.640</td><td data-bi>4.488</td></tr>
+<tr><th scope="row" data-bi>$\sigma_B^2$</th><td data-bi>1.521</td><td data-bi>3.943</td><td data-bi>5.484</td><td data-bi><b>5.760</b></td><td data-bi><b>5.760</b></td><td data-bi>4.770</td><td data-bi>1.922</td></tr>
+</tbody></table></div>
+<p class="en">The thresholds $t=3$ and $t=4$ tie because level 4 is empty: both create the same two classes. The answer is $\boxed{t=3}$ if we keep the first maximum.</p>
+<p class="zh">$t=3$ 與 $t=4$ 同分，因為灰階 4 沒有像素，兩者產生相同的兩類。若保留第一個最大值，答案是 $\boxed{t=3}$。</p>
+<h3><span class="en">The same data with 2-means</span><span class="zh">以 2-means 處理同一組資料</span></h3>
+<p class="en">Start with the centres 1 and 4. In one dimension, assigning to the closest centre means cutting at the midpoint.</p>
+<p class="zh">從中心 1 與 4 開始。在一維中，指派給最近的中心就等於在中點切開。</p>
+<ol class="algo">
+<li><p class="en">The midpoint is 2.5, so the groups are the levels up to 2 and from 3 on. New centres: 1.111 and 5.818. $J$ falls from 55 to 18.53.</p>
+<p class="zh">中點為 2.5，因此兩群是灰階 2 以下與 3 以上。新中心為 1.111 與 5.818，$J$ 從 55 降到 18.53。</p></li>
+<li><p class="en">The midpoint is now 3.465, and level 3 changes sides. New centres: 1.3 and 6.1. $J$ falls to 14.15 after the assignment and to 13 after the move.</p>
+<p class="zh">中點變成 3.465，灰階 3 換邊。新中心為 1.3 與 6.1。指派之後 $J$ 降到 14.15，移動之後降到 13。</p></li>
+<li><p class="en">The midpoint is 3.7 and nothing changes. k-means stops with $J=13=20\cdot0.65=N\sigma_W^2$, which is exactly Otsu’s solution.</p>
+<p class="zh">中點為 3.7，不再有變化。k-means 停在 $J=13=20\cdot0.65=N\sigma_W^2$，正是 Otsu 的解。</p></li>
+</ol>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">Two touching balls are covered by one single region, and wall and table are labelled as well. Which task produced this result?</p>
+<p class="zh">兩顆相碰的球被同一個區域涵蓋，牆與桌子也都有標籤。這是哪一種任務的結果？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Instance segmentation</span><span class="zh">實體分割</span></div><div class="why"><span class="en">It would give each ball its own mask and leave the background unlabelled.</span><span class="zh">它會給每顆球各自的遮罩，而且不標記背景。</span></div></li>
+<li><div class="opt"><span class="en">Panoptic segmentation</span><span class="zh">全景分割</span></div><div class="why"><span class="en">It also labels the background, but it keeps the two balls apart.</span><span class="zh">它也會標記背景，但會區分兩顆球。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Semantic segmentation</span><span class="zh">語意分割</span></div><div class="why"><span class="en">Every pixel has a class, but objects of the same class are not distinguished.</span><span class="zh">每個像素都有類別，但不區分同類的個別物體。</span></div></li>
+<li><div class="opt"><span class="en">Object detection</span><span class="zh">物件偵測</span></div><div class="why"><span class="en">It returns boxes, not regions.</span><span class="zh">它回傳的是方框，不是區域。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">An image has total variance 100. At some threshold the within-class variance is 36, $w_0=0.2$ and $w_1=0.8$. How far apart are the class means?</p>
+<p class="zh">某影像的總變異數為 100。在某個閾值下，類內變異數為 36，$w_0=0.2$、$w_1=0.8$。兩類平均值相距多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">8</span><span class="zh">8</span></div><div class="why"><span class="en">$\sqrt{64}=8$ forgets the factor $w_0w_1$.</span><span class="zh">$\sqrt{64}=8$ 忘了因子 $w_0w_1$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">20</span><span class="zh">20</span></div><div class="why"><span class="en">$\sigma_B^2=100-36=64=0.16\,(\mu_0-\mu_1)^2$, so $(\mu_0-\mu_1)^2=400$.</span><span class="zh">$\sigma_B^2=100-36=64=0.16\,(\mu_0-\mu_1)^2$，因此 $(\mu_0-\mu_1)^2=400$。</span></div></li>
+<li><div class="opt"><span class="en">15</span><span class="zh">15</span></div><div class="why"><span class="en">This uses the within-class variance: $\sqrt{36/0.16}=15$.</span><span class="zh">這是用類內變異數計算的結果：$\sqrt{36/0.16}=15$。</span></div></li>
+<li><div class="opt"><span class="en">It cannot be determined.</span><span class="zh">無法決定。</span></div><div class="why"><span class="en">The identity total = within + between is all you need.</span><span class="zh">只需要恆等式「總變異 = 類內 + 類間」。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">Dark text on white paper is thresholded adaptively with $C=0$. The empty margin is full of black speckles. What helps most directly?</p>
+<p class="zh">對白紙黑字做自適應閾值化，取 $C=0$，空白邊緣布滿黑色斑點。最直接的改善方法是什麼？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">Use a positive $C$ with the threshold $m-C$.</span><span class="zh">以 $m-C$ 為閾值，並取正的 $C$。</span></div><div class="why"><span class="en">Then a pixel has to be clearly darker than its surroundings to become black.</span><span class="zh">這樣像素必須明顯比周圍暗，才會變成黑色。</span></div></li>
+<li><div class="opt"><span class="en">Use a negative $C$.</span><span class="zh">取負的 $C$。</span></div><div class="why"><span class="en">The threshold would rise above the paper level and even more paper would turn black.</span><span class="zh">閾值會高於紙張的灰階，更多紙面會變黑。</span></div></li>
+<li><div class="opt"><span class="en">Use a smaller block.</span><span class="zh">使用較小的區塊。</span></div><div class="why"><span class="en">The local mean of a small block follows the noise, so the speckles remain.</span><span class="zh">小區塊的局部平均會跟著雜訊走，斑點仍然存在。</span></div></li>
+<li><div class="opt"><span class="en">Switch to a global Otsu threshold.</span><span class="zh">改用全域 Otsu 閾值。</span></div><div class="why"><span class="en">It would remove the speckles only if the light were even, and that is why an adaptive method was chosen.</span><span class="zh">只有光照均勻時才有效，而採用自適應方法正是因為光照不均。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4" data-multi>
+<div class="quiz-q"><p class="en">Which statements about k-means are true?</p>
+<p class="zh">關於 k-means，哪些敘述正確？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">$J$ never increases from one step to the next.</span><span class="zh">$J$ 從一步到下一步都不會增加。</span></div><div class="why"><span class="en">Both the assignment and the move choose the minimum of their half of the problem.</span><span class="zh">指派與移動各自取得該半邊問題的最小值。</span></div></li>
+<li><div class="opt"><span class="en">It always finds the best clustering.</span><span class="zh">它一定會找到最佳分群。</span></div><div class="why"><span class="en">It can stop in a local minimum, as the unlucky seeds in the demo show.</span><span class="zh">它可能停在局部極小值，如演示中運氣不好的起始點所示。</span></div></li>
+<li data-correct><div class="opt"><span class="en">A different unit for the position changes the result when clustering $(R,G,B,x,y)$.</span><span class="zh">對 $(R,G,B,x,y)$ 分群時，改變位置的單位會改變結果。</span></div><div class="why"><span class="en">Distances add up squared differences of all features, so the units act as weights.</span><span class="zh">距離是所有特徵差的平方和，因此單位就相當於權重。</span></div></li>
+<li><div class="opt"><span class="en">The best $K$ is the one with the smallest $J$.</span><span class="zh">使 $J$ 最小的 $K$ 就是最佳的 $K$。</span></div><div class="why"><span class="en">The minimum of $J$ does not grow with $K$ and reaches 0 when each distinct point has its own centre.</span><span class="zh">$J$ 的最小值不會隨 $K$ 增大；每個相異點各有中心時，$J$ 為 0。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">Two blobs in one dimension have equal weights and $\sigma=1$, with means 2 and 6. What is the responsibility of the first blob for the point $x=3$?</p>
+<p class="zh">一維中有兩個權重相等、$\sigma=1$ 的群，平均值為 2 與 6。對 $x=3$ 這一點，第一群的責任值是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">0.75</span><span class="zh">0.75</span></div><div class="why"><span class="en">That would follow from linear distances 1 and 3. The Gaussian uses squared distances in an exponent.</span><span class="zh">這是用線性距離 1 與 3 推得的；高斯函數則是把平方距離放在指數上。</span></div></li>
+<li><div class="opt"><span class="en">1</span><span class="zh">1</span></div><div class="why"><span class="en">Only k-means gives all or nothing.</span><span class="zh">只有 k-means 才是全有或全無。</span></div></li>
+<li data-correct><div class="opt"><span class="en">About 0.98</span><span class="zh">約 0.98</span></div><div class="why"><span class="en">$\dfrac{e^{-1/2}}{e^{-1/2}+e^{-9/2}}=\dfrac1{1+e^{-4}}\approx0.982$.</span><span class="zh">$\dfrac{e^{-1/2}}{e^{-1/2}+e^{-9/2}}=\dfrac1{1+e^{-4}}\approx0.982$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">A flat mean-shift window of radius 1 is centred on level 5. The histogram has $H(4)=2$, $H(5)=4$, $H(6)=3$. Where does the window go?</p>
+<p class="zh">半徑為 1 的均勻平均移動視窗位於灰階 5。直方圖為 $H(4)=2$、$H(5)=4$、$H(6)=3$。視窗會移到哪裡？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">5.11</span><span class="zh">5.11</span></div><div class="why"><span class="en">$(4\cdot2+5\cdot4+6\cdot3)/(2+4+3)=46/9\approx5.11$.</span><span class="zh">$(4\cdot2+5\cdot4+6\cdot3)/(2+4+3)=46/9\approx5.11$。</span></div></li>
+<li><div class="opt"><span class="en">46</span><span class="zh">46</span></div><div class="why"><span class="en">The sum was not divided by the total weight 9.</span><span class="zh">總和沒有除以總權重 9。</span></div></li>
+<li><div class="opt"><span class="en">It stays at 5, the highest bin.</span><span class="zh">停在 5，因為那是最高的格子。</span></div><div class="why"><span class="en">The window moves to the centre of gravity, not to the highest bin.</span><span class="zh">視窗移往重心，而不是最高的格子。</span></div></li>
+<li><div class="opt"><span class="en">6</span><span class="zh">6</span></div><div class="why"><span class="en">The right neighbour is heavier than the left one, but the shift is only a fraction of a bin.</span><span class="zh">右邊比左邊重，但位移只有一格的一小部分。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">Four nodes form a chain with affinities $a$–$b$: 6, $b$–$c$: 3, $c$–$d$: 2. Which cuts do the two criteria choose?</p>
+<p class="zh">四個節點連成一串，親和度為 $a$–$b$：6、$b$–$c$：3、$c$–$d$：2。兩種準則各選擇哪個切割？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Both separate $d$.</span><span class="zh">兩者都分出 $d$。</span></div><div class="why"><span class="en">For $\{d\}$, $\mathrm{Ncut}=2/2+2/20=1.1$, which is poor.</span><span class="zh">對 $\{d\}$，$\mathrm{Ncut}=2/2+2/20=1.1$，並不好。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The minimum cut separates $d$, the normalised cut separates $\{a,b\}$ from $\{c,d\}$.</span><span class="zh">最小切割分出 $d$，正規化切割則分開 $\{a,b\}$ 與 $\{c,d\}$。</span></div><div class="why"><span class="en">The volumes of $\{a,b\}$ and $\{c,d\}$ are $6+9=15$ and $5+2=7$, so $\mathrm{Ncut}=3/15+3/7\approx0.63$. The cut costs 3 instead of 2, but it is far better balanced.</span><span class="zh">$\{a,b\}$ 與 $\{c,d\}$ 的 volume 為 $6+9=15$ 與 $5+2=7$，因此 $\mathrm{Ncut}=3/15+3/7\approx0.63$。切割代價是 3 而不是 2，但平衡得多。</span></div></li>
+<li><div class="opt"><span class="en">The minimum cut separates $a$, the normalised cut separates $d$.</span><span class="zh">最小切割分出 $a$，正規化切割分出 $d$。</span></div><div class="why"><span class="en">Separating $a$ costs 6, the most expensive single link.</span><span class="zh">分出 $a$ 的代價為 6，是最貴的單一連結。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">After splitting, a program merges only the four children of the same parent. What is the main consequence?</p>
+<p class="zh">分裂之後，程式只合併同一父節點的四個子節點。主要的後果是什麼？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The result has too few regions.</span><span class="zh">結果的區域太少。</span></div><div class="why"><span class="en">The opposite happens: too many remain.</span><span class="zh">恰好相反，會留下太多區域。</span></div></li>
+<li><div class="opt"><span class="en">Nothing changes, because neighbours always share a parent.</span><span class="zh">沒有影響，因為相鄰的方塊一定有相同的父節點。</span></div><div class="why"><span class="en">Two blocks on both sides of the centre line of the image touch, but have different parents.</span><span class="zh">位於影像中線兩側的兩個方塊相接，卻有不同的父節點。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Uniform areas stay divided along block borders.</span><span class="zh">均勻區域仍沿著方塊邊界被切開。</span></div><div class="why"><span class="en">Similar neighbours with different parents are never compared.</span><span class="zh">父節點不同的相似鄰居永遠不會被比較。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q9">
+<div class="quiz-q"><p class="en">You trace an object with intelligent scissors, and the wire suddenly jumps to the outline of a neighbouring object with stronger contrast. What should you do?</p>
+<p class="zh">你用 intelligent scissors 描繪物體時，線條突然跳到對比更強的相鄰物體輪廓上。該怎麼辦？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Raise the threshold of the edge detector.</span><span class="zh">提高邊緣偵測器的閾值。</span></div><div class="why"><span class="en">That removes the weak border you need and keeps the strong one.</span><span class="zh">這會移除你需要的弱邊界，留下強邊界。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Move back to where the wire still follows your object, click to set a new seed there, and continue.</span><span class="zh">退回線條仍貼著目標物的位置，點一下設定新的種子點，再繼續。</span></div><div class="why"><span class="en">The path up to the new seed is fixed, and the shorter remaining path has less chance to escape.</span><span class="zh">到新種子點為止的路徑已固定，剩下較短的路徑也較不容易跑掉。</span></div></li>
+<li><div class="opt"><span class="en">Continue. The path will come back by itself.</span><span class="zh">繼續描繪，路徑會自己回來。</span></div><div class="why"><span class="en">The path is optimal for its cost. As long as the detour is cheaper, it stays.</span><span class="zh">該路徑在其成本下是最佳的；只要繞路較便宜，它就會維持不變。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q10">
+<div class="quiz-q"><p class="en">In a Hough transform for lines you make the cells much smaller. What do you expect on noisy data?</p>
+<p class="zh">在偵測直線的霍夫轉換中，你把格子改得小很多。對含雜訊的資料，預期會如何？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">Lower peaks, more memory and a longer running time.</span><span class="zh">峰值較低、記憶體較多、執行時間較長。</span></div><div class="why"><span class="en">The votes of one line spread over several cells, and there are more cells to fill and to search.</span><span class="zh">同一條線的票分散到多個格子，需要填入與搜尋的格子也更多。</span></div></li>
+<li><div class="opt"><span class="en">Higher peaks and a shorter running time.</span><span class="zh">峰值較高、執行時間較短。</span></div><div class="why"><span class="en">A smaller cell can never collect more votes than a larger one that contains it.</span><span class="zh">小格子收集到的票，不可能比包含它的大格子更多。</span></div></li>
+<li><div class="opt"><span class="en">The result does not depend on the cell size.</span><span class="zh">結果與格子大小無關。</span></div><div class="why"><span class="en">The cell size decides which votes are counted together.</span><span class="zh">格子大小決定哪些票會算在一起。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">Segmentation groups pixels that belong together. Methods use either jumps between regions or similarity within them, in a feature space that you choose.</span><span class="zh">影像分割把彼此相屬的像素分在一起。方法利用區域之間的跳躍，或區域內部的相似性，而特徵空間由你選擇。</span></li>
+<li><span class="en">Otsu’s threshold minimises the within-class variance. Because total = within + between is constant, this equals maximising $w_0w_1(\mu_0-\mu_1)^2$.</span><span class="zh">Otsu 閾值使類內變異數最小。由於「類內 + 類間 = 總變異」為常數，這等同於最大化 $w_0w_1(\mu_0-\mu_1)^2$。</span></li>
+<li><span class="en">When the light changes across the image, use a local threshold: local mean minus $C$.</span><span class="zh">當光照在畫面上變化時，使用局部閾值：局部平均減去 $C$。</span></li>
+<li><span class="en">k-means alternates between assigning points and moving centres. Its objective never rises, but it can stop in a local minimum. Otsu is the exact solution for two clusters of grey levels.</span><span class="zh">k-means 在指派資料點與移動中心之間交替。目標函數不會上升，但可能停在局部極小值。對灰階的兩群問題，Otsu 就是精確解。</span></li>
+<li><span class="en">EM fits a mixture of Gaussians. It gives soft memberships and cluster shapes, and k-means is its limit for equal, round, shrinking blobs.</span><span class="zh">EM 擬合高斯混合模型，給出軟性歸屬與群的形狀；當各群權重相等、呈圓形且寬度趨近於零時，其極限就是 k-means。</span></li>
+<li><span class="en">Mean shift walks uphill on a density estimate, $m(x)=h^2\,\nabla f/f$. The bandwidth decides the number of clusters.</span><span class="zh">平均移動在密度估計上往上爬，$m(x)=h^2\,\nabla f/f$。群數由頻寬決定。</span></li>
+<li><span class="en">The minimum cut favours tiny sets. The normalised cut divides by the volumes, and its relaxed form is solved by the eigenvector of the second smallest eigenvalue.</span><span class="zh">最小切割偏好極小的集合。正規化切割除以 volume，放寬後的問題由第二小特徵值的特徵向量求解。</span></li>
+<li><span class="en">Split and merge needs both steps, and merging must compare regions that touch in the picture.</span><span class="zh">分裂與合併兩個步驟缺一不可，而且合併必須比較在畫面上相接的區域。</span></li>
+<li><span class="en">Intelligent scissors find the cheapest path between points chosen by a person. The Hough transform lets edge points vote for a known shape.</span><span class="zh">Intelligent scissors 在人選定的點之間尋找最便宜的路徑；霍夫轉換讓邊緣點投票給已知的形狀。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Semantic / instance / panoptic segmentation</th><td data-bi lang="zh-Hant">語意／實體／全景分割</td><td><span class="en">Class per pixel / mask per object / both.</span><span class="zh">每像素一個類別／每物體一個遮罩／兩者兼具。</span></td></tr>
+<tr><th scope="row" data-bi>Threshold</th><td data-bi lang="zh-Hant">閾值</td><td><span class="en">Grey level that separates two classes.</span><span class="zh">分開兩類的灰階值。</span></td></tr>
+<tr><th scope="row" data-bi>Histogram, mode</th><td data-bi lang="zh-Hant">直方圖、眾數（峰）</td><td><span class="en">Count of pixels per level; a local peak of it.</span><span class="zh">每個灰階的像素數；其局部峰值。</span></td></tr>
+<tr><th scope="row" data-bi>Within-class variance</th><td data-bi lang="zh-Hant">類內變異數</td><td><span class="en">Weighted average of the variances of the classes.</span><span class="zh">各類變異數的加權平均。</span></td></tr>
+<tr><th scope="row" data-bi>Between-class variance</th><td data-bi lang="zh-Hant">類間變異數</td><td><span class="en">Spread of the class means, $w_0w_1(\mu_0-\mu_1)^2$.</span><span class="zh">各類平均值的分散程度，$w_0w_1(\mu_0-\mu_1)^2$。</span></td></tr>
+<tr><th scope="row" data-bi>Adaptive (local) threshold</th><td data-bi lang="zh-Hant">自適應（局部）閾值</td><td><span class="en">Threshold computed from the neighbourhood of each pixel.</span><span class="zh">由每個像素的鄰域計算的閾值。</span></td></tr>
+<tr><th scope="row" data-bi>Clustering</th><td data-bi lang="zh-Hant">分群</td><td><span class="en">Grouping points by similarity without labels.</span><span class="zh">不靠標籤，依相似性把點分組。</span></td></tr>
+<tr><th scope="row" data-bi>Mixture of Gaussians</th><td data-bi lang="zh-Hant">高斯混合模型</td><td><span class="en">Weighted sum of Gaussian densities.</span><span class="zh">高斯密度的加權和。</span></td></tr>
+<tr><th scope="row" data-bi>Responsibility</th><td data-bi lang="zh-Hant">責任值</td><td><span class="en">Probability that a point came from a given blob.</span><span class="zh">某點來自某一群的機率。</span></td></tr>
+<tr><th scope="row" data-bi>Expectation maximisation (EM)</th><td data-bi lang="zh-Hant">期望最大化（EM）</td><td><span class="en">Alternating estimation of memberships and parameters.</span><span class="zh">交替估計歸屬與參數。</span></td></tr>
+<tr><th scope="row" data-bi>Bandwidth</th><td data-bi lang="zh-Hant">頻寬</td><td><span class="en">Width of the window in mean shift.</span><span class="zh">平均移動中視窗的寬度。</span></td></tr>
+<tr><th scope="row" data-bi>Basin of attraction</th><td data-bi lang="zh-Hant">吸引盆</td><td><span class="en">All starting points that lead to the same mode.</span><span class="zh">通往同一眾數的所有起點。</span></td></tr>
+<tr><th scope="row" data-bi>Affinity</th><td data-bi lang="zh-Hant">親和度</td><td><span class="en">Similarity weight of a link between two pixels.</span><span class="zh">兩像素之間連結的相似權重。</span></td></tr>
+<tr><th scope="row" data-bi>Minimum cut / normalised cut</th><td data-bi lang="zh-Hant">最小切割／正規化切割</td><td><span class="en">Cheapest set of links to remove; the same relative to the volumes.</span><span class="zh">移除代價最低的連結集合；後者再把代價除以各群的 volume。</span></td></tr>
+<tr><th scope="row" data-bi>Quadtree</th><td data-bi lang="zh-Hant">四元樹</td><td><span class="en">Tree whose nodes are blocks with four quarters as children.</span><span class="zh">節點為方塊、子節點為四個象限的樹。</span></td></tr>
+<tr><th scope="row" data-bi>Region adjacency</th><td data-bi lang="zh-Hant">區域相鄰關係</td><td><span class="en">Which regions touch in the picture.</span><span class="zh">哪些區域在畫面上相接。</span></td></tr>
+<tr><th scope="row" data-bi>Live wire / intelligent scissors</th><td data-bi lang="zh-Hant">Live wire／intelligent scissors</td><td><span class="en">Interactive contour that follows the cheapest path.</span><span class="zh">沿最便宜路徑走的互動式輪廓。</span></td></tr>
+<tr><th scope="row" data-bi>Accumulator</th><td data-bi lang="zh-Hant">累加器</td><td><span class="en">Array of votes in the Hough transform.</span><span class="zh">霍夫轉換中儲存票數的陣列。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>N. Otsu. A Threshold Selection Method from Gray-Level Histograms. IEEE Transactions on Systems, Man, and Cybernetics 9(1):62–66, 1979. <a href="https://doi.org/10.1109/TSMC.1979.4310076">doi:10.1109/TSMC.1979.4310076</a></li>
+<li>J. MacQueen. Some methods for classification and analysis of multivariate observations. Fifth Berkeley Symposium on Mathematical Statistics and Probability, vol. 1:281–297, 1967. <a href="https://projecteuclid.org/euclid.bsmsp/1200512992">projecteuclid.org</a></li>
+<li>S. P. Lloyd. Least Squares Quantization in PCM. IEEE Transactions on Information Theory 28(2):129–137, 1982. <a href="https://doi.org/10.1109/TIT.1982.1056489">doi:10.1109/TIT.1982.1056489</a></li>
+<li>D. Arthur and S. Vassilvitskii. k-means++: The Advantages of Careful Seeding. SODA, 1027–1035, 2007. <a href="https://theory.stanford.edu/~sergei/papers/kMeansPP-soda.pdf">PDF</a></li>
+<li>A. P. Dempster, N. M. Laird and D. B. Rubin. Maximum Likelihood from Incomplete Data via the EM Algorithm. Journal of the Royal Statistical Society B 39(1), 1977. <a href="https://doi.org/10.1111/j.2517-6161.1977.tb01600.x">doi:10.1111/j.2517-6161.1977.tb01600.x</a></li>
+<li>K. Fukunaga and L. Hostetler. The Estimation of the Gradient of a Density Function, with Applications in Pattern Recognition. IEEE Transactions on Information Theory 21(1):32–40, 1975. <a href="https://doi.org/10.1109/TIT.1975.1055330">doi:10.1109/TIT.1975.1055330</a></li>
+<li>D. Comaniciu and P. Meer. Mean Shift Analysis and Applications. ICCV, 1197–1203, 1999. <a href="https://doi.org/10.1109/ICCV.1999.790416">doi:10.1109/ICCV.1999.790416</a></li>
+<li>D. Comaniciu and P. Meer. Mean Shift: A Robust Approach Toward Feature Space Analysis. IEEE TPAMI 24(5):603–619, 2002. <a href="https://doi.org/10.1109/34.1000236">doi:10.1109/34.1000236</a></li>
+<li>J. Shi and J. Malik. Normalized Cuts and Image Segmentation. IEEE TPAMI 22(8):888–905, 2000. <a href="https://doi.org/10.1109/34.868688">doi:10.1109/34.868688</a></li>
+<li>Y. Y. Boykov and M.-P. Jolly. Interactive Graph Cuts for Optimal Boundary and Region Segmentation of Objects in N-D Images. ICCV, vol. 1:105–112, 2001. <a href="https://doi.org/10.1109/ICCV.2001.937505">doi:10.1109/ICCV.2001.937505</a></li>
+<li>S. L. Horowitz and T. Pavlidis. Picture Segmentation by a Tree Traversal Algorithm. Journal of the ACM 23(2):368–388, 1976. <a href="https://doi.org/10.1145/321941.321956">doi:10.1145/321941.321956</a></li>
+<li>E. N. Mortensen and W. A. Barrett. Intelligent Scissors for Image Composition. SIGGRAPH, 191–198, 1995. <a href="https://doi.org/10.1145/218380.218442">doi:10.1145/218380.218442</a></li>
+<li>E. W. Dijkstra. A Note on Two Problems in Connexion with Graphs. Numerische Mathematik 1:269–271, 1959. <a href="https://doi.org/10.1007/BF01386390">doi:10.1007/BF01386390</a></li>
+<li>R. O. Duda and P. E. Hart. Use of the Hough Transformation to Detect Lines and Curves in Pictures. Communications of the ACM 15(1):11–15, 1972. <a href="https://doi.org/10.1145/361237.361242">doi:10.1145/361237.361242</a></li>
+<li>A. Kirillov, K. He, R. Girshick, C. Rother and P. Dollár. Panoptic Segmentation. CVPR, 2019. <a href="https://doi.org/10.1109/CVPR.2019.00963">doi:10.1109/CVPR.2019.00963</a></li>
+<li>B. Kerbl, G. Kopanas, T. Leimkühler and G. Drettakis. 3D Gaussian Splatting for Real-Time Radiance Field Rendering. ACM Transactions on Graphics 42(4), 2023. <a href="https://doi.org/10.1145/3592433">doi:10.1145/3592433</a></li>
+<li>R. Szeliski. Computer Vision: Algorithms and Applications, 2nd edition, chapter 7. <a href="https://szeliski.org/Book/">szeliski.org/Book</a></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

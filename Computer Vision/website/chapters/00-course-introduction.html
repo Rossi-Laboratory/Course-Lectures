@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="課程介紹｜電腦視覺">Course Introduction | Computer Vision</title>
+<meta name="description" content="What the course covers, what you need to know first, how it is graded, and how to use this site." data-zh-content="課程內容、先備知識、評量方式，以及如何使用本網站。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('cv.lang');t=localStorage.getItem('cv.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/00-course-introduction.js"></script>
+</head>
+<body data-page="00-course-introduction">
+<main id="main" style="--ch:0">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 0</span><span class="zh">第 0 章</span></p>
+<h1><span class="en">Course Introduction</span><span class="zh">課程介紹</span></h1>
+<p class="en lead">What does this course teach, what should you know before it starts, and how is it graded? This page answers those questions, lets you test your background, and explains the two project reports.</p>
+<p class="zh lead">這門課教什麼？開始之前需要哪些基礎？成績如何計算？本頁回答這些問題，讓你檢查自己的先備知識，並說明專題的兩份報告。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Describe the path of the course from single pixels to models that name, locate and measure objects.</span><span class="zh">說明本課程的脈絡：從單一像素，到能夠命名、定位與量測物體的模型。</span></li>
+<li><span class="en">Check whether your Python, linear algebra, calculus and probability are sufficient, and know what to review.</span><span class="zh">檢查自己的 Python、線性代數、微積分與機率基礎是否足夠，並知道該複習什麼。</span></li>
+<li><span class="en">State how the grade is composed and what the rules on absence, late work and regrading say.</span><span class="zh">說出成績的組成，以及缺席、遲交與複查成績的規定。</span></li>
+<li><span class="en">Plan the project proposal and the final report around the required sections.</span><span class="zh">依照規定的章節規劃專題計畫書與期末報告。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Current information</b>Calendar dates, rooms, office hours, staff contacts and submission links are on E3. They are left out here on purpose.</p>
+<p class="zh"><b>最新資訊</b>日期、教室、辦公時間、聯絡方式與繳交連結請見 E3，本頁刻意不列出。</p></div>
+<div><p class="en"><b>Rules and advice</b>Rules come from the lecture slides. Suggestions by this site are marked “Advice” and are not graded.</p>
+<p class="zh"><b>規定與建議</b>規定出自課程投影片。本網站的建議都標明「建議」，不列入評分。</p></div>
+</div>
+</section>
+
+<section id="about" data-slides="1-4">
+<h2><span class="en">What this course is about</span><span class="zh">這門課在學什麼</span></h2>
+<p class="en">To a computer, a photograph is a table of numbers. Computer vision asks what those numbers say about the world: where one object ends and the next begins, what the objects are, how far away they are, and where the camera stood. The course answers in four steps, and each step uses the results of the one before.</p>
+<p class="zh">對電腦來說，照片只是一張數字表。電腦視覺要問的是，這些數字透露了真實世界的哪些訊息：物體的邊界在哪裡、它們是什麼、距離多遠、相機又在哪裡。本課程分成四個階段來回答，每個階段都以前一階段的結果為基礎。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en" style="white-space:nowrap">Part</span><span class="zh" style="white-space:nowrap">階段</span></th><th scope="col"><span class="en" style="white-space:nowrap">Question</span><span class="zh" style="white-space:nowrap">問題</span></th><th scope="col"><span class="en" style="white-space:nowrap">Chapters</span><span class="zh" style="white-space:nowrap">章節</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Images</span><span class="zh" style="white-space:nowrap">影像</span></th><td><span class="en">How does light become numbers, and how can the numbers be adjusted?</span><span class="zh">光如何變成數字？這些數字又可以如何調整？</span></td><td data-bi><a href="01-introduction.html">1</a>, <a href="02-image-formation.html">2</a>, <a href="03-intensity-transformation.html">3</a></td></tr>
+<tr><th scope="row"><span class="en">Features and geometry</span><span class="zh" style="white-space:nowrap">特徵與幾何</span></th><td><span class="en">Which points and lines can be found reliably, and how do they relate to positions in space?</span><span class="zh">哪些點與線能夠可靠地找到？它們和空間中的位置有什麼關係？</span></td><td data-bi><a href="04-edge-detection.html">4</a>, <a href="05-corner-detection.html">5</a>, <a href="06-line-detection.html">6</a>, <a href="07-camera-calibration.html">7</a></td></tr>
+<tr><th scope="row"><span class="en">Recognition</span><span class="zh" style="white-space:nowrap">辨識</span></th><td><span class="en">Which pixels belong together, and what do they show?</span><span class="zh">哪些像素屬於同一個物體？它們呈現的是什麼？</span></td><td data-bi><a href="08-image-segmentation.html">8</a>, <a href="09-object-detection.html">9</a>, <a href="10-deep-segmentation.html">10</a>, <a href="11-image-classification.html">11</a>, <a href="12-vlm-lmm.html">12</a></td></tr>
+<tr><th scope="row"><span class="en">Depth and applications</span><span class="zh" style="white-space:nowrap">深度與應用</span></th><td><span class="en">How is the third dimension recovered, and where are these methods used?</span><span class="zh">如何還原第三個維度？這些方法又用在哪裡？</span></td><td data-bi><a href="13-3d-vision.html">13</a>, <a href="14-cv-applications.html">14</a></td></tr>
+</tbody></table></div>
+<p class="en">IIAI30013 is a graduate course at the Institute of Artificial Intelligence Innovation, NYCU. You do not need an earlier course in computer vision: the slides ask only for the background described next.</p>
+<p class="zh">IIAI30013 是國立陽明交通大學 Institute of Artificial Intelligence Innovation 的研究所課程。不需要事先修過電腦視覺，投影片只要求下一節所列的基礎。</p>
+</section>
+
+<section id="prerequisites" data-slides="5">
+<h2><span class="en">What you need to know first</span><span class="zh">先備知識</span></h2>
+<p class="en">The slides name three requirements. Each is explained below with a short refresher, the chapters where it returns, and a few questions. The questions are for orientation only. Nothing is recorded or graded.</p>
+<p class="zh">投影片列出三項要求。以下逐項說明，附上簡短複習、之後會用到的章節，以及幾道題目。題目只是讓你了解自己的程度，不會記錄，也不計分。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Requirement on the slides</span><span class="zh" style="white-space:nowrap">要求</span></th><th scope="col"><span class="en">In detail</span><span class="zh" style="white-space:nowrap">具體內容</span></th><th scope="col"><span class="en"><span style="display:inline-block;min-width:7rem">Where it returns</span></span><span class="zh" style="white-space:nowrap"><span style="display:inline-block;min-width:7rem">會用到的章節</span></span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Proficiency in Python</span><span class="zh" style="white-space:nowrap">熟悉 Python</span></th><td><span class="en">All class assignments are in Python. With a lot of programming experience in another language, such as C++, Matlab or JavaScript, you will probably be fine.</span><span class="zh">所有作業都使用 Python。若你有豐富的程式經驗，但用的是其他語言（例如 C++、Matlab 或 JavaScript），應該也沒問題。</span></td><td><span class="en">All four assignments</span><span class="zh">四份作業</span></td></tr>
+<tr><th scope="row"><span class="en">College calculus and linear algebra</span><span class="zh" style="white-space:nowrap">大學微積分<br>與線性代數</span></th><td><span class="en">Be comfortable taking derivatives, and understand matrix and vector operations and notation.</span><span class="zh">能熟練地求導數，並理解矩陣與向量的運算和記號。</span></td><td><span class="en">Derivatives<br><span style="white-space:nowrap">Chapters <a href="04-edge-detection.html">4</a>, <a href="05-corner-detection.html">5</a>, <a href="07-camera-calibration.html">7</a>, <a href="11-image-classification.html">11</a></span><br>Matrices<br><span style="white-space:nowrap">Chapters <a href="05-corner-detection.html">5</a>, <a href="07-camera-calibration.html">7</a>, <a href="11-image-classification.html">11</a>, <a href="13-3d-vision.html">13</a></span></span><span class="zh">導數<br><span style="white-space:nowrap">第 <a href="04-edge-detection.html">4</a>、<a href="05-corner-detection.html">5</a>、<a href="07-camera-calibration.html">7</a>、<a href="11-image-classification.html">11</a> 章</span><br>矩陣<br><span style="white-space:nowrap">第 <a href="05-corner-detection.html">5</a>、<a href="07-camera-calibration.html">7</a>、<a href="11-image-classification.html">11</a>、<a href="13-3d-vision.html">13</a> 章</span></span></td></tr>
+<tr><th scope="row"><span class="en">Basic probability and statistics</span><span class="zh" style="white-space:nowrap">基礎機率<br>與統計</span></th><td><span class="en">Know the basics of probability, Gaussian distributions, mean, standard deviation and so on.</span><span class="zh">了解機率、高斯分布、平均值、標準差等基本概念。</span></td><td><span class="en">Histograms<br><span style="white-space:nowrap">Chapter <a href="03-intensity-transformation.html">3</a></span><br>Gaussian smoothing<br><span style="white-space:nowrap">Chapter <a href="04-edge-detection.html">4</a></span><br>Class probabilities<br><span style="white-space:nowrap">Chapter <a href="11-image-classification.html">11</a></span></span><span class="zh">直方圖<br><span style="white-space:nowrap">第 <a href="03-intensity-transformation.html">3</a> 章</span><br>高斯平滑<br><span style="white-space:nowrap">第 <a href="04-edge-detection.html">4</a> 章</span><br>類別機率<br><span style="white-space:nowrap">第 <a href="11-image-classification.html">11</a> 章</span></span></td></tr>
+</tbody></table></div>
+
+<h3><span class="en">Python: images are arrays</span><span class="zh">Python：影像就是陣列</span></h3>
+<p class="en">The slides do not define “proficiency”. Our advice: be able to write functions and loops, read an error message, and use NumPy arrays without looking up every step. The one habit to learn early is the index order. A formula writes a pixel as $f(x,y)$ with $x$ first. An array is indexed <em>row first</em>, so the same pixel is <code style="white-space:nowrap">img[y, x]</code>.</p>
+<p class="zh">投影片沒有說明要熟悉到什麼程度。本網站的建議是：能寫函式與迴圈、看懂錯誤訊息，並能順手使用 NumPy 陣列。最需要及早養成的習慣是索引順序：公式把像素寫成 $f(x,y)$，$x$ 在前；陣列則是<em>列（row）在前</em>，所以同一個像素要寫成 <code>img[y, x]</code>。</p>
+<figure class="fig" id="fig-array"><div class="fig-row" style="--min:18rem;max-width:30rem"><div>
+<svg viewBox="0 0 340 206" role="img" aria-label="A 3 by 5 grid of grey values. The entry in row 1, column 3 is highlighted." data-zh-aria-label="3 列 5 行的灰階數值，標示出第 1 列、第 3 行的元素"><rect class="f-panel box" x="92" y="58" width="48" height="38"/><text class="t-mid" x="116" y="82" data-bi>12</text><rect class="f-panel box" x="140" y="58" width="48" height="38"/><text class="t-mid" x="164" y="82" data-bi>15</text><rect class="f-panel box" x="188" y="58" width="48" height="38"/><text class="t-mid" x="212" y="82" data-bi>90</text><rect class="f-panel box" x="236" y="58" width="48" height="38"/><text class="t-mid" x="260" y="82" data-bi>200</text><rect class="f-panel box" x="284" y="58" width="48" height="38"/><text class="t-mid" x="308" y="82" data-bi>210</text><rect class="f-panel box" x="92" y="96" width="48" height="38"/><text class="t-mid" x="116" y="120" data-bi>14</text><rect class="f-panel box" x="140" y="96" width="48" height="38"/><text class="t-mid" x="164" y="120" data-bi>60</text><rect class="f-panel box" x="188" y="96" width="48" height="38"/><text class="t-mid" x="212" y="120" data-bi>180</text><rect class="s-2 box" x="236" y="96" width="48" height="38"/><text class="t-mid t-b" x="260" y="120" data-bi>205</text><rect class="f-panel box" x="284" y="96" width="48" height="38"/><text class="t-mid" x="308" y="120" data-bi>90</text><rect class="f-panel box" x="92" y="134" width="48" height="38"/><text class="t-mid" x="116" y="158" data-bi>50</text><rect class="f-panel box" x="140" y="134" width="48" height="38"/><text class="t-mid" x="164" y="158" data-bi>170</text><rect class="f-panel box" x="188" y="134" width="48" height="38"/><text class="t-mid" x="212" y="158" data-bi>208</text><rect class="f-panel box" x="236" y="134" width="48" height="38"/><text class="t-mid" x="260" y="158" data-bi>95</text><rect class="f-panel box" x="284" y="134" width="48" height="38"/><text class="t-mid" x="308" y="158" data-bi>20</text><text class="t-mid t-dim" x="116" y="50" data-bi>0</text><text class="t-mid t-dim" x="164" y="50" data-bi>1</text><text class="t-mid t-dim" x="212" y="50" data-bi>2</text><text class="t-mid t-2 t-b" x="260" y="50" data-bi>3</text><text class="t-mid t-dim" x="308" y="50" data-bi>4</text><text class="t-end t-dim" x="82" y="82" data-bi>0</text><text class="t-end t-2 t-b" x="82" y="120" data-bi>1</text><text class="t-end t-dim" x="82" y="158" data-bi>2</text><path class="ln-dim" d="M92 24H330M324 20.500L330 24L324 27.500"/><text class="en t-sm" x="92" y="16">column index, x to the right</text><text class="zh t-sm" x="92" y="16">行（column）索引，x 向右</text><path class="ln-dim" d="M58 58V166M54.500 160L58 166L61.500 160"/><g class="en"><text class="t-sm t-end" x="50" y="92">row</text><text class="t-sm t-end" x="50" y="108">index,</text><text class="t-sm t-end" x="50" y="124">y down</text></g><g class="zh"><text class="t-sm t-end" x="50" y="92">列索引</text><text class="t-sm t-end" x="50" y="108">（row）</text><text class="t-sm t-end" x="50" y="124">y 向下</text></g><text class="t-2 t-b" x="92" y="196" data-bi>img[1, 3] = 205</text></svg>
+</div></div><figcaption><span class="en">A tiny grey image as an array. The first index picks the row and the second picks the column, so the pixel at $(x,y)=(3,1)$ is <code>img[1, 3]</code>.</span><span class="zh">以陣列表示的小型灰階影像。第一個索引選列（row），第二個索引選行（column），因此位於 $(x,y)=(3,1)$ 的像素是 <code>img[1, 3]</code>。</span></figcaption></figure>
+<p class="en">Read this program and predict each output before you look at the comment.</p>
+<p class="zh">閱讀以下程式，先預測每個 <code>print</code> 的輸出，再看註解。</p>
+<pre><code>import numpy as np
+
+img = np.array([[10, 20, 30],
+                [40, 50, 60]], dtype=np.uint8)
+
+print(img.shape)      # (2, 3)       2 rows, 3 columns
+print(img[0, 2])      # 30           row 0, column 2
+print(img[1])         # [40 50 60]   the whole of row 1
+print(img[:, 1])      # [20 50]      the whole of column 1
+print(img.mean())     # 35.0
+</code></pre>
+<div class="warn"><h4><span class="en">8-bit numbers wrap around</span><span class="zh">8 位元整數會溢位</span></h4>
+<p class="en">Images are often stored as <code>uint8</code>, which holds only 0 to 255. Adding two such arrays wraps past 255 without a warning: 250 + 10 becomes 4. Convert to floating point before doing arithmetic, for example with <code>img.astype(float)</code>.</p>
+<p class="zh">影像常以 <code>uint8</code> 儲存，只能表示 0 到 255。兩個 <code>uint8</code> 陣列相加，超過 255 時會從 0 重新算起，而且不會有警告：250 + 10 會變成 4。做算術之前，請先轉成浮點數，例如 <code>img.astype(float)</code>。</p>
+</div>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">A colour image has shape <code>(480, 640, 3)</code> with channels in the order red, green, blue. Which expression is the green value at $x=100$, $y=20$?</p>
+<p class="zh">某彩色影像的 shape 為 <code>(480, 640, 3)</code>，通道順序是紅、綠、藍。哪個式子是 $x=100$、$y=20$ 的綠色值？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en"><code>img[100, 20, 1]</code></span><span class="zh"><code>img[100, 20, 1]</code></span></div><div class="why"><span class="en">This puts $x$ first. It is a valid index, so Python gives no error, but it reads the pixel at $x=20$, $y=100$.</span><span class="zh">這是把 $x$ 放在前面。索引在合法範圍內，所以 Python 不會報錯，但讀到的是 $x=20$、$y=100$ 的像素。</span></div></li>
+<li data-correct><div class="opt"><span class="en"><code>img[20, 100, 1]</code></span><span class="zh"><code>img[20, 100, 1]</code></span></div><div class="why"><span class="en">Row 20, column 100, channel 1. Counting starts at 0, so channel 1 is green.</span><span class="zh">第 20 列、第 100 行、通道 1。編號從 0 開始，所以通道 1 是綠色。</span></div></li>
+<li><div class="opt"><span class="en"><code>img[20, 100, 2]</code></span><span class="zh"><code>img[20, 100, 2]</code></span></div><div class="why"><span class="en">The position is right, but channel 2 is blue.</span><span class="zh">位置正確，但通道 2 是藍色。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en"><code>a</code> and <code>b</code> are <code>uint8</code> arrays that contain 200 and 100 at the same position. What does <code>a + b</code> contain there?</p>
+<p class="zh"><code>a</code> 與 <code>b</code> 都是 <code>uint8</code> 陣列，在同一位置的值分別是 200 與 100。<code>a + b</code> 在該位置的值是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">300</span><span class="zh">300</span></div><div class="why"><span class="en">That is the mathematical sum, but the result is again <code>uint8</code>, whose largest value is 255.</span><span class="zh">數學上的和是 300，但結果仍是 <code>uint8</code>，最大只能到 255。</span></div></li>
+<li><div class="opt"><span class="en">255</span><span class="zh">255</span></div><div class="why"><span class="en">NumPy does not stop at the largest value. Some image libraries offer an addition that does.</span><span class="zh">NumPy 不會停在最大值；有些影像函式庫另外提供會停在最大值的加法。</span></div></li>
+<li data-correct><div class="opt"><span class="en">44</span><span class="zh">44</span></div><div class="why"><span class="en">The result wraps around: 300 − 256 = 44. A bright pixel has become dark.</span><span class="zh">結果會溢位：300 − 256 = 44。原本很亮的像素變暗了。</span></div></li>
+</ul>
+</div>
+
+<h3><span class="en">Linear algebra: a matrix is a map</span><span class="zh">線性代數：矩陣是一種對應</span></h3>
+<p class="en">A product $A\mathbf x$ can be computed row by row, but it is easier to understand by columns. The entries of $\mathbf x$ say how much of each column of $A$ to add:</p>
+<p class="zh">乘積 $A\mathbf x$ 可以逐列計算，但用行向量（column）來理解更直觀：$\mathbf x$ 的各個分量，表示 $A$ 的每一行要取多少再相加。</p>
+<div class="eq">$$A\mathbf x=\begin{bmatrix}a_{11}&amp;a_{12}\\a_{21}&amp;a_{22}\end{bmatrix}\begin{bmatrix}x_1\\x_2\end{bmatrix}=x_1\begin{bmatrix}a_{11}\\a_{21}\end{bmatrix}+x_2\begin{bmatrix}a_{12}\\a_{22}\end{bmatrix}$$</div>
+<p class="en">Three further ideas are used throughout. The <em>determinant</em> $\det A=a_{11}a_{22}-a_{12}a_{21}$ gives, without its sign, the factor by which areas grow; the sign tells whether the plane is mirrored. If it is zero, the plane is flattened onto a line or a point and $A$ has no inverse. An <em>eigenvector</em> is a non-zero vector whose direction line does not change, $A\mathbf v=\lambda\mathbf v$, and the <em>eigenvalue</em> $\lambda$ is its stretch factor.</p>
+<p class="zh">另外三個概念會不斷用到。<em>行列式</em> $\det A=a_{11}a_{22}-a_{12}a_{21}$ 的絕對值是面積放大的倍數，正負號表示平面是否翻面；若為零，整個平面會被壓成一條線或一個點，$A$ 就沒有反矩陣。<em>特徵向量</em>是所在直線方向不變的非零向量，滿足 $A\mathbf v=\lambda\mathbf v$；<em>特徵值</em> $\lambda$ 則是它的伸縮倍數。</p>
+<div data-demo="intro0-matrix">
+<p class="demo-fallback en">Interactive figure: a 2 × 2 matrix moves a grid, a unit square and a vector. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以 2 × 2 矩陣轉換網格、單位正方形與向量。需要啟用 JavaScript。</p>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">What is $\begin{bmatrix}2&amp;1\\1&amp;2\end{bmatrix}\begin{bmatrix}1\\-1\end{bmatrix}$, and what does the answer show?</p>
+<p class="zh">$\begin{bmatrix}2&amp;1\\1&amp;2\end{bmatrix}\begin{bmatrix}1\\-1\end{bmatrix}$ 等於多少？這個結果說明了什麼？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">$(1,-1)$, so this vector is an eigenvector with eigenvalue 1.</span><span class="zh">$(1,-1)$，所以這個向量是特徵值為 1 的特徵向量。</span></div><div class="why"><span class="en">$2-1=1$ and $1-2=-1$. The output equals the input, so $\lambda=1$. You can check it in the demo above.</span><span class="zh">$2-1=1$、$1-2=-1$，輸出等於輸入，因此 $\lambda=1$。可以在上方的互動圖中驗證。</span></div></li>
+<li><div class="opt"><span class="en">$(3,3)$, so this vector is an eigenvector with eigenvalue 3.</span><span class="zh">$(3,3)$，所以這個向量是特徵值為 3 的特徵向量。</span></div><div class="why"><span class="en">That is the product with $(1,1)$. The minus sign was lost.</span><span class="zh">這是與 $(1,1)$ 相乘的結果，漏掉了負號。</span></div></li>
+<li><div class="opt"><span class="en">$(2,-2)$, so the matrix doubles every vector.</span><span class="zh">$(2,-2)$，所以矩陣會把每個向量放大兩倍。</span></div><div class="why"><span class="en">Only the diagonal entries were used. The ones off the diagonal also contribute.</span><span class="zh">這樣只用到對角線上的元素，對角線以外的 1 也要計入。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4" data-multi>
+<div class="quiz-q"><p class="en">$A$ is a $3\times4$ matrix and $\mathbf x$ is a column vector with 4 entries. Which products are defined?</p>
+<p class="zh">$A$ 是 $3\times4$ 矩陣，$\mathbf x$ 是有 4 個分量的行向量（column vector）。哪些乘積有定義？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">$A\mathbf x$</span><span class="zh">$A\mathbf x$</span></div><div class="why"><span class="en">$(3\times4)(4\times1)$ gives a vector with 3 entries. Camera projection has exactly this shape.</span><span class="zh">$(3\times4)(4\times1)$ 得到有 3 個分量的向量。相機投影正是這種形式。</span></div></li>
+<li><div class="opt"><span class="en">$AA$</span><span class="zh">$AA$</span></div><div class="why"><span class="en">$(3\times4)(3\times4)$: the inner sizes 4 and 3 differ.</span><span class="zh">$(3\times4)(3\times4)$：內側的 4 與 3 不相等。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$A\T A$</span><span class="zh">$A\T A$</span></div><div class="why"><span class="en">$(4\times3)(3\times4)$ gives a symmetric $4\times4$ matrix. It appears in every least-squares problem.</span><span class="zh">$(4\times3)(3\times4)$ 得到對稱的 $4\times4$ 矩陣，最小平方問題中一定會出現。</span></div></li>
+<li><div class="opt"><span class="en">$\mathbf x\T A$</span><span class="zh">$\mathbf x\T A$</span></div><div class="why"><span class="en">$(1\times4)(3\times4)$: the inner sizes 4 and 3 differ. $\mathbf x\T A\T$ would work.</span><span class="zh">$(1\times4)(3\times4)$：內側的 4 與 3 不相等。改成 $\mathbf x\T A\T$ 才有定義。</span></div></li>
+</ul>
+</div>
+
+<h3><span class="en">Calculus: the gradient points uphill</span><span class="zh">微積分：梯度指向上升最快的方向</span></h3>
+<p class="en">A grey image can be seen as a function $f(x,y)$, a landscape whose height is the brightness. The gradient collects the two partial derivatives. The rate of change in a direction $\theta$ is then a dot product:</p>
+<p class="zh">灰階影像可以看成函數 $f(x,y)$，也就是以亮度為高度的地形。梯度由兩個偏導數組成，沿方向 $\theta$ 的變化率則是一個內積：</p>
+<div class="eq">$$\nabla f=\left(\frac{\partial f}{\partial x},\frac{\partial f}{\partial y}\right),\qquad f_\theta=\frac{\partial f}{\partial x}\cos\theta+\frac{\partial f}{\partial y}\sin\theta=\norm{\nabla f}\cos(\theta-\theta_{\nabla})$$</div>
+<p class="en">Here $\theta_{\nabla}$ is the direction of the gradient. The cosine is largest when the two directions agree, so the gradient points along the steepest ascent and its length is the slope there. An image is known only at whole pixels, so the derivative must be estimated from neighbours, for example by the central difference:</p>
+<p class="zh">其中 $\theta_{\nabla}$ 是梯度的方向。兩個方向一致時餘弦值最大，因此梯度指向上升最快的方向，長度就是該處的斜率。影像只在整數像素位置有值，所以導數必須由鄰近像素估計，例如使用中央差分：</p>
+<div class="eq">$$\frac{\partial f}{\partial x}\approx\frac{f(x+h,y)-f(x-h,y)}{2h}$$</div>
+<div data-demo="intro0-gradient">
+<p class="demo-fallback en">Interactive figure: the gradient of a brightness function, its contour lines and the rate of change in every direction. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：亮度函數的梯度、等高線，以及各方向的變化率。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Turn the gradient around and it points downhill. That is how most models in the second half of the course are trained: <a href="11-image-classification.html">a loss (or cost) function</a> is lowered by many small steps against its gradient, $\mathbf w\leftarrow\mathbf w-\eta\nabla f(\mathbf w)$. The step size $\eta$ decides whether this works. The next demo uses $f(x,y)=\tfrac12(x^2+c\,y^2)$, for which one step multiplies $x$ by $1-\eta$ and $y$ by $1-\eta c$. Both factors must lie between $-1$ and $1$.</p>
+<p class="zh">把梯度反過來，就指向下坡。課程後半的模型大多這樣訓練：沿著負梯度方向走許多小步，逐漸降低<a href="11-image-classification.html">損失函數（或稱成本函數）</a>，也就是 $\mathbf w\leftarrow\mathbf w-\eta\nabla f(\mathbf w)$。能否成功取決於步長 $\eta$。下面的互動圖使用 $f(x,y)=\tfrac12(x^2+c\,y^2)$，每走一步，$x$ 會乘上 $1-\eta$，$y$ 會乘上 $1-\eta c$，兩個倍數都必須介於 $-1$ 與 $1$ 之間。</p>
+<div data-demo="intro0-descent">
+<p class="demo-fallback en">Interactive figure: gradient descent on a quadratic function for different step sizes. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以不同步長在二次函數上執行梯度下降。需要啟用 JavaScript。</p>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">What is the gradient of $f(x,y)=x^2+3xy$ at $(1,2)$?</p>
+<p class="zh">$f(x,y)=x^2+3xy$ 在 $(1,2)$ 的梯度是什麼？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">$(2,3)$</span><span class="zh">$(2,3)$</span></div><div class="why"><span class="en">The second entry is right. The first lost a term: the derivative of $3xy$ with respect to $x$ is $3y=6$.</span><span class="zh">第二個分量正確，但第一個漏了一項：$3xy$ 對 $x$ 的導數是 $3y=6$。</span></div></li>
+<li><div class="opt"><span class="en">$7$</span><span class="zh">$7$</span></div><div class="why"><span class="en">7 is the value of the function. The gradient is a vector.</span><span class="zh">7 是函數值；梯度是向量。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$(8,3)$</span><span class="zh">$(8,3)$</span></div><div class="why"><span class="en">$\partial f/\partial x=2x+3y=8$ and $\partial f/\partial y=3x=3$.</span><span class="zh">$\partial f/\partial x=2x+3y=8$，$\partial f/\partial y=3x=3$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">A model predicts $wx$ and its error is $L(w)=(wx-y)^2$. What is $dL/dw$?</p>
+<p class="zh">某模型的預測值為 $wx$，誤差為 $L(w)=(wx-y)^2$。$dL/dw$ 是什麼？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">$2(wx-y)$</span><span class="zh">$2(wx-y)$</span></div><div class="why"><span class="en">The outer derivative is right, but the chain rule also needs the derivative of the inside, which is $x$.</span><span class="zh">外層的導數正確，但依連鎖律還要乘上內層的導數 $x$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$2x(wx-y)$</span><span class="zh">$2x(wx-y)$</span></div><div class="why"><span class="en">Chain rule: outer derivative $2(wx-y)$ times inner derivative $x$. <a href="11-image-classification.html">Backpropagation</a> repeats this step through many layers.</span><span class="zh">連鎖律：外層導數 $2(wx-y)$ 乘上內層導數 $x$。<a href="11-image-classification.html">反向傳播</a>就是把這個步驟套用到許多層。</span></div></li>
+<li><div class="opt"><span class="en">$2w(wx-y)$</span><span class="zh">$2w(wx-y)$</span></div><div class="why"><span class="en">This is the derivative with respect to $x$. Here $x$ is data and $w$ is the variable.</span><span class="zh">這是對 $x$ 的導數。此處 $x$ 是資料，變數是 $w$。</span></div></li>
+</ul>
+</div>
+
+<h3><span class="en">Probability: values scatter around a mean</span><span class="zh">機率：數值會散布在平均值附近</span></h3>
+<p class="en">Photograph the same grey wall several times and one pixel will not give the same value each time. The Gaussian (normal) distribution is the usual model for such scatter. It has two parameters, the mean $\mu$ and the standard deviation $\sigma$:</p>
+<p class="zh">對同一面灰牆拍好幾次，同一個像素的值每次都不太一樣。這種散布通常以高斯（常態）分布描述，它有兩個參數：平均值 $\mu$ 與標準差 $\sigma$。</p>
+<div class="eq">$$p(v)=\frac{1}{\sigma\sqrt{2\pi}}\exp\!\left(-\frac{(v-\mu)^2}{2\sigma^2}\right)$$</div>
+<p class="en">About 68% of the values fall within one $\sigma$ of the mean, 95% within two and 99.7% within three. From $n$ samples the parameters are estimated by</p>
+<p class="zh">約 68% 的數值落在平均值 $\pm\sigma$ 之內，95% 落在 $\pm2\sigma$ 之內，99.7% 落在 $\pm3\sigma$ 之內。由 $n$ 個樣本估計這兩個參數的公式是</p>
+<div class="eq">$$\bar v=\frac1n\sum_{i=1}^n v_i,\qquad s=\sqrt{\frac{1}{n-1}\sum_{i=1}^n(v_i-\bar v)^2}$$</div>
+<p class="en">Note that <code>np.std(v)</code> divides by $n$; write <code>np.std(v, ddof=1)</code> for the formula above. The sample mean is itself uncertain. For independent samples its standard deviation is $\sigma/\sqrt n$, which is why averaging reduces noise.</p>
+<p class="zh">請注意 <code>np.std(v)</code> 除以 $n$；若要使用上式，請寫 <code>np.std(v, ddof=1)</code>。樣本平均值本身也有不確定性：對獨立樣本而言，它的標準差是 $\sigma/\sqrt n$，這就是取平均能降低雜訊的原因。</p>
+<div data-demo="intro0-gaussian">
+<p class="demo-fallback en">Interactive figure: random samples from a Gaussian with adjustable mean and standard deviation. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：由可調整平均值與標準差的高斯分布隨機抽樣。需要啟用 JavaScript。</p>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">A sensor reads 100 on average with $\sigma=10$, and the noise is Gaussian and independent. You average 4 readings. What is the standard deviation of the average?</p>
+<p class="zh">某感測器的平均讀數為 100，$\sigma=10$，雜訊為獨立的高斯雜訊。將 4 次讀數取平均，這個平均值的標準差是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">10</span><span class="zh">10</span></div><div class="why"><span class="en">That is the scatter of a single reading.</span><span class="zh">這是單次讀數的散布程度。</span></div></li>
+<li><div class="opt"><span class="en">2.5</span><span class="zh">2.5</span></div><div class="why"><span class="en">This divides by $n$. The variance is divided by $n=4$, the standard deviation by $\sqrt n=2$.</span><span class="zh">這是除以 $n$。變異數才是除以 $n=4$，標準差要除以 $\sqrt n=2$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">5</span><span class="zh">5</span></div><div class="why"><span class="en">$\sigma/\sqrt n=10/\sqrt4=5$. To halve it again you need 16 readings.</span><span class="zh">$\sigma/\sqrt n=10/\sqrt4=5$。若要再減半，需要 16 次讀數。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">One part in 100 is defective. An inspection system raises an alarm for 90% of defective parts and, by mistake, for 10% of good parts. It raises an alarm. How likely is the part to be defective?</p>
+<p class="zh">每 100 個零件中有 1 個是瑕疵品。某檢查系統對 90% 的瑕疵品發出警報，也會對 10% 的良品誤發警報。現在警報響了，該零件是瑕疵品的機率約為多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">90%</span><span class="zh">90%</span></div><div class="why"><span class="en">90% is the chance of an alarm given a defect. The question asks for the reverse.</span><span class="zh">90% 是「有瑕疵時發出警報」的機率，題目問的是反過來的條件機率。</span></div></li>
+<li data-correct><div class="opt"><span class="en">about 8%</span><span class="zh">約 8%</span></div><div class="why"><span class="en">Of 1000 parts, 10 are defective and give 9 alarms; 990 are good and give 99 alarms. So $9/(9+99)=8.3\%$. Rare objects make false alarms dominate.</span><span class="zh">1000 個零件中，10 個瑕疵品產生 9 次警報，990 個良品產生 99 次警報，因此機率為 $9/(9+99)=8.3\%$。目標很罕見時，誤報會占大多數。</span></div></li>
+<li><div class="opt"><span class="en">1%</span><span class="zh">1%</span></div><div class="why"><span class="en">1% was the chance before the alarm. The alarm raises it.</span><span class="zh">1% 是警報響起前的機率，警報會使它提高。</span></div></li>
+</ul>
+</div>
+<div class="note"><h4><span class="en">Advice: reading your result</span><span class="zh">建議：如何看待自己的結果</span></h4>
+<p class="en">If one question went wrong, read its explanation and repeat the demo above it. If a whole topic was unfamiliar, review it before the chapter that uses it; the table at the start of this section shows which one. Appendix A of the Szeliski textbook covers linear algebra and Appendix B covers Bayesian modelling.</p>
+<p class="zh">如果只錯一題，看完說明後再操作一次該題上方的互動圖即可。如果整個主題都很陌生，請在用到它的章節之前先複習，本節開頭的表格列出了對應的章節。Szeliski 教科書的附錄 A 是線性代數，附錄 B 是貝氏模型。</p>
+</div>
+</section>
+
+<section id="grading" data-slides="6-7">
+<h2><span class="en">How the course is graded</span><span class="zh">評量方式</span></h2>
+<figure class="fig" id="fig-weights"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 720 128" role="img" aria-label="Bar divided into assignments 40 percent, midterm report 20 percent and final project 40 percent" data-zh-aria-label="長條圖：作業 40%、期中報告 20%、期末專題 40%"><rect class="s-1" x="11" y="34" width="278" height="50"/><rect class="f-1" x="11" y="34" width="278" height="5"/><text class="t-lg t-b" x="22" y="67" data-bi>40%</text><text class="en t-b" x="12" y="24">Assignments</text><text class="zh t-b" x="12" y="24">作業</text><g class="en"><text class="t-sm t-dim" x="12" y="104">programming assignments,</text><text class="t-sm t-dim" x="12" y="120">literature reviews, etc.</text></g><g class="zh"><text class="t-sm t-dim" x="12" y="104">程式作業、文獻回顧報告等</text></g><rect class="s-2" x="291" y="34" width="138" height="50"/><rect class="f-2" x="291" y="34" width="138" height="5"/><text class="t-lg t-b" x="302" y="67" data-bi>20%</text><text class="en t-b" x="292" y="24">Midterm report</text><text class="zh t-b" x="292" y="24">期中報告</text><g class="en"><text class="t-sm t-dim" x="292" y="104">project proposal</text><text class="t-sm t-dim" x="292" y="120"></text></g><g class="zh"><text class="t-sm t-dim" x="292" y="104">專題計畫書</text></g><rect class="s-3" x="431" y="34" width="278" height="50"/><rect class="f-3" x="431" y="34" width="278" height="5"/><text class="t-lg t-b" x="442" y="67" data-bi>40%</text><text class="en t-b" x="432" y="24">Final project</text><text class="zh t-b" x="432" y="24">期末專題</text><g class="en"><text class="t-sm t-dim" x="432" y="104">research report and</text><text class="t-sm t-dim" x="432" y="120">working implementation</text></g><g class="zh"><text class="t-sm t-dim" x="432" y="104">研究報告與實作</text></g></svg>
+</div><figcaption><span class="en">The three graded parts. One point is subtracted for each absence.</span><span class="zh">三個計分項目。每缺席一次扣 1 分。</span></figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en" style="white-space:nowrap">Part</span><span class="zh" style="white-space:nowrap">項目</span></th><th scope="col"><span class="en" style="white-space:nowrap">Weight</span><span class="zh" style="white-space:nowrap">比重</span></th><th scope="col"><span class="en">What the slides ask for</span><span class="zh" style="white-space:nowrap">投影片的規定</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Assignments</span><span class="zh" style="white-space:nowrap">作業</span></th><td data-bi>40%</td><td><span class="en">Programming assignments, literature review reports, etc. This site has guides for the four programming assignments: <a href="../assignments/hw1.html">HW1</a>, <a href="../assignments/hw2.html">HW2</a>, <a href="../assignments/hw3.html">HW3</a>, <a href="../assignments/hw4.html">HW4</a>. For anything else, see E3.</span><span class="zh">包括程式作業、文獻回顧報告等。本網站提供四份程式作業的說明：<a href="../assignments/hw1.html">HW1</a>、<a href="../assignments/hw2.html">HW2</a>、<a href="../assignments/hw3.html">HW3</a>、<a href="../assignments/hw4.html">HW4</a>。其他項目請見 E3。</span></td></tr>
+<tr><th scope="row"><span class="en">Midterm report</span><span class="zh" style="white-space:nowrap">期中報告</span></th><td data-bi>20%</td><td><span class="en">Select computer vision papers from the past three years and write a project proposal with four sections: Introduction, Technical Approach, Milestones Achieved, Remaining Milestones.</span><span class="zh">選擇近三年內與電腦視覺相關的論文，撰寫一份專題計畫書，包含四節：緒論、技術方法、已達成的里程碑、尚待完成的里程碑。</span></td></tr>
+<tr><th scope="row"><span class="en">Final project</span><span class="zh" style="white-space:nowrap">期末專題</span></th><td data-bi>40%</td><td><span class="en">Choose a topic related to computer vision and produce both a research report and a practical implementation. The criteria are a clear understanding of the problem, the innovation and practicality of the solution, and the completeness and effectiveness of the implementation.</span><span class="zh">選擇與電腦視覺相關的主題，完成一份研究報告與一項實作。評分標準包括：是否清楚理解問題、解法的創新性與實用性，以及技術實作的完整度與成效。</span></td></tr>
+<tr><th scope="row"><span class="en">Class participation</span><span class="zh" style="white-space:nowrap">課堂參與</span></th><td data-bi>−1</td><td><span class="en">One point is subtracted for each absence.</span><span class="zh">每缺席一次扣 1 分。</span></td></tr>
+</tbody></table></div>
+<p class="en">With marks $A$, $M$ and $F$ for the three parts and $n$ absences, the grade can be written as</p>
+<p class="zh">設三個項目的分數為 $A$、$M$、$F$，缺席次數為 $n$，成績可以寫成</p>
+<div class="eq">$$G=0.4A+0.2M+0.4F-n$$</div>
+<p class="en">This formula makes two assumptions that the slides leave open: each part is marked from 0 to 100, and one absence costs one point of the <em>final</em> grade. The calculator below uses the same assumptions and does not go below 0. The official calculation is the one on E3.</p>
+<p class="zh">這個式子有兩個投影片沒有明說的假設：每個項目都以 0 到 100 分計算，而且缺席一次是扣<em>學期總成績</em> 1 分。下方的計算器採用相同假設，且最低為 0 分。正式的計算方式以 E3 為準。</p>
+<div data-demo="intro0-grade">
+<p class="demo-fallback en">Interactive figure: the final grade computed from three marks and the number of absences. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：由三項分數與缺席次數計算學期成績。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Late assignments</span><span class="zh">作業遲交</span></h3>
+<p class="en">The slides of all four assignments state the same rule: one point is subtracted for each day overdue, and nothing is accepted more than 3 days late. The <a href="#topics">schedule</a> gives the weeks. For any change to this rule, see E3.</p>
+<p class="zh">四份作業的投影片都載明相同規定：每遲交一天扣 1 分，遲交超過 3 天則不再收件。各作業的截止週次見<a href="#topics">課程主題與順序</a>；規定如有變動，請見 E3。</p>
+<h3><span class="en">Asking for a regrade</span><span class="zh">申請複查成績</span></h3>
+<p class="en">If you believe the course staff made an objective error in the grading, you may submit a regrade request. The rules are:</p>
+<p class="zh">如果你認為教學團隊在評分時出現客觀的錯誤，可以申請複查。規定如下：</p>
+<ul>
+<li><span class="en">The request must be submitted within 3 days of the release of the grade.</span><span class="zh">必須在成績公布後 3 天內提出。</span></li>
+<li><span class="en">It must include a brief summary of why you believe the grading was inaccurate.</span><span class="zh">必須附上簡短說明，指出你認為評分有誤的理由。</span></li>
+<li><span class="en">The staff may re-evaluate the entire submission. If they find other oversights, you may lose more points than you gain.</span><span class="zh">教學團隊可能重新評閱整份作業。若發現其他疏漏，扣掉的分數可能比加回的還多。</span></li>
+</ul>
+<div class="note"><h4><span class="en">Advice: a useful request</span><span class="zh">建議：如何寫出有用的申請</span></h4>
+<p class="en">Point to one place and one criterion: “Question 2 asks for the threshold; my report gives it on page 3, but the comment says it is missing.” A wish for a higher mark is not an objective error.</p>
+<p class="zh">請指出具體位置與評分項目，例如：「第 2 題要求寫出閾值，我的報告第 3 頁有寫，但評語說沒有。」單純希望分數更高，並不是客觀的錯誤。</p>
+</div>
+</section>
+
+<section id="topics" data-slides="8">
+<h2><span class="en">Topics and their order</span><span class="zh">課程主題與順序</span></h2>
+<p class="en">The schedule on the slides mixes lectures, assignments and reports. The figure shows them by week, because the calendar dates differ from semester to semester.</p>
+<p class="zh">投影片上的課程表同時列出講課、作業與報告。每學期的日期不同，因此下圖以週次表示。</p>
+<figure class="fig" id="fig-order"><div class="fig-scroll" style="--min:44rem">
+<svg viewBox="0 0 720 262" role="img" aria-label="Topics in the order of the schedule, with four assignments and two reports" data-zh-aria-label="依課程表順序排列的主題，以及四份作業與兩份報告"><rect class="f-panel box" x="4" y="12" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="8" y="23" data-bi>1</text><g class="en"><text class="t-mid t-sm" x="59.5" y="32">Course</text><text class="t-mid t-sm" x="59.5" y="47">introduction</text></g><g class="zh"><text class="t-mid t-sm" x="59.5" y="39.5">課程介紹</text></g><path class="ln-dim" d="M116 35H122"/><rect class="f-panel box" x="124" y="12" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="128" y="23" data-bi>1</text><g class="en"><text class="t-mid t-sm" x="179.5" y="32">Introduction to</text><text class="t-mid t-sm" x="179.5" y="47">computer vision</text></g><g class="zh"><text class="t-mid t-sm" x="179.5" y="39.5">電腦視覺導論</text></g><path class="ln-dim" d="M236 35H242"/><rect class="f-panel box" x="244" y="12" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="248" y="23" data-bi>2</text><g class="en"><text class="t-mid t-sm" x="299.5" y="32">Image</text><text class="t-mid t-sm" x="299.5" y="47">formation</text></g><g class="zh"><text class="t-mid t-sm" x="299.5" y="39.5">影像形成</text></g><path class="ln-dim" d="M356 35H362"/><rect class="f-panel box" x="364" y="12" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="368" y="23" data-bi>3</text><g class="en"><text class="t-mid t-sm" x="419.5" y="32">Intensity</text><text class="t-mid t-sm" x="419.5" y="47">transformation</text></g><g class="zh"><text class="t-mid t-sm" x="419.5" y="39.5">強度轉換</text></g><rect class="f-a" x="364" y="58" width="111" height="19"/><text class="t-mid t-sm t-b" style="fill:var(--on-accent)" x="419.5" y="72" data-bi>HW1</text><path class="ln-dim" d="M476 35H482"/><rect class="f-panel box" x="484" y="12" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="488" y="23" data-bi>4</text><g class="en"><text class="t-mid t-sm" x="539.5" y="32">Edge</text><text class="t-mid t-sm" x="539.5" y="47">detection</text></g><g class="zh"><text class="t-mid t-sm" x="539.5" y="39.5">邊緣偵測</text></g><path class="ln-dim" d="M596 35H602"/><rect class="f-panel box" x="604" y="12" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="608" y="23" data-bi>5</text><g class="en"><text class="t-mid t-sm" x="659.5" y="32">Corner</text><text class="t-mid t-sm" x="659.5" y="47">detection</text></g><g class="zh"><text class="t-mid t-sm" x="659.5" y="39.5">角點偵測</text></g><path class="ln-dim" d="M659.5 58V91H59.5V102"/><rect class="f-panel box" x="4" y="104" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="8" y="115" data-bi>6</text><g class="en"><text class="t-mid t-sm" x="59.5" y="124">Line</text><text class="t-mid t-sm" x="59.5" y="139">detection</text></g><g class="zh"><text class="t-mid t-sm" x="59.5" y="131.5">直線偵測</text></g><rect class="f-a" x="4" y="150" width="111" height="19"/><text class="t-mid t-sm t-b" style="fill:var(--on-accent)" x="59.5" y="164" data-bi>HW2</text><path class="ln-dim" d="M116 127H122"/><rect class="f-panel box" x="124" y="104" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="128" y="115" data-bi>7</text><g class="en"><text class="t-mid t-sm" x="179.5" y="124">Camera</text><text class="t-mid t-sm" x="179.5" y="139">calibration</text></g><g class="zh"><text class="t-mid t-sm" x="179.5" y="131.5">相機校正</text></g><path class="ln-dim" d="M236 127H242"/><rect class="s-2 box" x="244" y="104" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="248" y="115" data-bi>8</text><g class="en"><text class="t-mid t-sm" x="299.5" y="124">Midterm</text><text class="t-mid t-sm" x="299.5" y="139">report</text></g><g class="zh"><text class="t-mid t-sm" x="299.5" y="131.5">期中報告</text></g><path class="ln-dim" d="M356 127H362"/><rect class="f-panel box" x="364" y="104" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="368" y="115" data-bi>9</text><g class="en"><text class="t-mid t-sm" x="419.5" y="124">Image</text><text class="t-mid t-sm" x="419.5" y="139">segmentation</text></g><g class="zh"><text class="t-mid t-sm" x="419.5" y="131.5">影像分割</text></g><path class="ln-dim" d="M476 127H482"/><rect class="f-panel box" x="484" y="104" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="488" y="115" data-bi>10</text><g class="en"><text class="t-mid t-sm" x="539.5" y="124">Object</text><text class="t-mid t-sm" x="539.5" y="139">detection</text></g><g class="zh"><text class="t-mid t-sm" x="539.5" y="131.5">物件偵測</text></g><rect class="f-a" x="484" y="150" width="111" height="19"/><text class="t-mid t-sm t-b" style="fill:var(--on-accent)" x="539.5" y="164" data-bi>HW3</text><path class="ln-dim" d="M596 127H602"/><rect class="f-paper box dash" x="604" y="104" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="608" y="115" data-bi>11</text><g class="en"><text class="t-mid t-sm" x="659.5" y="124">Computational</text><text class="t-mid t-sm" x="659.5" y="139">photography</text></g><g class="zh"><text class="t-mid t-sm" x="659.5" y="131.5">計算攝影</text></g><path class="ln-dim" d="M659.5 150V183H59.5V194"/><rect class="f-panel box" x="4" y="196" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="8" y="207" data-bi>12</text><g class="en"><text class="t-mid t-sm" x="59.5" y="223.5">3D vision</text></g><g class="zh"><text class="t-mid t-sm" x="59.5" y="223.5">三維視覺</text></g><path class="ln-dim" d="M116 219H122"/><rect class="f-paper box dash" x="124" y="196" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="128" y="207" data-bi>13</text><g class="en"><text class="t-mid t-sm" x="179.5" y="216">3D / world</text><text class="t-mid t-sm" x="179.5" y="231">foundation models</text></g><g class="zh"><text class="t-mid t-sm" x="179.5" y="216">三維／世界</text><text class="t-mid t-sm" x="179.5" y="231">基礎模型</text></g><rect class="f-a" x="124" y="242" width="111" height="19"/><text class="t-mid t-sm t-b" style="fill:var(--on-accent)" x="179.5" y="256" data-bi>HW4</text><path class="ln-dim" d="M236 219H242"/><rect class="f-panel box" x="244" y="196" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="248" y="207" data-bi>14</text><g class="en"><text class="t-mid t-sm" x="299.5" y="216">Deep</text><text class="t-mid t-sm" x="299.5" y="231">segmentation</text></g><g class="zh"><text class="t-mid t-sm" x="299.5" y="223.5">深度學習分割</text></g><path class="ln-dim" d="M356 219H362"/><rect class="f-panel box" x="364" y="196" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="368" y="207" data-bi>15</text><g class="en"><text class="t-mid t-sm" x="419.5" y="216">Image</text><text class="t-mid t-sm" x="419.5" y="231">classification</text></g><g class="zh"><text class="t-mid t-sm" x="419.5" y="223.5">影像分類</text></g><path class="ln-dim" d="M476 219H482"/><rect class="s-2 box" x="484" y="196" width="111" height="46"/><text class="t-dim" style="font-size:11px" x="488" y="207" data-bi>16</text><g class="en"><text class="t-mid t-sm" x="539.5" y="216">Final project</text><text class="t-mid t-sm" x="539.5" y="231">report</text></g><g class="zh"><text class="t-mid t-sm" x="539.5" y="223.5">期末專題報告</text></g></svg>
+</div><figcaption><span class="en">Topics by week, read row by row. The number in the corner is the week. A tag marks the week in which the assignment is handed out. Orange boxes are the two reports. Dashed boxes have no lecture notes on this site.</span><span class="zh">依週次排列的主題，請逐列閱讀。左上角的數字是週次，標籤表示該週公布的作業。橘色方塊是兩次報告，虛線方塊在本網站沒有對應的講義。</span></figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Assignment</span><span class="zh" style="white-space:nowrap">作業</span></th><th scope="col"><span class="en">Handed out</span><span class="zh">公布</span></th><th scope="col"><span class="en">Due</span><span class="zh">截止</span></th><th scope="col"><span class="en">Chapters it uses</span><span class="zh" style="white-space:nowrap">對應的章節</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en"><a href="../assignments/hw1.html">HW1, Image Sensing Pipeline</a></span><span class="zh" style="white-space:nowrap"><a href="../assignments/hw1.html">HW1，影像感測流程</a></span></th><td><span class="en">Week 3</span><span class="zh">第 3 週</span></td><td><span class="en">Week 5</span><span class="zh">第 5 週</span></td><td><span class="en"><a href="02-image-formation.html">Chapter 2</a> and <a href="03-intensity-transformation.html">Chapter 3</a></span><span class="zh"><a href="02-image-formation.html">第 2 章</a>與<a href="03-intensity-transformation.html">第 3 章</a></span></td></tr>
+<tr><th scope="row"><span class="en"><a href="../assignments/hw2.html">HW2, Harris Corner Detection</a></span><span class="zh"><a href="../assignments/hw2.html">HW2，Harris 角點偵測</a></span></th><td><span class="en">Week 6</span><span class="zh">第 6 週</span></td><td><span class="en">Week 8</span><span class="zh">第 8 週</span></td><td><span class="en"><a href="04-edge-detection.html">Chapter 4</a> and <a href="05-corner-detection.html">Chapter 5</a></span><span class="zh"><a href="04-edge-detection.html">第 4 章</a>與<a href="05-corner-detection.html">第 5 章</a></span></td></tr>
+<tr><th scope="row"><span class="en"><a href="../assignments/hw3.html">HW3, Camera Calibration</a></span><span class="zh" style="white-space:nowrap"><a href="../assignments/hw3.html">HW3，相機校正</a></span></th><td><span class="en">Week 10</span><span class="zh">第 10 週</span></td><td><span class="en">Week 12</span><span class="zh">第 12 週</span></td><td><span class="en"><a href="07-camera-calibration.html">Chapter 7</a></span><span class="zh"><a href="07-camera-calibration.html">第 7 章</a></span></td></tr>
+<tr><th scope="row"><span class="en"><a href="../assignments/hw4.html">HW4, Image Segmentation</a></span><span class="zh" style="white-space:nowrap"><a href="../assignments/hw4.html">HW4，影像分割</a></span></th><td><span class="en">Week 13</span><span class="zh">第 13 週</span></td><td><span class="en">Week 15</span><span class="zh">第 15 週</span></td><td><span class="en"><a href="10-deep-segmentation.html">Chapter 10</a> and <a href="08-image-segmentation.html">Chapter 8</a></span><span class="zh"><a href="10-deep-segmentation.html">第 10 章</a>與<a href="08-image-segmentation.html">第 8 章</a></span></td></tr>
+</tbody></table></div>
+<p class="en">HW2 and HW3 are handed out after the lecture they build on. HW4 is different: it appears just before the lecture on deep segmentation. The form for registering groups is due in week 4, the project proposal in week 9 and the final report in week 16.</p>
+<p class="zh">HW2 與 HW3 都在相關課程之後公布。HW4 則不同，在深度學習分割這一講之前就公布。分組表單在第 4 週截止，專題計畫書在第 9 週截止，期末報告在第 16 週截止。</p>
+<div class="note"><h4><span class="en">Advice: start HW4 early</span><span class="zh">建議：提早開始 HW4</span></h4>
+<p class="en">When HW4 is released, read the sections “A label for every pixel” and “Fully convolutional networks” in <a href="10-deep-segmentation.html">Chapter 10</a> instead of waiting for the lecture. Training a network takes time that cannot be shortened at the end.</p>
+<p class="zh">HW4 公布後，請先閱讀<a href="10-deep-segmentation.html">第 10 章</a>的「為每個像素標上類別」與「全卷積網路」兩節，不要等到上課。訓練網路需要時間，到了最後無法壓縮。</p>
+</div>
+<h3><span class="en">Where this site differs from the schedule</span><span class="zh">本網站與課程表的差異</span></h3>
+<ul>
+<li><span class="en">The schedule lists Computational Photography and 3D/World Foundation Models. There are no lecture notes for these two topics on this site.</span><span class="zh">課程表列有計算攝影與三維／世界基礎模型，但本網站沒有這兩個主題的講義。</span></li>
+<li><span class="en">The site has chapters on <a href="12-vlm-lmm.html">vision-language and multimodal models</a> and <a href="14-cv-applications.html">applications</a>, which have lecture notes but no row of their own in the schedule.</span><span class="zh">本網站有<a href="12-vlm-lmm.html">視覺語言與多模態模型</a>和<a href="14-cv-applications.html">電腦視覺應用</a>兩章，它們有講義，但沒有單獨列在課程表中。</span></li>
+<li><span class="en">Chapters are numbered as the lecture files are. In the schedule, <a href="13-3d-vision.html">3D vision</a> comes before <a href="10-deep-segmentation.html">deep segmentation</a> and <a href="11-image-classification.html">image classification</a>.</span><span class="zh">章節編號與講義檔案相同。在課程表中，<a href="13-3d-vision.html">三維視覺</a>排在<a href="10-deep-segmentation.html">深度學習分割</a>與<a href="11-image-classification.html">影像分類</a>之前。</span></li>
+</ul>
+</section>
+
+<section id="reports" data-slides="9-11">
+<h2><span class="en">The project: proposal, report, code, talk</span><span class="zh">專題：計畫書、報告、程式碼與簡報</span></h2>
+<p class="en">One project runs through the second half of the course. The midterm report proposes it, and the final report shows what became of it. Both have a fixed structure.</p>
+<p class="zh">課程後半由一個專題貫穿：期中報告提出計畫，期末報告呈現成果。兩者都有固定的結構。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en" style="white-space:nowrap">Rule</span><span class="zh" style="white-space:nowrap">規定</span></th><th scope="col"><span class="en">Project proposal (midterm)</span><span class="zh">專題計畫書（期中）</span></th><th scope="col"><span class="en">Final report</span><span class="zh" style="white-space:nowrap">期末報告</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Length</span><span class="zh" style="white-space:nowrap">篇幅</span></th><td><span class="en">At most 8 pages</span><span class="zh">最多 8 頁</span></td><td><span class="en">At most 10 pages</span><span class="zh">最多 10 頁</span></td></tr>
+<tr><th scope="row"><span class="en">Beginning</span><span class="zh" style="white-space:nowrap">開頭</span></th><td><span class="en">Title and authors</span><span class="zh">標題與作者</span></td><td><span class="en">Title and authors</span><span class="zh">標題與作者</span></td></tr>
+<tr><th scope="row"><span class="en">Section 1</span><span class="zh" style="white-space:nowrap">第 1 節</span></th><td><span class="en">Introduction: the problem you want to solve, and why</span><span class="zh">緒論：想解決的問題與原因</span></td><td><span class="en">Introduction: the problem, why it is important, and the method you used</span><span class="zh">緒論：問題、重要性，以及你使用的方法</span></td></tr>
+<tr><th scope="row"><span class="en">Section 2</span><span class="zh" style="white-space:nowrap">第 2 節</span></th><td><span class="en">Technical part: how you propose to solve it</span><span class="zh">技術內容：打算如何解決</span></td><td><span class="en">Previous work: a review, why your method is better, and a summary of your main contributions</span><span class="zh">先前研究：文獻回顧、你的方法為何更好，並摘要主要貢獻</span></td></tr>
+<tr><th scope="row"><span class="en">Section 3</span><span class="zh" style="white-space:nowrap">第 3 節</span></th><td><span class="en">Milestones achieved so far</span><span class="zh">目前已達成的里程碑</span></td><td><span class="en">Technical solution: a summary, then the details, with subsections and figures where they help</span><span class="zh">技術方案：先摘要、再說明細節，可分成小節並加上圖片輔助說明</span></td></tr>
+<tr><th scope="row"><span class="en">Section 4</span><span class="zh" style="white-space:nowrap">第 4 節</span></th><td><span class="en">Remaining milestones, with dates and sub-goals</span><span class="zh">尚待完成的里程碑，須列出日期與子目標</span></td><td><span class="en">Experiments: results of the method you implemented, with plots, graphs, images and visualisations</span><span class="zh">實驗：你所實作方法的結果，以圖表、影像與視覺化呈現</span></td></tr>
+<tr><th scope="row"><span class="en">Section 5</span><span class="zh" style="white-space:nowrap">第 5 節</span></th><td><span class="en">None</span><span class="zh">無</span></td><td><span class="en">Conclusions</span><span class="zh">結論</span></td></tr>
+<tr><th scope="row"><span class="en">References</span><span class="zh" style="white-space:nowrap">參考文獻</span></th><td><span class="en">Required, after the four sections</span><span class="zh">必須列出，放在四節之後</span></td><td><span class="en">Required, counted as Section 6</span><span class="zh">必須列出，算作第 6 節</span></td></tr>
+<tr><th scope="row"><span class="en">File format</span><span class="zh" style="white-space:nowrap">檔案格式</span></th><td data-bi>PDF</td><td data-bi>PDF</td></tr>
+</tbody></table></div>
+<h3><span class="en">How the report is evaluated</span><span class="zh">報告的評分方式</span></h3>
+<p class="en">The slides name three things: the quality of the writing, the clarity of the technical explanations and, most importantly, how effectively the message comes across. Following the structure above greatly improves your chances.</p>
+<p class="zh">投影片列出三項：寫作品質、技術說明是否清楚，以及最重要的一項，是否有效傳達你的重點。依照上述結構撰寫，會大幅提高成功的機會。</p>
+<h3><span class="en">Source code</span><span class="zh">程式碼</span></h3>
+<p class="en">Do not include printouts of the code in the report. Share the final source code of the working program with the instructor and the teaching assistant through GitHub. It is due on the same date as the project.</p>
+<p class="zh">報告中不需要附上程式碼的列印本。請透過 GitHub，把可執行程式的最終原始碼分享給授課教師與助教，繳交期限與專題相同。</p>
+<h3><span class="en">Presentation</span><span class="zh">課堂簡報</span></h3>
+<p class="en">The talk lasts at most 15 minutes. After a title slide, the slides cover five parts: introduction, background and motivation; problem description; technical approach; results; conclusions.</p>
+<p class="zh">簡報最長 15 分鐘。標題頁之後依序涵蓋五個部分：緒論、背景與動機；問題描述；技術方法；結果；結論。</p>
+<h3><span class="en">Advice for choosing and running the project</span><span class="zh">選題與執行的建議</span></h3>
+<p class="en">The rest of this section is advice from this site. None of it is a course rule.</p>
+<p class="zh">本節以下都是本網站的建議，並非課程規定。</p>
+<div class="note"><h4><span class="en">Advice: finding papers from the past three years</span><span class="zh">建議：如何找近三年的論文</span></h4>
+<ol class="algo">
+<li><p class="en"><b>Start from the main conferences.</b> Much well-known work appears at CVPR, ICCV and ECCV. Papers from CVPR and ICCV are on <a href="https://openaccess.thecvf.com">CVF Open Access</a>, papers from ECCV on the <a href="https://www.ecva.net/papers.php">ECVA site</a>.</p>
+<p class="zh"><b>從主要會議開始。</b>許多知名研究都發表在 CVPR、ICCV 與 ECCV。CVPR 與 ICCV 的論文收錄於 <a href="https://openaccess.thecvf.com">CVF Open Access</a>，ECCV 的論文則在 <a href="https://www.ecva.net/papers.php">ECVA 網站</a>。</p></li>
+<li><p class="en"><b>Search the title lists by task,</b> for example “depth” or “segmentation”, and keep about ten candidates.</p>
+<p class="zh"><b>以任務名稱搜尋標題，</b>例如 depth 或 segmentation，先留下大約十篇候選論文。</p></li>
+<li><p class="en"><b>Follow citations in both directions.</b> The references lead to the method everyone compares with. A list of citing papers leads to newer work.</p>
+<p class="zh"><b>往兩個方向追蹤引用。</b>參考文獻會帶你找到大家共同比較的方法，引用該論文的清單則會帶你找到更新的研究。</p></li>
+<li><p class="en"><b>Check the practical side.</b> Is there code, is the dataset available, and does the experiment fit your hardware?</p>
+<p class="zh"><b>確認實際條件。</b>有沒有公開程式碼？資料集能否取得？你的硬體跑得動實驗嗎？</p></li>
+</ol>
+</div>
+<details class="more"><summary><span class="en">Reading a paper in three passes</span><span class="zh">分三遍閱讀論文</span></summary>
+<p class="en">Keshav (2007) recommends reading a paper up to three times and deciding after each pass whether to go on.</p>
+<p class="zh">Keshav（2007）建議一篇論文最多讀三遍，每讀完一遍再決定是否繼續。</p>
+<ol class="algo">
+<li><p class="en"><b>First pass, 5 to 10 minutes.</b> Title, abstract, introduction, headings, conclusions. Can you say what kind of paper it is and what it contributes?</p>
+<p class="zh"><b>第一遍，5 到 10 分鐘。</b>看標題、摘要、緒論、各節標題與結論。你能說出這是哪一類論文、貢獻是什麼嗎？</p></li>
+<li><p class="en"><b>Second pass, up to an hour.</b> Read the text and study the figures, but skip proofs. Can you summarise the main idea and its evidence to someone else?</p>
+<p class="zh"><b>第二遍，最多一小時。</b>閱讀內文並細看圖表，但略過證明。你能向別人概述主要想法與證據嗎？</p></li>
+<li><p class="en"><b>Third pass, only for papers you will build on.</b> Try to recreate the work in your mind from the same assumptions. Where you would have done something else, you have found either a hidden assumption or an idea for your project.</p>
+<p class="zh"><b>第三遍，只用於你要以其為基礎的論文。</b>從相同的假設出發，在腦中重做一次這項研究。凡是你會採取不同做法的地方，可能就藏著未明說的假設，或是你的專題構想。</p></li>
+</ol>
+</details>
+<div class="note"><h4><span class="en">Advice: a scope you can finish</span><span class="zh">建議：做得完的範圍</span></h4>
+<p class="en">A feasible project states one question with a measurable answer. “Improve object detection” has no end. “Does brightening night images before a pretrained detector raise its recall on 200 labelled images?” names the input, the change, the measure and the amount of work. Test an idea with these questions:</p>
+<p class="zh">可行的專題會提出一個問題，而且答案可以量測。「改進物件偵測」沒有終點；「先把夜間影像調亮，再交給預訓練偵測器，能否提高它在 200 張已標註影像上的召回率？」則說清楚了輸入、改動、衡量方式與工作量。可以用下列問題檢查構想：</p>
+<ul>
+<li><span class="en">What is the simplest baseline, and can it run within the first few days?</span><span class="zh">最簡單的基準方法是什麼？能在前幾天就跑起來嗎？</span></li>
+<li><span class="en">Which number will tell you whether your idea helped?</span><span class="zh">哪一個數字能告訴你這個構想有沒有效？</span></li>
+<li><span class="en">Do you already have the data, with labels and permission to use them?</span><span class="zh">資料是否已經到手？有沒有標註？是否允許使用？</span></li>
+<li><span class="en">If the main idea fails, what can you still report?</span><span class="zh">如果主要構想失敗，還有什麼可以寫進報告？</span></li>
+</ul>
+</div>
+<details class="more"><summary><span class="en">A checklist, section by section</span><span class="zh">逐節檢查表</span></summary>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en" style="white-space:nowrap">Section</span><span class="zh" style="white-space:nowrap">章節</span></th><th scope="col"><span class="en">What a reader looks for</span><span class="zh" style="white-space:nowrap">讀者想看到什麼</span></th><th scope="col"><span class="en">Common gap</span><span class="zh" style="white-space:nowrap">常見的缺漏</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Introduction</span><span class="zh" style="white-space:nowrap">緒論</span></th><td><span class="en">The task as input and output, one reason it matters, your approach in one sentence</span><span class="zh">以輸入與輸出描述任務、一個重要的理由、一句話說明做法</span></td><td><span class="en">A long history of AI before the problem is named</span><span class="zh">還沒說出問題，就先寫了一大段 AI 發展史</span></td></tr>
+<tr><th scope="row"><span class="en">Previous work</span><span class="zh" style="white-space:nowrap">先前研究</span></th><td><span class="en">Papers grouped by idea, and the gap you address</span><span class="zh">依想法分組的論文，以及你要補上的不足</span></td><td><span class="en">One paragraph per paper and no comparison</span><span class="zh">每篇論文各寫一段，卻沒有比較</span></td></tr>
+<tr><th scope="row"><span class="en">Technical part</span><span class="zh" style="white-space:nowrap">技術內容</span></th><td><span class="en">A diagram, defined symbols, and a clear line between your work and existing code</span><span class="zh">一張流程圖、定義清楚的符號，並區分自己的成果與現成程式</span></td><td><span class="en">Formulas copied without saying what the symbols mean</span><span class="zh">照抄公式，卻沒說明符號的意義</span></td></tr>
+<tr><th scope="row"><span class="en">Milestones (proposal)</span><span class="zh" style="white-space:nowrap">里程碑（計畫書）</span></th><td><span class="en">Evidence of what is done; each remaining item with a date and a test for “finished”</span><span class="zh">已完成部分的證據；其餘每項都有日期與完成標準</span></td><td><span class="en">“Improve the model” as a milestone</span><span class="zh">把「改進模型」當成里程碑</span></td></tr>
+<tr><th scope="row"><span class="en">Experiments</span><span class="zh" style="white-space:nowrap">實驗</span></th><td><span class="en">Data, measure, baseline, a comparison that changes one thing at a time, and failure cases</span><span class="zh">資料、衡量指標、基準方法、一次只改變一項的比較，以及失敗案例</span></td><td><span class="en">Only the best-looking pictures</span><span class="zh">只放效果最好的圖片</span></td></tr>
+<tr><th scope="row"><span class="en">Conclusions</span><span class="zh" style="white-space:nowrap">結論</span></th><td><span class="en">What was learned, and what the results do not show</span><span class="zh">學到了什麼，以及這些結果不能說明什麼</span></td><td><span class="en">Claims that the experiments did not test</span><span class="zh">寫出實驗並未驗證的主張</span></td></tr>
+</tbody></table></div>
+</details>
+<details class="more"><summary><span class="en">Dividing the 15 minutes</span><span class="zh">如何分配 15 分鐘</span></summary>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en" style="white-space:nowrap">Part</span><span class="zh" style="white-space:nowrap">部分</span></th><th scope="col"><span class="en" style="white-space:nowrap">Minutes</span><span class="zh" style="white-space:nowrap">分鐘</span></th><th scope="col"><span class="en" style="white-space:nowrap">Aim</span><span class="zh" style="white-space:nowrap">目的</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Introduction, background, motivation</span><span class="zh" style="white-space:nowrap">緒論、背景與動機</span></th><td data-bi>2</td><td><span class="en">Show one example of the problem</span><span class="zh">以一個例子呈現問題</span></td></tr>
+<tr><th scope="row"><span class="en">Problem description</span><span class="zh" style="white-space:nowrap">問題描述</span></th><td data-bi>2</td><td><span class="en">State input, output and measure</span><span class="zh">說明輸入、輸出與衡量方式</span></td></tr>
+<tr><th scope="row"><span class="en">Technical approach</span><span class="zh" style="white-space:nowrap">技術方法</span></th><td data-bi>5</td><td><span class="en">Explain one diagram well</span><span class="zh">把一張流程圖講清楚</span></td></tr>
+<tr><th scope="row"><span class="en">Results</span><span class="zh" style="white-space:nowrap">結果</span></th><td data-bi>4</td><td><span class="en">One main table, a few images, one failure</span><span class="zh">一張主要表格、幾張影像、一個失敗案例</span></td></tr>
+<tr><th scope="row"><span class="en">Conclusions</span><span class="zh" style="white-space:nowrap">結論</span></th><td data-bi>1</td><td><span class="en">Repeat the answer to your question</span><span class="zh">重述問題的答案</span></td></tr>
+</tbody></table></div>
+<p class="en">That makes 14 minutes and leaves one in reserve. The split is only a suggestion; the slides fix the maximum of 15 minutes and the five parts.</p>
+<p class="zh">合計 14 分鐘，保留 1 分鐘備用。這個分配只是建議；投影片規定的是上限 15 分鐘與五個部分。</p>
+</details>
+</section>
+
+<section id="textbooks" data-slides="12-13">
+<h2><span class="en">Textbooks</span><span class="zh">教科書</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en" style="white-space:nowrap">Book</span><span class="zh" style="white-space:nowrap">書籍</span></th><th scope="col"><span class="en"><span style="display:inline-block;min-width:5.5rem">Use it for</span></span><span class="zh" style="white-space:nowrap"><span style="display:inline-block;min-width:5.5rem">適合用途</span></span></th><th scope="col"><span class="en">Good to know</span><span class="zh" style="white-space:nowrap">注意事項</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Richard Szeliski, <i>Computer Vision: Algorithms and Applications</i>, 2nd edition, Springer, 2022</th><td><span class="en">Theory, background and references for almost every chapter</span><span class="zh">幾乎每一章的理論、背景與參考文獻</span></td><td><span class="en">The author offers an electronic copy for personal use at <a href="https://szeliski.org/Book/">szeliski.org/Book</a>. Please share the link, not the file.</span><span class="zh">作者在 <a href="https://szeliski.org/Book/">szeliski.org/Book</a> 提供電子版供個人使用。請分享連結，不要轉傳檔案。</span></td></tr>
+<tr><th scope="row" data-bi>Jan Erik Solem, <i>Programming Computer Vision with Python</i>, O’Reilly, 2012, ISBN 9781449316549</th><td><span class="en">Short, working programs for classical methods</span><span class="zh">傳統方法的簡短可執行程式</span></td><td><span class="en">The book appeared in 2012, and its <a href="https://github.com/jesolem/PCV">companion library</a> was written for Python 2.6 or later. Expect to adapt some code to current Python and library versions. It predates deep learning in vision.</span><span class="zh">本書於 2012 年出版，<a href="https://github.com/jesolem/PCV">配套函式庫</a>以 Python 2.6 以上版本撰寫，部分程式需要修改才能在目前的 Python 與函式庫版本上執行。書中內容早於深度學習在視覺領域的普及。</span></td></tr>
+</tbody></table></div>
+<p class="en">The slides name the two books but assign no reading. The remarks above and the table below are advice from this site. The table shows where to read further in the second edition of Szeliski; the first edition uses other chapter numbers.</p>
+<p class="zh">投影片只列出這兩本書，沒有指定閱讀範圍。上表的說明與下表都是本網站的建議。下表列出 Szeliski 第二版中可供延伸閱讀的章節；第一版的章節編號不同。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Course chapter</span><span class="zh" style="white-space:nowrap">本課程章節</span></th><th scope="col"><span class="en">Szeliski, 2nd edition</span><span class="zh">Szeliski 第二版</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en"><a href="01-introduction.html">1 Introduction</a></span><span class="zh" style="white-space:nowrap"><a href="01-introduction.html">1 電腦視覺導論</a></span></th><td data-bi>1 Introduction</td></tr>
+<tr><th scope="row"><span class="en"><a href="02-image-formation.html">2 Image formation</a></span><span class="zh" style="white-space:nowrap"><a href="02-image-formation.html">2 影像形成</a></span></th><td data-bi>2 Image Formation</td></tr>
+<tr><th scope="row"><span class="en"><a href="03-intensity-transformation.html">3 Intensity transformation</a></span><span class="zh" style="white-space:nowrap"><a href="03-intensity-transformation.html">3 強度轉換</a></span></th><td><span class="en">3 Image Processing (point operators)</span><span class="zh">3 Image Processing（點運算）</span></td></tr>
+<tr><th scope="row"><span class="en"><a href="04-edge-detection.html">4 Edge detection</a></span><span class="zh" style="white-space:nowrap"><a href="04-edge-detection.html">4 邊緣偵測</a></span></th><td><span class="en">7 Feature Detection and Matching (edges and contours)</span><span class="zh">7 Feature Detection and Matching（邊緣與輪廓）</span></td></tr>
+<tr><th scope="row"><span class="en"><a href="05-corner-detection.html">5 Corner detection</a></span><span class="zh" style="white-space:nowrap"><a href="05-corner-detection.html">5 角點偵測</a></span></th><td data-bi>7 Feature Detection and Matching</td></tr>
+<tr><th scope="row"><span class="en"><a href="06-line-detection.html">6 Line detection</a></span><span class="zh" style="white-space:nowrap"><a href="06-line-detection.html">6 直線偵測</a></span></th><td><span class="en">7 Feature Detection and Matching (lines)</span><span class="zh">7 Feature Detection and Matching（直線）</span></td></tr>
+<tr><th scope="row"><span class="en"><a href="07-camera-calibration.html">7 Camera calibration</a></span><span class="zh" style="white-space:nowrap"><a href="07-camera-calibration.html">7 相機校正</a></span></th><td><span class="en">11 Structure from Motion and SLAM (calibration)</span><span class="zh">11 Structure from Motion and SLAM（相機校正）</span></td></tr>
+<tr><th scope="row"><span class="en"><a href="08-image-segmentation.html">8 Image segmentation</a></span><span class="zh" style="white-space:nowrap"><a href="08-image-segmentation.html">8 影像分割</a></span></th><td><span class="en">7 Feature Detection and Matching (segmentation)</span><span class="zh">7 Feature Detection and Matching（影像分割）</span></td></tr>
+<tr><th scope="row"><span class="en"><a href="09-object-detection.html">9 Object detection</a></span><span class="zh" style="white-space:nowrap"><a href="09-object-detection.html">9 物件偵測</a></span></th><td data-bi>6 Recognition</td></tr>
+<tr><th scope="row"><span class="en"><a href="10-deep-segmentation.html">10 Deep segmentation</a></span><span class="zh" style="white-space:nowrap"><a href="10-deep-segmentation.html">10 深度學習分割</a></span></th><td><span class="en">6 Recognition (semantic segmentation)</span><span class="zh">6 Recognition（語意分割）</span></td></tr>
+<tr><th scope="row"><span class="en"><a href="11-image-classification.html">11 Image classification</a></span><span class="zh" style="white-space:nowrap"><a href="11-image-classification.html">11 影像分類</a></span></th><td data-bi>5 Deep Learning; 6 Recognition</td></tr>
+<tr><th scope="row"><span class="en"><a href="12-vlm-lmm.html">12 Vision-language models</a></span><span class="zh" style="white-space:nowrap"><a href="12-vlm-lmm.html">12 視覺語言模型</a></span></th><td><span class="en">6 Recognition (vision and language)</span><span class="zh">6 Recognition（視覺與語言）</span></td></tr>
+<tr><th scope="row"><span class="en"><a href="13-3d-vision.html">13 3D vision</a></span><span class="zh" style="white-space:nowrap"><a href="13-3d-vision.html">13 三維視覺</a></span></th><td data-bi>11 Structure from Motion and SLAM; 12 Depth Estimation; 13 3D Reconstruction</td></tr>
+</tbody></table></div>
+<p class="en">Computational photography, which is in the schedule but has no notes here, is Chapter 10 of the same book. Large vision-language models have developed quickly since the book appeared, so rely on recent papers for them.</p>
+<p class="zh">計算攝影列在課程表中，但本網站沒有講義，可以閱讀該書第 10 章。大型視覺語言模型在這本書出版後發展迅速，請以近期論文為主。</p>
+</section>
+
+<section id="faq" data-slides="14-15">
+<h2><span class="en">Frequently asked questions</span><span class="zh">常見問題</span></h2>
+<h3><span class="en">Can I work in a group for the midterm?</span><span class="zh">期中報告可以分組嗎？</span></h3>
+<p class="en">Yes. After three weeks the staff check how many students are enrolled and decide on the group sizes accordingly. For the current arrangements, see E3.</p>
+<p class="zh">可以。開課三週後，教學團隊會確認修課人數，並據此決定每組人數。目前的安排請見 E3。</p>
+<h3><span class="en">Can I combine the final project with another course?</span><span class="zh">期末專題可以和其他課程合併嗎？</span></h3>
+<p class="en">Yes, but you must first obtain approval from the instructors of <em>both</em> courses.</p>
+<p class="zh">可以，但必須事先取得<em>兩門</em>課程授課教師的同意。</p>
+<h3><span class="en">Can I audit or sit in?</span><span class="zh">可以旁聽嗎？</span></h3>
+<p class="en">In general, members of the NYCU community are welcome: registered students, staff and faculty. As a courtesy, write to the instructor or speak to them after the first class you attend.</p>
+<p class="zh">原則上歡迎陽明交大的成員旁聽，包括在籍學生、職員與教師。基於禮貌，請在第一次來上課之後，寫信或當面告知授課教師。</p>
+<h3><span class="en">How do I contact the course staff?</span><span class="zh">如何聯絡教學團隊？</span></h3>
+<p class="en">For most questions, post on E3. For a sensitive matter, e-mail the course mailing list, which reaches the instructors and the teaching assistant directly. For the address, see E3.</p>
+<p class="zh">大多數問題請張貼在 E3。若涉及敏感事項，可以寄信到課程的郵件群組，直接聯絡授課教師與助教。信箱地址請見 E3。</p>
+</section>
+
+<section id="site-guide">
+<h2><span class="en">How to use this site</span><span class="zh">如何使用本網站</span></h2>
+<p class="en">Each chapter follows one lecture and can be read without the slides. The label beside a section heading tells you which slides it covers.</p>
+<p class="zh">每一章對應一份講義，不看投影片也能閱讀。每節標題旁會標示對應的投影片頁碼。</p>
+<ul>
+<li><span class="en"><b>Language and theme.</b> The buttons at the top switch between English and Chinese and between light and dark. Your browser remembers both choices.</span><span class="zh"><b>語言與配色。</b>上方的按鈕可以切換中英文與深淺色，瀏覽器會記住你的選擇。</span></li>
+<li><span class="en"><b>Finding a page.</b> “Chapters” at the top lists every chapter and assignment. Each chapter also has its own contents list.</span><span class="zh"><b>尋找頁面。</b>上方的「章節」列出所有章節與作業；每一章也有自己的目錄。</span></li>
+<li><span class="en"><b>Demos.</b> Everything under “Try it” is computed in your browser as you move the controls. “Reset” restores the start. Without a mouse, use Tab to reach a round handle and the arrow keys to move it; hold Shift for larger steps.</span><span class="zh"><b>互動圖。</b>標示「動手試」的內容，都是在你操作時由瀏覽器即時計算。「重設」可以回到初始狀態。不使用滑鼠時，可以用 Tab 鍵移到圓形控制點，再用方向鍵移動；按住 Shift 鍵可以加大步伐。</span></li>
+<li><span class="en"><b>Your own pictures.</b> Some demos have an “Open…” button. The picture is processed on your device and is not uploaded.</span><span class="zh"><b>使用自己的影像。</b>部分互動圖有「開啟…」按鈕。影像只在你的裝置上處理，不會上傳。</span></li>
+<li><span class="en"><b>Questions.</b> Choose an answer and press “Check answer”. You then see why your choice is right or wrong, and which answer is correct.</span><span class="zh"><b>測驗。</b>選擇答案後按「核對答案」，就會說明你選的答案為何正確或錯誤，並指出正確答案。</span></li>
+<li><span class="en"><b>Progress.</b> “Mark as complete” at the end of a page is stored only in this browser. It does not follow you to another device, and the course staff cannot see it.</span><span class="zh"><b>學習進度。</b>頁面最後的「標示為已完成」只儲存在這個瀏覽器中，不會同步到其他裝置，教學團隊也看不到。</span></li>
+<li><span class="en"><b>Printing.</b> A page prints in the language you are reading, in light colours, with the current state of each demo and all quiz explanations.</span><span class="zh"><b>列印。</b>列印時使用目前的語言與淺色配色，並印出各互動圖目前的狀態與所有測驗說明。</span></li>
+</ul>
+</section>
+
+<section id="summary">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">The course moves from pixels to features and camera geometry, then to recognition, and finally to depth and applications.</span><span class="zh">課程從像素出發，接著是特徵與相機幾何，再到辨識，最後是深度與應用。</span></li>
+<li><span class="en">You need Python, or solid experience in another language, together with calculus, linear algebra, and basic probability and statistics.</span><span class="zh">你需要 Python（或其他語言的紮實經驗）、微積分、線性代數，以及基礎機率與統計。</span></li>
+<li><span class="en">The grade is 40% assignments, 20% midterm report and 40% final project, minus one point for each absence.</span><span class="zh">成績由作業 40%、期中報告 20%、期末專題 40% 組成，每缺席一次扣 1 分。</span></li>
+<li><span class="en">A late assignment loses one point per day and is not accepted more than 3 days late.</span><span class="zh">作業每遲交一天扣 1 分，遲交超過 3 天不再收件。</span></li>
+<li><span class="en">Regrade requests are due within 3 days of the release of the grade and can also lower it.</span><span class="zh">複查須在成績公布後 3 天內申請，而且分數也可能因此降低。</span></li>
+<li><span class="en">The proposal has at most 8 pages and four sections plus references. The final report has at most 10 pages and six sections, references included. Both are PDF files.</span><span class="zh">計畫書最多 8 頁，包含四節與參考文獻；期末報告最多 10 頁，連同參考文獻共六節。兩者皆為 PDF。</span></li>
+<li><span class="en">Final code is shared through GitHub, and the talk lasts at most 15 minutes.</span><span class="zh">最終程式碼透過 GitHub 分享，簡報最長 15 分鐘。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Computer vision</th><td data-bi lang="zh-Hant" style="white-space:nowrap">電腦視覺</td><td><span class="en">Computing information about the world from images.</span><span class="zh">由影像計算出關於真實世界的資訊。</span></td></tr>
+<tr><th scope="row" data-bi>Array, row, column</th><td data-bi lang="zh-Hant">陣列、列、行</td><td><span class="en">A grid of numbers; a row is horizontal, a column vertical.</span><span class="zh">數字排成的格子；列為橫向，行為縱向。</span></td></tr>
+<tr><th scope="row" data-bi>Determinant</th><td data-bi lang="zh-Hant" style="white-space:nowrap">行列式</td><td><span class="en">Signed factor by which a square matrix changes areas or volumes.</span><span class="zh">方陣改變面積或體積的倍數，帶有正負號。</span></td></tr>
+<tr><th scope="row" data-bi>Eigenvector, eigenvalue</th><td data-bi lang="zh-Hant">特徵向量、特徵值</td><td><span class="en">A direction that a matrix only stretches, and the stretch factor.</span><span class="zh">矩陣只會加以伸縮的方向，以及伸縮的倍數。</span></td></tr>
+<tr><th scope="row" data-bi>Gradient</th><td data-bi lang="zh-Hant" style="white-space:nowrap">梯度</td><td><span class="en">Vector of partial derivatives; points along the steepest ascent.</span><span class="zh">由偏導數組成的向量，指向上升最快的方向。</span></td></tr>
+<tr><th scope="row" data-bi>Central difference</th><td data-bi lang="zh-Hant" style="white-space:nowrap">中央差分</td><td><span class="en">Derivative estimated from the values on both sides.</span><span class="zh">以兩側的值估計導數。</span></td></tr>
+<tr><th scope="row" data-bi>Gradient descent</th><td data-bi lang="zh-Hant" style="white-space:nowrap">梯度下降</td><td><span class="en">Lowering a function by steps against its gradient.</span><span class="zh">沿著負梯度方向逐步降低函數值。</span></td></tr>
+<tr><th scope="row" data-bi>Standard deviation</th><td data-bi lang="zh-Hant" style="white-space:nowrap">標準差</td><td><span class="en">Typical distance of values from their mean.</span><span class="zh">數值與平均值之間的典型距離。</span></td></tr>
+<tr><th scope="row" data-bi>Project proposal</th><td data-bi lang="zh-Hant" style="white-space:nowrap">專題計畫書</td><td><span class="en">The midterm report: problem, approach and milestones.</span><span class="zh">即期中報告，說明問題、方法與里程碑。</span></td></tr>
+<tr><th scope="row" data-bi>Milestone</th><td data-bi lang="zh-Hant" style="white-space:nowrap">里程碑</td><td><span class="en">An intermediate result with a date and a way to check it.</span><span class="zh">有日期、也能檢查是否完成的階段成果。</span></td></tr>
+<tr><th scope="row" data-bi>Baseline</th><td data-bi lang="zh-Hant" style="white-space:nowrap">基準方法</td><td><span class="en">The simple method that yours is compared with.</span><span class="zh">用來和你的方法比較的簡單方法。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>R. Szeliski. Computer Vision: Algorithms and Applications, 2nd edition. Springer, 2022. <a href="https://doi.org/10.1007/978-3-030-34372-9">doi:10.1007/978-3-030-34372-9</a>. Author’s page: <a href="https://szeliski.org/Book/">szeliski.org/Book</a></li>
+<li>J. E. Solem. Programming Computer Vision with Python. O’Reilly Media, 2012. ISBN 9781449316549.</li>
+<li>S. Keshav. How to Read a Paper. ACM SIGCOMM Computer Communication Review 37(3):83–84, 2007. <a href="https://doi.org/10.1145/1273445.1273458">doi:10.1145/1273445.1273458</a></li>
+</ul>
+<p class="en">This page follows lecture 00, Course Introduction. All figures were drawn for this site. If it disagrees with an announcement on E3, E3 is right.</p>
+<p class="zh">本頁依講義 00「Course Introduction」編寫，所有圖片皆為本網站重新繪製。若與 E3 公告不同，以 E3 為準。</p>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="作業一：影像感測流程｜電腦視覺">HW1: Image Sensing Pipeline | Computer Vision</title>
+<meta name="description" content="Guidance for assignment 1: take a picture back to RAW and develop it again. Tests, common mistakes and interactive figures." data-zh-content="作業一引導：把影像還原成 RAW，再重新沖洗。附測試方法、常見錯誤與互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('cv.lang');t=localStorage.getItem('cv.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/hw1.js"></script>
+</head>
+<body data-page="hw1">
+<main id="main" style="--ch:1">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Assignment 1</span><span class="zh">作業一</span></p>
+<h1><span class="en">Image Sensing Pipeline</span><span class="zh">影像感測流程</span></h1>
+<p class="en lead">A camera turns sensor readings into a picture. In this assignment you go the other way first: you take a finished picture back to RAW data, then develop it again and measure what was lost. This page explains each step, how to test it, and what usually goes wrong. It does not contain solutions.</p>
+<p class="zh lead">相機把感測器的讀數變成影像。這次作業要先反過來走：把完成的影像還原成 RAW 資料，再重新處理成影像，並量測過程中損失了多少。本頁說明每個步驟的意義、測試方法與常見錯誤，但不提供解答。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will do and learn</span><span class="zh">作業內容與學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Build an inverse image signal processor (inverse ISP) that turns an RGB picture into a Bayer RAW image.</span><span class="zh">實作逆影像訊號處理器（逆 ISP），把 RGB 影像轉成 Bayer RAW 影像。</span></li>
+<li><span class="en">Build the matching ISP that turns RAW back into RGB, in the right order.</span><span class="zh">實作對應的 ISP，以正確的順序把 RAW 轉回 RGB。</span></li>
+<li><span class="en">Say which steps can be undone exactly and which lose information.</span><span class="zh">說明哪些步驟可以完全還原，哪些會損失資訊。</span></li>
+<li><span class="en">Test every function on small inputs whose answer you know in advance.</span><span class="zh">用事先知道答案的小型輸入，逐一測試每個函式。</span></li>
+<li><span class="en">Measure the final error with PSNR, and state how you computed it.</span><span class="zh">用 PSNR 量測最後的誤差，並交代計算方式。</span></li>
+</ul>
+<div class="warn">
+<h4><span class="en">Use your own pictures</span><span class="zh">必須使用自己的影像</span></h4>
+<p class="en">The cat from the slides <b>may not</b> be used to demonstrate your program. Every result in the report must come from <b>your own images</b>. Choose them so that they show something: one with fine detail, one with strong colours, one with very bright and very dark areas.</p>
+<p class="zh">投影片中的貓<b>不可以</b>用來展示你的程式結果，報告中的所有結果都必須來自<b>你自己的影像</b>。挑選時請讓影像能說明問題：一張有細節，一張有鮮豔的顏色，一張同時有很亮與很暗的區域。</p>
+</div>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>The camera pipeline and colour (<a href="../chapters/02-image-formation.html">Chapter 2</a>); intensity curves (<a href="../chapters/03-intensity-transformation.html">Chapter 3</a>); multiplying by a 3 × 3 matrix.</p>
+<p class="zh"><b>先備知識</b>相機處理流程與色彩（<a href="../chapters/02-image-formation.html">第 2 章</a>）、強度曲線（<a href="../chapters/03-intensity-transformation.html">第 3 章</a>），以及 3 × 3 矩陣乘法。</p></div>
+<div><p class="en"><b>Hand in</b>Your code as .ipynb and a report as PDF that answers four questions. Handed out in week 3, due in week 5. Submission details and rules: see E3.</p>
+<p class="zh"><b>繳交項目</b>程式碼（.ipynb）與回答四個問題的報告（PDF）。第 3 週公布，第 5 週截止。繳交方式與規定請見 E3。</p></div>
+<div><p class="en"><b>Files</b>The notebook, <code>tone_curves.mat</code> and <code>tone_curves_inv.mat</code> are linked from the <a href="https://github.com/Rossi-Laboratory/Course-Lectures/tree/main/Computer%20Vision/Assignment1">assignment folder on GitHub</a>.</p>
+<p class="zh"><b>檔案</b>筆記本、<code>tone_curves.mat</code> 與 <code>tone_curves_inv.mat</code> 的連結都在 <a href="https://github.com/Rossi-Laboratory/Course-Lectures/tree/main/Computer%20Vision/Assignment1">GitHub 作業資料夾</a>。</p></div>
+</div>
+</section>
+
+<section id="overview" data-slides="3-7">
+<h2><span class="en">Why go backwards first?</span><span class="zh">為什麼要先往回走？</span></h2>
+<p class="en">Light passes the lens, a CMOS sensor counts it, and a processor turns the counts into the picture you see. What the sensor delivers is called RAW: one number per pixel, no colour yet, proportional to the light. Everything after that, the image signal processor or ISP, exists to make the picture look right to a person.</p>
+<p class="zh">光線通過鏡頭，由 CMOS 感測器計量，再由處理器把讀數變成你看到的影像。感測器交出的資料稱為 RAW：每個像素只有一個數值，還沒有顏色，而且與光量成正比。之後的所有處理，也就是影像訊號處理器（ISP），都是為了讓影像在人眼中看起來正確。</p>
+<p class="en">Most pictures you can find have already been through an ISP, and their RAW data is gone. This assignment rebuilds an approximate RAW image from a finished picture. Because you then run the ISP yourself and still have the original, you can check the whole chain: the picture that comes out should look like the one that went in.</p>
+<p class="zh">我們拿得到的影像大多已經過 ISP 處理，RAW 資料早已不在。這次作業從完成的影像重建出近似的 RAW 影像。接著你自己執行 ISP，而原圖還在手上，因此可以檢查整條流程：出來的影像應該和進去的影像很像。</p>
+<figure class="fig" id="fig-loop"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 720 266" role="img" aria-label="Loop from an RGB picture through five inverse steps to RAW and through five steps back" data-zh-aria-label="由 RGB 影像經過五個逆步驟到 RAW，再經過五個步驟回到 RGB 的迴圈"><rect class="s-1 box" x="98" y="58" width="92" height="46"/><text x="144" y="78" class="en t-mid"><tspan x="144">Inverse</tspan><tspan x="144" dy="16">tone</tspan></text><text x="144" y="78" class="zh t-mid"><tspan x="144">逆色調</tspan><tspan x="144" dy="16">映射</tspan></text><rect class="s-1 box" x="206" y="58" width="92" height="46"/><text x="252" y="78" class="en t-mid"><tspan x="252">RGB</tspan><tspan x="252" dy="16">to XYZ</tspan></text><text x="252" y="78" class="zh t-mid"><tspan x="252">RGB</tspan><tspan x="252" dy="16">轉 XYZ</tspan></text><rect class="s-1 box" x="314" y="58" width="92" height="46"/><text x="360" y="78" class="en t-mid"><tspan x="360">Colour</tspan><tspan x="360" dy="16">matrix</tspan></text><text x="360" y="78" class="zh t-mid"><tspan x="360">色彩</tspan><tspan x="360" dy="16">矩陣</tspan></text><rect class="s-2 box" x="422" y="58" width="92" height="46"/><text x="468" y="86" class="en t-mid">Mosaic</text><text x="468" y="78" class="zh t-mid"><tspan x="468">馬賽克</tspan><tspan x="468" dy="16">取樣</tspan></text><rect class="s-1 box" x="530" y="58" width="92" height="46"/><text x="576" y="78" class="en t-mid"><tspan x="576">Inverse</tspan><tspan x="576" dy="16">WB</tspan></text><text x="576" y="78" class="zh t-mid"><tspan x="576">逆白</tspan><tspan x="576" dy="16">平衡</tspan></text><rect class="s-1 box" x="98" y="206" width="92" height="46"/><text x="144" y="226" class="en t-mid"><tspan x="144">Tone</tspan><tspan x="144" dy="16">mapping</tspan></text><text x="144" y="226" class="zh t-mid"><tspan x="144">色調</tspan><tspan x="144" dy="16">映射</tspan></text><rect class="s-1 box" x="206" y="206" width="92" height="46"/><text x="252" y="226" class="en t-mid"><tspan x="252">XYZ</tspan><tspan x="252" dy="16">to RGB</tspan></text><text x="252" y="226" class="zh t-mid"><tspan x="252">XYZ</tspan><tspan x="252" dy="16">轉 RGB</tspan></text><rect class="s-1 box" x="314" y="206" width="92" height="46"/><text x="360" y="226" class="en t-mid"><tspan x="360">Inverse</tspan><tspan x="360" dy="16">matrix</tspan></text><text x="360" y="226" class="zh t-mid"><tspan x="360">反矩陣</tspan><tspan x="360" dy="16">校正</tspan></text><rect class="s-2 box" x="422" y="206" width="92" height="46"/><text x="468" y="234" class="en t-mid">Demosaic</text><text x="468" y="226" class="zh t-mid"><tspan x="468">去馬</tspan><tspan x="468" dy="16">賽克</tspan></text><rect class="s-1 box" x="530" y="206" width="92" height="46"/><text x="576" y="226" class="en t-mid"><tspan x="576">White</tspan><tspan x="576" dy="16">balance</tspan></text><text x="576" y="234" class="zh t-mid">白平衡</text><path class="ln-dim" d="M192 81L204 81M198.5 78.6L204 81L198.5 83.4"/><path class="ln-dim" d="M204 229L192 229M197.5 231.4L192 229L197.5 226.6"/><path class="ln-dim" d="M300 81L312 81M306.5 78.6L312 81L306.5 83.4"/><path class="ln-dim" d="M312 229L300 229M305.5 231.4L300 229L305.5 226.6"/><path class="ln-dim" d="M408 81L420 81M414.5 78.6L420 81L414.5 83.4"/><path class="ln-dim" d="M420 229L408 229M413.5 231.4L408 229L413.5 226.6"/><path class="ln-dim" d="M516 81L528 81M522.5 78.6L528 81L522.5 83.4"/><path class="ln-dim" d="M528 229L516 229M521.5 231.4L516 229L521.5 226.6"/><rect class="f-panel box" x="8" y="128" width="72" height="54"/><text x="44" y="152" class="t-mid t-b" data-bi>RGB</text><text x="44" y="170" class="t-mid t-sm" data-bi>H × W × 3</text><rect class="f-panel box" x="640" y="128" width="72" height="54"/><text x="676" y="152" class="t-mid t-b" data-bi>RAW</text><text x="676" y="170" class="t-mid t-sm" data-bi>H × W</text><path class="ln-dim" d="M44 126V81"/><path class="ln-dim" d="M44 81L96 81M90.5 78.6L96 81L90.5 83.4"/><path class="ln-dim" d="M624 81H676"/><path class="ln-dim" d="M676 81L676 126M678.4 120.5L676 126L673.6 120.5"/><path class="ln-dim" d="M676 184V229"/><path class="ln-dim" d="M676 229L624 229M629.5 231.4L624 229L629.5 226.6"/><path class="ln-dim" d="M96 229H44"/><path class="ln-dim" d="M44 229L44 184M41.6 189.5L44 184L46.4 189.5"/><path class="ln-dim" d="M98 44v-6H464v6M472 44v-6H622v6"/><text x="283" y="28" class="en t-mid t-sm t-dim">three values per pixel</text><text x="283" y="28" class="zh t-mid t-sm t-dim">每個像素三個數值</text><text x="545" y="28" class="en t-mid t-sm t-dim">one value</text><text x="545" y="28" class="zh t-mid t-sm t-dim">一個數值</text><text x="360" y="134" class="en t-mid t-b">Inverse ISP: last step of the camera undone first</text><text x="360" y="134" class="zh t-mid t-b">逆 ISP：相機最後做的步驟最先還原</text><text x="360" y="186" class="en t-mid t-b">ISP: the same steps back, in the opposite order</text><text x="360" y="186" class="zh t-mid t-b">ISP：相同步驟，以相反順序走回來</text></svg>
+</div><figcaption><span class="en">The loop of the assignment. Orange steps change the number of values per pixel. The slide shows four steps in each direction; the notebook adds the conversion between RGB and XYZ, drawn here as a step of its own.</span><span class="zh">本作業的迴圈。橘色步驟會改變每個像素的數值個數。投影片每個方向畫了四個步驟；筆記本另外加上 RGB 與 XYZ 之間的轉換，這裡獨立畫成一步。</span></figcaption></figure>
+<p class="en">Undoing a chain works like taking off shoes and socks: the thing put on last comes off first. The camera applies the tone curve at the very end, so the inverse begins with the tone curve. The camera balances the white first, so the inverse ends with it.</p>
+<p class="zh">還原一連串步驟，就像脫鞋襪：最後穿上的要最先脫掉。相機在最後才套用色調曲線，因此逆流程從色調曲線開始；相機最先做白平衡，因此逆流程以它結束。</p>
+<p class="en">Some steps can be undone exactly, others cannot. Know which is which before you hunt for a bug that does not exist.</p>
+<p class="zh">有些步驟可以完全還原，有些則不行。先分清楚，才不會去找一個不存在的錯誤。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Step</span><span class="zh">步驟</span></th><th scope="col"><span class="en">Can it be undone?</span><span class="zh">可以還原嗎？</span></th><th scope="col"><span class="en">What is lost</span><span class="zh">損失了什麼</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Tone curve</span><span class="zh">色調曲線</span></th><td><span class="en">Yes, if the curve always rises</span><span class="zh">可以，只要曲線持續上升</span></td><td><span class="en">A little precision, because the curves are stored as tables</span><span class="zh">少許精確度，因為曲線以表格儲存</span></td></tr>
+<tr><th scope="row"><span class="en">Matrix (XYZ, colour correction)</span><span class="zh">矩陣（XYZ、色彩校正）</span></th><td><span class="en">Yes, with the inverse matrix</span><span class="zh">可以，使用反矩陣</span></td><td><span class="en">Nothing, until values are clipped to 0…1</span><span class="zh">沒有損失，直到數值被截斷到 0…1</span></td></tr>
+<tr><th scope="row"><span class="en">Clipping</span><span class="zh">截斷</span></th><td><span class="en">No</span><span class="zh">不行</span></td><td><span class="en">Everything outside the range</span><span class="zh">超出範圍的部分</span></td></tr>
+<tr><th scope="row"><span class="en">Mosaic</span><span class="zh">馬賽克取樣</span></th><td><span class="en">No, only estimated</span><span class="zh">不行，只能估計</span></td><td><span class="en">Two of three values at every pixel</span><span class="zh">每個像素三個數值中的兩個</span></td></tr>
+<tr><th scope="row"><span class="en">White balance gains</span><span class="zh">白平衡增益</span></th><td><span class="en">Yes, with the reciprocal gains</span><span class="zh">可以，使用倒數增益</span></td><td><span class="en">Nothing</span><span class="zh">沒有損失</span></td></tr>
+</tbody></table></div>
+<p class="en">So the round trip is never perfect. A correct program leaves small errors where demosaicing has to guess and where values were clipped.</p>
+<p class="zh">因此來回一趟不會完美。正確的程式會在去馬賽克必須猜測之處，以及數值被截斷之處，留下小誤差。</p>
+</section>
+
+<section id="setup" data-slides="2, 12, 18">
+<h2><span class="en">Before you write code</span><span class="zh">動手寫程式之前</span></h2>
+<p class="en">Colab or your own computer both work. Put the notebook and the two <code>.mat</code> files in the same folder. Then find out which functions you must write. The published notebook text marks five of them with TODO.</p>
+<p class="zh">可以使用 Colab，也可以在自己的電腦上完成。請把筆記本與兩個 <code>.mat</code> 檔放在同一個資料夾，再弄清楚要自己寫哪些函式。公開的筆記本文字以 TODO 標出五個。</p>
+<div class="table-wrap"><table style="min-width:44rem">
+<thead><tr><th scope="col"><span class="en">Function</span><span class="zh">函式</span></th><th scope="col"><span class="en">In</span><span class="zh">輸入</span></th><th scope="col"><span class="en">Out</span><span class="zh">輸出</span></th><th scope="col"><span class="en">Meaning of the values</span><span class="zh">數值的意義</span></th><th scope="col"><span class="en">Status</span><span class="zh">狀態</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi><code>tone_mapping</code></th><td data-bi>H × W × 3</td><td data-bi>H × W × 3</td><td><span class="en">Brightness on the screen side, irradiance on the sensor side, both 0…1</span><span class="zh">螢幕端為亮度，感測器端為照度，皆為 0…1</span></td><td data-bi>TODO</td></tr>
+<tr><th scope="row" data-bi><code>RGB2XYZ</code>, <code>XYZ2RGB</code></th><td data-bi>H × W × 3</td><td data-bi>H × W × 3</td><td><span class="en">Linear RGB on one side, CIE XYZ on the other; XYZ may exceed 1</span><span class="zh">一端為線性 RGB，另一端為 CIE XYZ；XYZ 可能大於 1</span></td><td><span class="en">Used, but not shown in the published text. Check your notebook</span><span class="zh">有使用，但公開文字中沒有定義，請檢查你的筆記本</span></td></tr>
+<tr><th scope="row" data-bi><code>color_correction</code></th><td data-bi>H × W × 3, 3 × 3</td><td data-bi>H × W × 3</td><td><span class="en">XYZ on one side, camera colours on the other; the given last line clips to 0…1</span><span class="zh">一端為 XYZ，另一端為相機色彩；已給的最後一行會截斷到 0…1</span></td><td data-bi>TODO</td></tr>
+<tr><th scope="row" data-bi><code>mosaic</code></th><td data-bi>H × W × 3</td><td data-bi>H × W</td><td><span class="en">Camera colours, then one of them per pixel</span><span class="zh">相機色彩，取樣後每個像素只剩一個</span></td><td data-bi>TODO</td></tr>
+<tr><th scope="row" data-bi><code>generate_wb_mask</code></th><td data-bi>H × W</td><td data-bi>H × W</td><td><span class="en">One gain per pixel, not an image</span><span class="zh">每個像素一個增益，並不是影像</span></td><td data-bi>TODO</td></tr>
+<tr><th scope="row" data-bi><code>demosaic</code></th><td data-bi>H × W</td><td data-bi>H × W × 3</td><td><span class="en">RAW values, then estimated camera colours</span><span class="zh">輸入 RAW 值，輸出估計的相機色彩</span></td><td><span class="en">Given (library); your own version is allowed</span><span class="zh">已提供（函式庫），也可以自己寫</span></td></tr>
+<tr><th scope="row" data-bi><code>calculate_psnr</code></th><td><span class="en">two images of equal size</span><span class="zh">兩張同尺寸影像</span></td><td><span class="en">one number, in dB</span><span class="zh">一個數值，單位 dB</span></td><td><span class="en">Similarity of the two</span><span class="zh">兩者的相似程度</span></td><td data-bi>TODO</td></tr>
+</tbody></table></div>
+<p class="en">Four places in the published code can stop you before you begin:</p>
+<p class="zh">公開的程式碼有四個地方，可能讓你還沒開始就卡住：</p>
+<ul>
+<li><span class="en"><b>An import that no longer exists.</b> The cell that imports <code>EXAMPLES_RESOURCES_DIRECTORY</code> fails with colour-demosaicing 0.2.3 or newer, where that name was removed. The assignment does not use the name, so you can leave it out.</span><span class="zh"><b>已不存在的匯入名稱。</b>colour-demosaicing 0.2.3 起移除了 <code>EXAMPLES_RESOURCES_DIRECTORY</code>，匯入該名稱的儲存格會出錯。作業並沒有用到它，直接刪去這個名稱即可。</span></li>
+<li><span class="en"><b>A module that is not in the public folder.</b> One cell imports <code>mosaic</code> and <code>demosaic</code> from <code>demosaic_and_mosaic</code>. Without the file the cell fails; with a file of that name, its functions would replace the ones you defined above. Make sure the notebook calls <em>your</em> functions.</span><span class="zh"><b>公開資料夾中沒有的模組。</b>有一個儲存格從 <code>demosaic_and_mosaic</code> 匯入 <code>mosaic</code> 與 <code>demosaic</code>。沒有這個檔案就會出錯；若有同名檔案，它的函式會取代你在前面定義的版本。請確認筆記本呼叫的是<em>你自己的</em>函式。</span></li>
+<li><span class="en"><b>Blue first.</b> OpenCV reads pictures in the order B, G, R. The first picture the notebook shows therefore has red and blue exchanged. Everything after it expects R, G, B.</span><span class="zh"><b>藍色在前。</b>OpenCV 讀入影像的順序是 B、G、R，因此筆記本顯示的第一張圖紅藍對調。之後的所有步驟都預期 R、G、B 的順序。</span></li>
+<li><span class="en"><b>Two versions of the original.</b> <code>img_gt</code> keeps the picture as read: B, G, R, whole numbers up to 255. <code>img</code> becomes R, G, B from 0 to 1. Decide which one your result can fairly be compared with.</span><span class="zh"><b>兩個版本的原圖。</b><code>img_gt</code> 保留讀入時的樣子：B、G、R 順序，數值為 0 到 255 的整數。<code>img</code> 則變成 R、G、B 順序、範圍 0 到 1。請判斷你的結果應該和哪一個比較才公平。</span></li>
+</ul>
+</section>
+
+<section id="tone" data-slides="17-18">
+<h2><span class="en">Tone curves</span><span class="zh">色調曲線</span></h2>
+<p class="en">A sensor records a larger range of light than a screen can show, and it stores more than 8 bits per value to do so. Tone mapping squeezes that range into the 8 bits of an ordinary picture with a curve that is not a straight line. <a href="../chapters/03-intensity-transformation.html">Chapter 3</a> treats such curves in general. Your picture has already been squeezed to 8 bits, so the inverse curve restores the <em>proportions</em> of light, not the details that were lost.</p>
+<p class="zh">感測器記錄的亮度範圍比螢幕能顯示的更大，因此每個數值使用超過 8 位元來儲存。色調映射用一條非直線的曲線，把這個範圍壓進一般影像的 8 位元。這類曲線的一般理論請見<a href="../chapters/03-intensity-transformation.html">第 3 章</a>。你的影像早已壓縮成 8 位元，所以逆曲線只能還原光量的<em>比例</em>，無法找回已經消失的細節。</p>
+<p class="en">The files hold 201 measured curves, each as a table of 1024 pairs: an irradiance and the brightness that belongs to it. The notebook uses the curve with index 170. The first numbers it prints for this curve are tiny. If the irradiance axis is evenly spaced, the slope near black is about 0.06, and near white about 2.2. Dark tones are pushed together, bright tones are pulled apart.</p>
+<p class="zh">檔案中有 201 條量測得到的曲線，每條都是 1024 組對照的表格：一個照度，以及對應的亮度。筆記本使用索引為 170 的曲線，印出的前幾個數值非常小。若照度軸是等間距的，黑色附近的斜率約為 0.06，白色附近約為 2.2。也就是說，暗部被擠在一起，亮部被拉開。</p>
+<figure class="fig" id="fig-tone" style="max-width:36rem"><div class="fig-row" style="--min:14rem"><div>
+<svg viewBox="0 0 250 246" role="img" aria-label="Tone curve below the diagonal: dark values are compressed" data-zh-aria-label="色調曲線位於對角線下方：暗部被壓縮"><path class="ln-dim" d="M36 16V206H226"/><path class="ln-dim dash" d="M36 206L226 16"/><path class="ln-dim dash" d="M131.0 206V155.7H36"/><path class="ln-1" d="M36.0 206.0L39.2 205.8L42.3 205.4L45.5 205.0L48.7 204.4L51.8 203.8L55.0 203.1L58.2 202.2L61.3 201.3L64.5 200.3L67.7 199.1L70.8 197.9L74.0 196.6L77.2 195.1L80.3 193.6L83.5 192.0L86.7 190.3L89.8 188.4L93.0 186.5L96.2 184.5L99.3 182.4L102.5 180.1L105.7 177.8L108.8 175.4L112.0 172.9L115.2 170.2L118.3 167.5L121.5 164.7L124.7 161.8L127.8 158.8L131.0 155.7L134.2 152.4L137.3 149.1L140.5 145.7L143.7 142.2L146.8 138.6L150.0 134.9L153.2 131.1L156.3 127.1L159.5 123.1L162.7 119.0L165.8 114.8L169.0 110.5L172.2 106.1L175.3 101.6L178.5 97.0L181.7 92.3L184.8 87.5L188.0 82.6L191.2 77.6L194.3 72.5L197.5 67.3L200.7 62.0L203.8 56.6L207.0 51.1L210.2 45.5L213.3 39.8L216.5 34.0L219.7 28.1L222.8 22.1L226.0 16.0"/><circle class="f-2" cx="131.0" cy="155.7" r="4.5"/><text x="36" y="222" class="t-mid" data-bi>0</text><text x="226" y="222" class="t-mid" data-bi>1</text><text x="28" y="20" class="t-end" data-bi>1</text><text x="131.0" y="222" class="t-mid t-2" data-bi>0.50</text><text x="32" y="159.7" class="t-end t-2" data-bi>0.27</text><text x="131" y="240" class="en t-mid">irradiance</text><text x="131" y="240" class="zh t-mid">照度</text><text x="44" y="14" class="en t-sm">brightness</text><text x="44" y="14" class="zh t-sm">亮度</text></svg>
+<p class="en"><b>Tone mapping.</b> Sensor side to screen side.</p>
+<p class="zh"><b>色調映射。</b>由感測器端到螢幕端。</p>
+</div><div>
+<svg viewBox="0 0 250 246" role="img" aria-label="Inverse tone curve above the diagonal" data-zh-aria-label="逆色調曲線位於對角線上方"><path class="ln-dim" d="M36 16V206H226"/><path class="ln-dim dash" d="M36 206L226 16"/><path class="ln-dim dash" d="M86.3 206V111.0H36"/><path class="ln-3" d="M36.0 206.0L39.2 186.0L42.3 175.8L45.5 167.8L48.7 161.1L51.8 155.2L55.0 149.8L58.2 144.9L61.3 140.2L64.5 135.9L67.7 131.8L70.8 127.9L74.0 124.2L77.2 120.6L80.3 117.2L83.5 113.9L86.7 110.7L89.8 107.6L93.0 104.6L96.2 101.6L99.3 98.8L102.5 96.0L105.7 93.2L108.8 90.6L112.0 88.0L115.2 85.4L118.3 82.9L121.5 80.5L124.7 78.1L127.8 75.7L131.0 73.4L134.2 71.1L137.3 68.8L140.5 66.6L143.7 64.4L146.8 62.3L150.0 60.1L153.2 58.1L156.3 56.0L159.5 54.0L162.7 51.9L165.8 50.0L169.0 48.0L172.2 46.1L175.3 44.1L178.5 42.2L181.7 40.4L184.8 38.5L188.0 36.7L191.2 34.9L194.3 33.1L197.5 31.3L200.7 29.5L203.8 27.8L207.0 26.1L210.2 24.3L213.3 22.6L216.5 21.0L219.7 19.3L222.8 17.6L226.0 16.0"/><circle class="f-2" cx="86.3" cy="111.0" r="4.5"/><text x="36" y="222" class="t-mid" data-bi>0</text><text x="226" y="222" class="t-mid" data-bi>1</text><text x="28" y="20" class="t-end" data-bi>1</text><text x="86.3" y="222" class="t-mid t-2" data-bi>0.27</text><text x="32" y="115.0" class="t-end t-2" data-bi>0.50</text><text x="131" y="240" class="en t-mid">brightness</text><text x="131" y="240" class="zh t-mid">亮度</text><text x="44" y="14" class="en t-sm">irradiance</text><text x="44" y="14" class="zh t-sm">照度</text></svg>
+<p class="en"><b>Inverse.</b> The same curve with the axes exchanged.</p>
+<p class="zh"><b>逆映射。</b>同一條曲線，兩軸對調。</p>
+</div></div><figcaption><span class="en">A stand-in curve with the same slope at black as the one printed in the notebook. It is not your table: plot the real one yourself. The dot shows one pair read in both directions.</span><span class="zh">示意用的替代曲線，黑色處的斜率與筆記本印出的曲線相同。它不是你的表格，真正的曲線請自己畫出來。圓點是同一組對照從兩個方向讀取的結果。</span></figcaption></figure>
+<ul>
+<li><span class="en"><b>What to expect.</b> With this curve the inverse makes the picture brighter and paler, as on the slide. That is not a mistake. Other curves behave differently.</span><span class="zh"><b>預期結果。</b>使用這條曲線時，逆映射會讓影像變亮、變淡，與投影片相同，這不是錯誤。其他曲線的表現會不一樣。</span></li>
+<li><span class="en"><b>Think first.</b> A pixel value will almost never be exactly in the table. What should happen between two entries? What does your picture look like if you ignore the question?</span><span class="zh"><b>先想一想。</b>像素值幾乎不會剛好出現在表格中。落在兩個項目之間時該怎麼辦？如果不理會這個問題，影像會變成什麼樣子？</span></li>
+<li><span class="en"><b>Plot before you code.</b> For the inverse call the notebook passes a second pair of arrays. Plot both pairs and find out, for each, which array is the input axis and which is the answer.</span><span class="zh"><b>先畫圖，再寫程式。</b>逆映射時，筆記本傳入的是另一組陣列。把兩組都畫出來，分別確認哪個陣列是輸入軸，哪個是答案。</span></li>
+<li><span class="en"><b>Checkpoint.</b> Black stays black, white stays white, and a smooth ramp from 0 to 1 stays a smooth, rising ramp. Inverse followed by forward returns the ramp almost exactly.</span><span class="zh"><b>檢查點。</b>黑色仍是黑色，白色仍是白色，由 0 到 1 的平滑漸層仍然平滑且持續上升。先逆映射再正向映射，漸層幾乎完全還原。</span></li>
+<li><span class="en"><b>Common mistake.</b> Feeding values from 0 to 255 into a table made for 0 to 1. Nearly every pixel then lands at the last entry.</span><span class="zh"><b>常見錯誤。</b>把 0 到 255 的數值送進為 0 到 1 製作的表格，結果幾乎所有像素都落在最後一個項目。</span></li>
+</ul>
+</section>
+
+<section id="colour" data-slides="15-16">
+<h2><span class="en">XYZ and the colour matrix</span><span class="zh">XYZ 與色彩矩陣</span></h2>
+<p class="en">Every camera model has its own colour filters, so its R, G and B are its own private colours. CIE XYZ is a common space that does not depend on a device. Both conversions in this assignment, RGB to XYZ and XYZ to camera colours, replace the three values of a pixel by three weighted sums of them. That is one 3 × 3 matrix for the whole picture.</p>
+<p class="zh">每款相機的濾光片都不同，因此它的 R、G、B 是專屬於自己的顏色。CIE XYZ 則是與裝置無關的共同空間。本作業的兩個轉換，RGB 到 XYZ 以及 XYZ 到相機色彩，都是把像素的三個數值換成它們的三個加權和，也就是整張影像共用一個 3 × 3 矩陣。</p>
+<div class="note">
+<h4><span class="en">What X, Y and Z mean</span><span class="zh">X、Y、Z 的意義</span></h4>
+<p class="en">The notebook text says that X and Y are brightness and saturation and Z is hue. That is not right. <b>Y</b> is the luminance. X and Z alone are neither saturation nor hue. Colour without brightness is described by the ratios $x=\frac{X}{X+Y+Z}$ and $y=\frac{Y}{X+Y+Z}$, the two axes of the horseshoe diagram on the slide.</p>
+<p class="zh">筆記本的文字說 X 與 Y 是亮度與飽和度、Z 是色相，這並不正確。<b>Y</b> 是輝度（luminance），單獨的 X 或 Z 既不是飽和度，也不是色相。去掉明暗之後的顏色，由比值 $x=\frac{X}{X+Y+Z}$ 與 $y=\frac{Y}{X+Y+Z}$ 描述，也就是投影片上馬蹄形圖的兩個軸。</p>
+</div>
+<h3><span class="en">Conversion to XYZ</span><span class="zh">轉換到 XYZ</span></h3>
+<ul>
+<li><span class="en"><b>What to expect.</b> An XYZ image shown as if it were RGB has wrong colours, because a screen cannot know that the numbers mean something else. Values above 1 are normal: with the usual matrix for sRGB pictures, white becomes about (0.950, 1.000, 1.089). The warning about clipped input that the notebook prints comes from the display only.</span><span class="zh"><b>預期結果。</b>把 XYZ 影像當成 RGB 顯示，顏色會不對，因為螢幕無從得知這些數值另有意義。數值大於 1 是正常的：使用 sRGB 影像常用的矩陣時，白色約為 (0.950, 1.000, 1.089)。筆記本印出的截斷警告只與顯示有關。</span></li>
+<li><span class="en"><b>Which RGB?</b> Matrices differ between RGB standards. The one on slide 15 belongs to CIE RGB, not to sRGB. Whatever you use, both directions must belong together.</span><span class="zh"><b>哪一種 RGB？</b>不同的 RGB 標準有不同的矩陣。投影片 15 的矩陣屬於 CIE RGB，不是 sRGB。不論使用哪一個，兩個方向都必須成對。</span></li>
+<li><span class="en"><b>Read the documentation.</b> Some library conversions also undo and redo the sRGB curve inside; scikit-image does. If you use one, use its partner for the way back, and say so in the report.</span><span class="zh"><b>閱讀說明文件。</b>有些函式庫的轉換會在內部另外解除並重新套用 sRGB 曲線，scikit-image 就是如此。若使用這類函式，回程也要用成對的那一個，並在報告中說明。</span></li>
+</ul>
+<h3><span class="en">The colour correction matrix</span><span class="zh">色彩校正矩陣</span></h3>
+<p class="en">The notebook gives <code>ccm</code> and its inverse <code>ccm_inv</code>. Follow the notebook’s directions: <code>ccm</code> takes XYZ to camera colours in the inverse ISP, and <code>ccm_inv</code> takes camera colours to XYZ in the ISP. The slides describe only the second of these, and call it the CCM.</p>
+<p class="zh">筆記本給了 <code>ccm</code> 與反矩陣 <code>ccm_inv</code>。請依照筆記本的方向：逆 ISP 用 <code>ccm</code> 把 XYZ 轉到相機色彩，ISP 用 <code>ccm_inv</code> 把相機色彩轉回 XYZ。投影片只描述了後者，並把它稱為 CCM。</p>
+<p class="en">There is one trap. A pixel can be written as a column with the matrix on its left, or as a row with the matrix on its right. The two give different results. The slide writes a column. The given code, however, transposes the matrix in its last step, and in the matrix it prints the <em>columns</em> add up to 1, not the rows. So the two sources do not agree about what happens to white, and you should find out by a test which arrangement your code uses.</p>
+<p class="zh">這裡有一個陷阱。像素可以寫成行向量（column），矩陣放在左邊；也可以寫成列向量（row），矩陣放在右邊。兩者的結果不同。投影片採用行向量的寫法，但已給的程式碼在最後一步把矩陣轉置，印出的矩陣是<em>各行（column）</em>總和為 1，而不是各列。因此兩份資料對「白色會變成什麼」並不一致，你應該用測試確認自己的程式採用哪一種安排。</p>
+<div class="demo" data-demo="hw1-white-point">
+<p class="demo-fallback en">Interactive figure: apply the colour matrix to colour patches in two conventions and watch the white patch. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以兩種慣例對色塊套用色彩矩陣，觀察白色色塊的變化。需要啟用 JavaScript。</p>
+</div>
+<ol class="algo">
+<li>
+<p class="en">Send a single white pixel, (1, 1, 1), through your matrix step without clipping. With the printed matrix you get either (1, 1, 1) or about (1.41, 1.28, 0.31).</p>
+<p class="zh">讓一個白色像素 (1, 1, 1) 通過你的矩陣步驟，先不要截斷。使用印出的矩陣時，結果不是 (1, 1, 1)，就是約 (1.41, 1.28, 0.31)。</p>
+</li>
+<li>
+<p class="en">Ask which of the two makes sense for a step that should adjust colours without tinting white and grey.</p>
+<p class="zh">想一想：一個只該調整顏色、不該讓白色與灰色偏色的步驟，哪一個結果才合理？</p>
+</li>
+<li>
+<p class="en">Use the <b>same</b> convention for <code>ccm</code> and <code>ccm_inv</code>. Then forward and back returns every pixel, whichever convention you chose, until clipping interferes.</p>
+<p class="zh"><code>ccm</code> 與 <code>ccm_inv</code> 要採用<b>相同</b>的慣例。如此一來，不論選哪一種，來回一趟都會還原每個像素，直到截斷介入為止。</p>
+</li>
+<li>
+<p class="en">Write the convention and the result of the white test in your report. If you are unsure which one is expected, ask on E3.</p>
+<p class="zh">在報告中寫明採用的慣例與白點測試的結果。若不確定該用哪一種，請在 E3 發問。</p>
+</li>
+</ol>
+<p class="en">The white in this test is the input (1, 1, 1) of the matrix itself. A white pixel of your picture arrives there as XYZ, for example (0.950, 1.000, 1.089), so even the arrangement that keeps (1, 1, 1) turns it into about (0.86, 1.02, 1.08): slightly cyan, and just above the clipping limit in two channels.</p>
+<p class="zh">這個測試所說的白色，是矩陣本身的輸入 (1, 1, 1)。影像中的白色像素抵達這裡時已是 XYZ，例如 (0.950, 1.000, 1.089)，因此即使採用能保留 (1, 1, 1) 的安排，輸出也會變成約 (0.86, 1.02, 1.08)：稍微偏青，而且有兩個通道略微超過截斷上限。</p>
+</section>
+
+<section id="mosaic" data-slides="8, 13-14">
+<h2><span class="en">Mosaic</span><span class="zh">馬賽克取樣</span></h2>
+<p class="en">A sensor pixel only counts light. To see colour, each pixel gets a red, green or blue filter, arranged in a repeating 2 × 2 cell. This is the Bayer pattern. Green appears twice because our eyes take most of their detail from the middle of the spectrum. Four arrangements are in use, named by reading the cell from left to right, top to bottom.</p>
+<p class="zh">感測器的像素只會計量光線。為了分辨顏色，每個像素蓋上紅、綠或藍色濾光片，以 2 × 2 的區塊重複排列，稱為 Bayer 排列。綠色出現兩次，因為人眼的細節資訊主要來自光譜中段。常用的排列有四種，名稱是把區塊由左到右、由上到下讀出來。</p>
+<figure class="fig" id="fig-patterns"><div class="fig-row" style="--min:8.5rem">
+<div><svg viewBox="0 0 164 160" role="img" aria-label="Pattern RGGB, repeated from a two by two cell" data-zh-aria-label="排列 RGGB，由 2 × 2 區塊重複而成"><rect class="s-2 box" x="10" y="8" width="36" height="36"/><text x="28" y="31" class="t-mid t-b" data-bi>R</text><rect class="s-3 box" x="46" y="8" width="36" height="36"/><text x="64" y="31" class="t-mid t-b" data-bi>G</text><rect class="f-panel box" x="82" y="8" width="36" height="36"/><text x="100" y="31" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="118" y="8" width="36" height="36"/><text x="136" y="31" class="t-mid t-dim" data-bi>G</text><rect class="s-3 box" x="10" y="44" width="36" height="36"/><text x="28" y="67" class="t-mid t-b" data-bi>G</text><rect class="s-1 box" x="46" y="44" width="36" height="36"/><text x="64" y="67" class="t-mid t-b" data-bi>B</text><rect class="f-panel box" x="82" y="44" width="36" height="36"/><text x="100" y="67" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="118" y="44" width="36" height="36"/><text x="136" y="67" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="10" y="80" width="36" height="36"/><text x="28" y="103" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="46" y="80" width="36" height="36"/><text x="64" y="103" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="82" y="80" width="36" height="36"/><text x="100" y="103" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="118" y="80" width="36" height="36"/><text x="136" y="103" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="10" y="116" width="36" height="36"/><text x="28" y="139" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="46" y="116" width="36" height="36"/><text x="64" y="139" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="82" y="116" width="36" height="36"/><text x="100" y="139" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="118" y="116" width="36" height="36"/><text x="136" y="139" class="t-mid t-dim" data-bi>B</text><rect class="ln" x="10" y="8" width="72" height="72"/></svg>
+<p data-bi><b>RGGB</b></p></div><div><svg viewBox="0 0 164 160" role="img" aria-label="Pattern BGGR, repeated from a two by two cell" data-zh-aria-label="排列 BGGR，由 2 × 2 區塊重複而成"><rect class="s-1 box" x="10" y="8" width="36" height="36"/><text x="28" y="31" class="t-mid t-b" data-bi>B</text><rect class="s-3 box" x="46" y="8" width="36" height="36"/><text x="64" y="31" class="t-mid t-b" data-bi>G</text><rect class="f-panel box" x="82" y="8" width="36" height="36"/><text x="100" y="31" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="118" y="8" width="36" height="36"/><text x="136" y="31" class="t-mid t-dim" data-bi>G</text><rect class="s-3 box" x="10" y="44" width="36" height="36"/><text x="28" y="67" class="t-mid t-b" data-bi>G</text><rect class="s-2 box" x="46" y="44" width="36" height="36"/><text x="64" y="67" class="t-mid t-b" data-bi>R</text><rect class="f-panel box" x="82" y="44" width="36" height="36"/><text x="100" y="67" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="118" y="44" width="36" height="36"/><text x="136" y="67" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="10" y="80" width="36" height="36"/><text x="28" y="103" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="46" y="80" width="36" height="36"/><text x="64" y="103" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="82" y="80" width="36" height="36"/><text x="100" y="103" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="118" y="80" width="36" height="36"/><text x="136" y="103" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="10" y="116" width="36" height="36"/><text x="28" y="139" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="46" y="116" width="36" height="36"/><text x="64" y="139" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="82" y="116" width="36" height="36"/><text x="100" y="139" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="118" y="116" width="36" height="36"/><text x="136" y="139" class="t-mid t-dim" data-bi>R</text><rect class="ln" x="10" y="8" width="72" height="72"/></svg>
+<p data-bi><b>BGGR</b></p></div><div><svg viewBox="0 0 164 160" role="img" aria-label="Pattern GRBG, repeated from a two by two cell" data-zh-aria-label="排列 GRBG，由 2 × 2 區塊重複而成"><rect class="s-3 box" x="10" y="8" width="36" height="36"/><text x="28" y="31" class="t-mid t-b" data-bi>G</text><rect class="s-2 box" x="46" y="8" width="36" height="36"/><text x="64" y="31" class="t-mid t-b" data-bi>R</text><rect class="f-panel box" x="82" y="8" width="36" height="36"/><text x="100" y="31" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="118" y="8" width="36" height="36"/><text x="136" y="31" class="t-mid t-dim" data-bi>R</text><rect class="s-1 box" x="10" y="44" width="36" height="36"/><text x="28" y="67" class="t-mid t-b" data-bi>B</text><rect class="s-3 box" x="46" y="44" width="36" height="36"/><text x="64" y="67" class="t-mid t-b" data-bi>G</text><rect class="f-panel box" x="82" y="44" width="36" height="36"/><text x="100" y="67" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="118" y="44" width="36" height="36"/><text x="136" y="67" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="10" y="80" width="36" height="36"/><text x="28" y="103" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="46" y="80" width="36" height="36"/><text x="64" y="103" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="82" y="80" width="36" height="36"/><text x="100" y="103" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="118" y="80" width="36" height="36"/><text x="136" y="103" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="10" y="116" width="36" height="36"/><text x="28" y="139" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="46" y="116" width="36" height="36"/><text x="64" y="139" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="82" y="116" width="36" height="36"/><text x="100" y="139" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="118" y="116" width="36" height="36"/><text x="136" y="139" class="t-mid t-dim" data-bi>G</text><rect class="ln" x="10" y="8" width="72" height="72"/></svg>
+<p data-bi><b>GRBG</b></p></div><div><svg viewBox="0 0 164 160" role="img" aria-label="Pattern GBRG, repeated from a two by two cell" data-zh-aria-label="排列 GBRG，由 2 × 2 區塊重複而成"><rect class="s-3 box" x="10" y="8" width="36" height="36"/><text x="28" y="31" class="t-mid t-b" data-bi>G</text><rect class="s-1 box" x="46" y="8" width="36" height="36"/><text x="64" y="31" class="t-mid t-b" data-bi>B</text><rect class="f-panel box" x="82" y="8" width="36" height="36"/><text x="100" y="31" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="118" y="8" width="36" height="36"/><text x="136" y="31" class="t-mid t-dim" data-bi>B</text><rect class="s-2 box" x="10" y="44" width="36" height="36"/><text x="28" y="67" class="t-mid t-b" data-bi>R</text><rect class="s-3 box" x="46" y="44" width="36" height="36"/><text x="64" y="67" class="t-mid t-b" data-bi>G</text><rect class="f-panel box" x="82" y="44" width="36" height="36"/><text x="100" y="67" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="118" y="44" width="36" height="36"/><text x="136" y="67" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="10" y="80" width="36" height="36"/><text x="28" y="103" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="46" y="80" width="36" height="36"/><text x="64" y="103" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="82" y="80" width="36" height="36"/><text x="100" y="103" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="118" y="80" width="36" height="36"/><text x="136" y="103" class="t-mid t-dim" data-bi>B</text><rect class="f-panel box" x="10" y="116" width="36" height="36"/><text x="28" y="139" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="46" y="116" width="36" height="36"/><text x="64" y="139" class="t-mid t-dim" data-bi>G</text><rect class="f-panel box" x="82" y="116" width="36" height="36"/><text x="100" y="139" class="t-mid t-dim" data-bi>R</text><rect class="f-panel box" x="118" y="116" width="36" height="36"/><text x="136" y="139" class="t-mid t-dim" data-bi>G</text><rect class="ln" x="10" y="8" width="72" height="72"/></svg>
+<p data-bi><b>GBRG</b></p></div>
+</div><figcaption><span class="en">The four Bayer patterns. The framed cell gives the name and repeats over the whole sensor.</span><span class="zh">四種 Bayer 排列。框起的區塊決定名稱，並在整個感測器上重複。</span></figcaption></figure>
+<p class="en">Your function imitates the sensor: at every pixel one of the three numbers survives and the other two are thrown away. The result has the same height and width but no third dimension. An image of H × W × 3 numbers becomes H × W numbers, one third of the data.</p>
+<p class="zh">你的函式要模仿感測器：每個像素的三個數值只留下一個，另外兩個丟棄。結果的高與寬不變，但沒有第三個維度。H × W × 3 個數值變成 H × W 個，只剩三分之一。</p>
+<div class="demo" data-demo="hw1-bayer">
+<p class="demo-fallback en">Interactive figure: choose a Bayer pattern and see which colour value each pixel keeps. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：選擇 Bayer 排列，觀察每個像素留下哪個顏色的數值。需要啟用 JavaScript。</p>
+</div>
+<ul>
+<li><span class="en"><b>What to expect.</b> A grey picture with a fine checkered texture in coloured areas. On the slides RAW looks yellow and green only because the plotting library paints single-channel images with a colour map.</span><span class="zh"><b>預期結果。</b>一張灰階影像，有顏色的區域帶有細密的棋盤紋。投影片上的 RAW 呈現黃綠色，只是因為繪圖函式庫會替單通道影像套上色彩映射。</span></li>
+<li><span class="en"><b>Checkpoint 1.</b> Make a 4 × 4 picture in which all 48 numbers are different. Write down by hand what each pattern should return, then compare.</span><span class="zh"><b>檢查點一。</b>做一張 4 × 4 的影像，讓 48 個數值全都不同。先親手寫下每種排列應有的結果，再與程式比較。</span></li>
+<li><span class="en"><b>Checkpoint 2.</b> For a pure red picture of even height and width, exactly one quarter of the RAW values is not zero, for every pattern. Only their position differs.</span><span class="zh"><b>檢查點二。</b>對高與寬皆為偶數的純紅影像，不論哪種排列，恰好有四分之一的 RAW 值不為零，差別只在位置。</span></li>
+<li><span class="en"><b>Common mistake.</b> Testing with a grey picture. All four patterns give the same result there, so a wrong pattern passes unnoticed.</span><span class="zh"><b>常見錯誤。</b>用灰色影像測試。四種排列在這種影像上結果相同，排列寫錯也不會被發現。</span></li>
+<li><span class="en"><b>Library function.</b> The slide also names <code>mosaicing_CFA_Bayer</code>. The TODO asks for your own version; the library one is a good referee for it.</span><span class="zh"><b>函式庫函式。</b>投影片也提到 <code>mosaicing_CFA_Bayer</code>。TODO 要求你自己實作，函式庫的版本很適合拿來對答案。</span></li>
+</ul>
+</section>
+
+<section id="white-balance" data-slides="9-10">
+<h2><span class="en">White balance</span><span class="zh">白平衡</span></h2>
+<p class="en">Candle light is reddish, a cloudy sky is bluish, yet a sheet of paper looks white to us in both. Our eyes adapt; a sensor does not. White balance imitates the adaptation by giving each colour channel its own gain. Cameras let you set it by hand, or estimate it and store the gains with the RAW file.</p>
+<p class="zh">燭光偏紅，陰天的光偏藍，但一張紙在兩種光下看起來都是白的。人眼會適應，感測器不會。白平衡讓每個顏色通道有各自的增益，藉此模仿這種適應。相機可以手動設定，也可以自動估計，並把增益和 RAW 檔一起儲存。</p>
+<p class="en"><em>Automatic</em> white balance must guess the gains. The grey-world method assumes that the average colour of a scene is grey; the white-patch method assumes that the brightest spot is white. This assignment does neither, although the notebook calls the step AWB. The gains are given: <code>fr</code> ≈ 0.772 for red, <code>fb</code> ≈ 0.907 for blue and 1 for green. You only build the mask that puts each gain on the right pixels.</p>
+<p class="zh"><em>自動</em>白平衡必須猜測增益。灰色世界法假設場景的平均顏色是灰色；白點法（white patch）假設最亮的地方是白色。筆記本雖然把這一步稱為 AWB，但兩者都沒有使用。增益是給定的：紅色 <code>fr</code> ≈ 0.772，藍色 <code>fb</code> ≈ 0.907，綠色為 1。你要做的只是建立遮罩，把每個增益放到正確的像素上。</p>
+<ul>
+<li><span class="en"><b>What to expect.</b> The inverse step uses gains of at most 1, so red and blue pixels get a little darker and nothing can exceed the range. The ISP step then uses the reciprocals, about 1.296 and 1.103.</span><span class="zh"><b>預期結果。</b>逆步驟的增益不超過 1，因此紅色與藍色像素會稍微變暗，不會有數值超出範圍。ISP 步驟則使用倒數，約為 1.296 與 1.103。</span></li>
+<li><span class="en"><b>Checkpoint 1.</b> Take a constant RAW image of 0.5. After the inverse step it holds exactly three different values: about 0.386, 0.453 and 0.5, and half of the pixels are 0.5.</span><span class="zh"><b>檢查點一。</b>取一張全為 0.5 的 RAW 影像。經過逆步驟後，恰好只有三種數值：約 0.386、0.453 與 0.5，其中一半的像素為 0.5。</span></li>
+<li><span class="en"><b>Checkpoint 2.</b> For even height and width, the mean of the first mask is about 0.920 for all four patterns. Multiplied pixel by pixel, the two masks give 1 everywhere.</span><span class="zh"><b>檢查點二。</b>高與寬皆為偶數時，第一個遮罩的平均值約為 0.920，四種排列皆同。兩個遮罩逐像素相乘，處處都等於 1。</span></li>
+<li><span class="en"><b>Common mistake.</b> Checkpoint 2 does not notice a wrong pattern. Look at the top left 2 × 2 cell of the mask as well.</span><span class="zh"><b>常見錯誤。</b>檢查點二看不出排列錯誤，因此還要查看遮罩左上角的 2 × 2 區塊。</span></li>
+</ul>
+</section>
+
+<section id="demosaic" data-slides="11-12">
+<h2><span class="en">Demosaicing</span><span class="zh">去馬賽克</span></h2>
+<p class="en">To get a colour picture back, the two missing values at every pixel must be estimated from the neighbours. The simplest way is linear interpolation. Between two known points $(x_1,y_1)$ and $(x_2,y_2)$ the straight line is</p>
+<p class="zh">要得回彩色影像，就必須由鄰近像素估計每個像素缺少的兩個數值。最簡單的方法是線性內插。在兩個已知點 $(x_1,y_1)$ 與 $(x_2,y_2)$ 之間，直線為</p>
+<div class="eq">$$y=y_1+(x-x_1)\,\frac{y_2-y_1}{x_2-x_1}$$</div>
+<p class="en">and half way between them it is the plain average. On the Bayer grid every missing pixel lies half way between known ones, so bilinear interpolation averages two or four neighbours of the same colour.</p>
+<p class="zh">在正中間時，結果就是平均值。在 Bayer 格點上，每個缺值像素都位於已知像素的正中間，因此雙線性內插就是把同色的兩個或四個鄰點取平均。</p>
+<figure class="fig" id="fig-demosaic"><div class="fig-row" style="--min:11rem"><div>
+<svg viewBox="0 0 200 196" role="img" aria-label="A missing green value between four green neighbours" data-zh-aria-label="四個綠色鄰點之間缺少的綠色值"><rect class="f-panel box" x="10" y="8" width="36" height="36"/><rect class="s-3 box" x="46" y="8" width="36" height="36"/><text x="64" y="31" class="t-mid" data-bi>G</text><rect class="f-panel box" x="82" y="8" width="36" height="36"/><rect class="s-3 box" x="118" y="8" width="36" height="36"/><text x="136" y="31" class="t-mid" data-bi>G</text><rect class="f-panel box" x="154" y="8" width="36" height="36"/><rect class="s-3 box" x="10" y="44" width="36" height="36"/><text x="28" y="67" class="t-mid" data-bi>G</text><rect class="f-panel box" x="46" y="44" width="36" height="36"/><rect class="s-3 box" x="82" y="44" width="36" height="36"/><text x="100" y="67" class="t-mid" data-bi>G</text><rect class="f-panel box" x="118" y="44" width="36" height="36"/><rect class="s-3 box" x="154" y="44" width="36" height="36"/><text x="172" y="67" class="t-mid" data-bi>G</text><rect class="f-panel box" x="10" y="80" width="36" height="36"/><rect class="s-3 box" x="46" y="80" width="36" height="36"/><text x="64" y="103" class="t-mid" data-bi>G</text><rect class="f-panel box" x="82" y="80" width="36" height="36"/><text x="100" y="104" class="t-mid t-b t-lg" data-bi>?</text><rect class="s-3 box" x="118" y="80" width="36" height="36"/><text x="136" y="103" class="t-mid" data-bi>G</text><rect class="f-panel box" x="154" y="80" width="36" height="36"/><rect class="s-3 box" x="10" y="116" width="36" height="36"/><text x="28" y="139" class="t-mid" data-bi>G</text><rect class="f-panel box" x="46" y="116" width="36" height="36"/><rect class="s-3 box" x="82" y="116" width="36" height="36"/><text x="100" y="139" class="t-mid" data-bi>G</text><rect class="f-panel box" x="118" y="116" width="36" height="36"/><rect class="s-3 box" x="154" y="116" width="36" height="36"/><text x="172" y="139" class="t-mid" data-bi>G</text><rect class="f-panel box" x="10" y="152" width="36" height="36"/><rect class="s-3 box" x="46" y="152" width="36" height="36"/><text x="64" y="175" class="t-mid" data-bi>G</text><rect class="f-panel box" x="82" y="152" width="36" height="36"/><rect class="s-3 box" x="118" y="152" width="36" height="36"/><text x="136" y="175" class="t-mid" data-bi>G</text><rect class="f-panel box" x="154" y="152" width="36" height="36"/><path class="ln" d="M75 98L90 98M84.5 95.6L90 98L84.5 100.4"/><path class="ln" d="M125 98L110 98M115.5 100.4L110 98L115.5 95.6"/><path class="ln" d="M100 73L100 88M102.4 82.5L100 88L97.6 82.5"/><path class="ln" d="M100 123L100 108M97.6 113.5L100 108L102.4 113.5"/></svg>
+<p class="en"><b>Missing green.</b> Four neighbours share an edge.</p>
+<p class="zh"><b>缺少綠色。</b>上下左右四個鄰點。</p>
+</div><div>
+<svg viewBox="0 0 200 196" role="img" aria-label="A missing red value between four diagonal red neighbours" data-zh-aria-label="四個對角紅色鄰點之間缺少的紅色值"><rect class="s-2 box" x="10" y="8" width="36" height="36"/><text x="28" y="31" class="t-mid" data-bi>R</text><rect class="f-panel box" x="46" y="8" width="36" height="36"/><rect class="s-2 box" x="82" y="8" width="36" height="36"/><text x="100" y="31" class="t-mid" data-bi>R</text><rect class="f-panel box" x="118" y="8" width="36" height="36"/><rect class="s-2 box" x="154" y="8" width="36" height="36"/><text x="172" y="31" class="t-mid" data-bi>R</text><rect class="f-panel box" x="10" y="44" width="36" height="36"/><rect class="f-panel box" x="46" y="44" width="36" height="36"/><text x="64" y="68" class="t-mid t-b t-lg" data-bi>?</text><rect class="f-panel box" x="82" y="44" width="36" height="36"/><rect class="f-panel box" x="118" y="44" width="36" height="36"/><rect class="f-panel box" x="154" y="44" width="36" height="36"/><rect class="s-2 box" x="10" y="80" width="36" height="36"/><text x="28" y="103" class="t-mid" data-bi>R</text><rect class="f-panel box" x="46" y="80" width="36" height="36"/><rect class="s-2 box" x="82" y="80" width="36" height="36"/><text x="100" y="103" class="t-mid" data-bi>R</text><rect class="f-panel box" x="118" y="80" width="36" height="36"/><rect class="s-2 box" x="154" y="80" width="36" height="36"/><text x="172" y="103" class="t-mid" data-bi>R</text><rect class="f-panel box" x="10" y="116" width="36" height="36"/><rect class="f-panel box" x="46" y="116" width="36" height="36"/><rect class="f-panel box" x="82" y="116" width="36" height="36"/><rect class="f-panel box" x="118" y="116" width="36" height="36"/><rect class="f-panel box" x="154" y="116" width="36" height="36"/><rect class="s-2 box" x="10" y="152" width="36" height="36"/><text x="28" y="175" class="t-mid" data-bi>R</text><rect class="f-panel box" x="46" y="152" width="36" height="36"/><rect class="s-2 box" x="82" y="152" width="36" height="36"/><text x="100" y="175" class="t-mid" data-bi>R</text><rect class="f-panel box" x="118" y="152" width="36" height="36"/><rect class="s-2 box" x="154" y="152" width="36" height="36"/><text x="172" y="175" class="t-mid" data-bi>R</text><path class="ln" d="M35.8 33.8L56.9 54.9M54.8 49.3L56.9 54.9L51.3 52.8"/><path class="ln" d="M92.2 33.8L71.1 54.9M76.7 52.8L71.1 54.9L73.2 49.3"/><path class="ln" d="M35.8 90.2L56.9 69.1M51.3 71.2L56.9 69.1L54.8 74.7"/><path class="ln" d="M92.2 90.2L71.1 69.1M73.2 74.7L71.1 69.1L76.7 71.2"/></svg>
+<p class="en"><b>Red at a blue pixel.</b> Four diagonal neighbours.</p>
+<p class="zh"><b>藍色像素上的紅色。</b>四個對角鄰點。</p>
+</div><div>
+<svg viewBox="0 0 200 196" role="img" aria-label="A missing red value between two red neighbours" data-zh-aria-label="兩個紅色鄰點之間缺少的紅色值"><rect class="s-2 box" x="10" y="8" width="36" height="36"/><text x="28" y="31" class="t-mid" data-bi>R</text><rect class="f-panel box" x="46" y="8" width="36" height="36"/><rect class="s-2 box" x="82" y="8" width="36" height="36"/><text x="100" y="31" class="t-mid" data-bi>R</text><rect class="f-panel box" x="118" y="8" width="36" height="36"/><rect class="s-2 box" x="154" y="8" width="36" height="36"/><text x="172" y="31" class="t-mid" data-bi>R</text><rect class="f-panel box" x="10" y="44" width="36" height="36"/><rect class="f-panel box" x="46" y="44" width="36" height="36"/><rect class="f-panel box" x="82" y="44" width="36" height="36"/><rect class="f-panel box" x="118" y="44" width="36" height="36"/><rect class="f-panel box" x="154" y="44" width="36" height="36"/><rect class="s-2 box" x="10" y="80" width="36" height="36"/><text x="28" y="103" class="t-mid" data-bi>R</text><rect class="f-panel box" x="46" y="80" width="36" height="36"/><rect class="s-2 box" x="82" y="80" width="36" height="36"/><text x="100" y="103" class="t-mid" data-bi>R</text><rect class="f-panel box" x="118" y="80" width="36" height="36"/><text x="136" y="104" class="t-mid t-b t-lg" data-bi>?</text><rect class="s-2 box" x="154" y="80" width="36" height="36"/><text x="172" y="103" class="t-mid" data-bi>R</text><rect class="f-panel box" x="10" y="116" width="36" height="36"/><rect class="f-panel box" x="46" y="116" width="36" height="36"/><rect class="f-panel box" x="82" y="116" width="36" height="36"/><rect class="f-panel box" x="118" y="116" width="36" height="36"/><rect class="f-panel box" x="154" y="116" width="36" height="36"/><rect class="s-2 box" x="10" y="152" width="36" height="36"/><text x="28" y="175" class="t-mid" data-bi>R</text><rect class="f-panel box" x="46" y="152" width="36" height="36"/><rect class="s-2 box" x="82" y="152" width="36" height="36"/><text x="100" y="175" class="t-mid" data-bi>R</text><rect class="f-panel box" x="118" y="152" width="36" height="36"/><rect class="s-2 box" x="154" y="152" width="36" height="36"/><text x="172" y="175" class="t-mid" data-bi>R</text><path class="ln" d="M111 98L126 98M120.5 95.6L126 98L120.5 100.4"/><path class="ln" d="M161 98L146 98M151.5 100.4L146 98L151.5 95.6"/></svg>
+<p class="en"><b>Red at a green pixel.</b> Two neighbours, in this row or in this column.</p>
+<p class="zh"><b>綠色像素上的紅色。</b>兩個鄰點，位於同一列或同一行。</p>
+</div></div><figcaption><span class="en">Neighbours used by bilinear interpolation, for the pattern RGGB. Blue works like red.</span><span class="zh">雙線性內插使用的鄰點，以 RGGB 為例。藍色的情形與紅色相同。</span></figcaption></figure>
+<p class="en">Averaging blurs edges and leaves coloured fringes, because the three channels are filled in separately. <a href="https://doi.org/10.1109/ICASSP.2004.1326587">Malvar, He and Cutler (2004)</a> add a correction from the channel that was measured at the pixel. <a href="https://doi.org/10.1109/TIP.2006.884928">Menon, Andriani and Calvagno (2007)</a> first decide whether to interpolate along rows or along columns. All three are in the library, and the notebook uses Malvar’s method. You may write your own instead.</p>
+<p class="zh">取平均會使邊緣模糊，也會留下彩色鑲邊，因為三個通道是各自填補的。<a href="https://doi.org/10.1109/ICASSP.2004.1326587">Malvar、He 與 Cutler（2004）</a>加入由該像素已量測通道得到的修正量。<a href="https://doi.org/10.1109/TIP.2006.884928">Menon、Andriani 與 Calvagno（2007）</a>先判斷要沿列（row）還是沿行（column）內插。函式庫提供這三種方法，筆記本使用 Malvar 的方法，你也可以自己實作。</p>
+<ul>
+<li><span class="en"><b>Checkpoint.</b> Mosaic and demosaic a picture of one constant colour, with the same pattern in both. You must get that colour back, except in a frame up to two pixels wide: at the border the library has no real neighbours and mirrors the image. If red and blue are exchanged, or a grid covers the picture, the two calls disagree about the pattern.</span><span class="zh"><b>檢查點。</b>取一張單一顏色的影像，以相同排列做馬賽克取樣再去馬賽克，必須得回同一個顏色，只有最外圍至多兩個像素寬的邊框例外：函式庫在邊界沒有真正的鄰點，只能把影像鏡射。若紅藍對調，或整張影像出現格紋，就表示兩次呼叫的排列不一致。</span></li>
+<li><span class="en"><b>Worth comparing.</b> Run two of the methods on your most detailed picture and look at the same edge in both.</span><span class="zh"><b>值得比較。</b>用兩種方法處理細節最多的影像，觀察同一處邊緣。</span></li>
+</ul>
+</section>
+
+<section id="order" data-slides="4-5">
+<h2><span class="en">Why the order matters</span><span class="zh">為什麼順序很重要</span></h2>
+<p class="en">Slide 4 shows a textbook pipeline with white balance <em>after</em> demosaicing. Slide 5, the assignment, does it <em>before</em>. Are both allowed? That depends on whether the two steps can change places without changing the result. Try it.</p>
+<p class="zh">投影片 4 是教科書的流程，白平衡在去馬賽克<em>之後</em>；投影片 5 是本作業的流程，白平衡在<em>之前</em>。兩種都可以嗎？這取決於兩個步驟對調後結果是否相同。請動手試試。</p>
+<div class="demo" data-demo="hw1-order">
+<p class="demo-fallback en">Interactive figure: swap two neighbouring steps of the ISP and measure how much the result changes. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：對調 ISP 中兩個相鄰的步驟，量測結果改變了多少。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Gains treat each channel separately. A matrix mixes the channels, and a curve bends the values, so neither tolerates a gain on the wrong side. This is why the slide insists on a correct white balance before the colour matrix. For your program the rule is simple: follow the order of slide 5, and let each step of the ISP undo the most recent step of the inverse ISP that has not been undone yet.</p>
+<p class="zh">增益對每個通道分別作用。矩陣會混合通道，曲線會彎折數值，因此增益放錯邊，結果就不同。這正是投影片強調要先做好白平衡、再套用色彩矩陣的原因。對你的程式而言，規則很簡單：依照投影片 5 的順序，讓 ISP 的每一步還原逆 ISP 中最近一個尚未還原的步驟。</p>
+<p class="en">The demo leaves clipping out to keep the comparison pure. In your notebook clipping also depends on the order.</p>
+<p class="zh">為了單純比較，這個演示沒有加入截斷。在你的筆記本中，截斷的結果同樣會受順序影響。</p>
+</section>
+
+<section id="psnr" data-slides="19">
+<h2><span class="en">Measuring the result: PSNR</span><span class="zh">量測結果：PSNR</span></h2>
+<p class="en">The peak signal-to-noise ratio compares the mean squared error with the largest value a pixel can have, on a logarithmic scale:</p>
+<p class="zh">峰值訊噪比（PSNR）以對數尺度，比較均方誤差與像素可能的最大值：</p>
+<div class="eq">$$\mathrm{PSNR}=10\log_{10}\frac{L^2}{\mathrm{MSE}}\ \text{dB}$$</div>
+<p class="en">MSE is the mean squared difference over all pixels and channels. $L$ is the peak: 1 if your images run from 0 to 1, and 255 if they run from 0 to 255. Higher is better, and two identical images have no finite PSNR.</p>
+<p class="zh">MSE 是所有像素與通道的平方差平均。$L$ 是峰值：影像範圍為 0 到 1 時是 1，為 0 到 255 時是 255。數值越高越好；兩張完全相同的影像沒有有限的 PSNR。</p>
+<div class="demo" data-demo="hw1-psnr">
+<p class="demo-fallback en">Interactive figure: choose an error, a data range and a peak, and read the PSNR. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：選擇誤差、資料範圍與峰值，讀出 PSNR。需要啟用 JavaScript。</p>
+</div>
+<div class="warn">
+<h4><span class="en">Do not chase the number on the slide</span><span class="zh">不要追逐投影片上的數字</span></h4>
+<p class="en">The slide shows 81.4 dB. With values from 0 to 1 and a peak of 1, that would mean an MSE of 7.2 × 10⁻⁹. An error that small is hard to explain after two thirds of the data were thrown away and estimated again. The number is consistent with a peak of 255 used on data from 0 to 1. That adds $20\log_{10}255\approx48.13$ dB; without it, about 33.3 dB remain. This is an inference, not a fact: the reference code is not public.</p>
+<p class="zh">投影片顯示 81.4 dB。若數值範圍為 0 到 1、峰值為 1，這表示 MSE 只有 7.2 × 10⁻⁹。在丟棄三分之二的資料再估計回來之後，很難解釋誤差為何這麼小。這個數字與「對 0 到 1 的資料使用峰值 255」的情況相符：如此會多出 $20\log_{10}255\approx48.13$ dB，扣除後約為 33.3 dB。這只是推論，尚未證實，因為參考程式並未公開。</p>
+<p class="en">Match the peak to the range of your data, and write both in the report. A PSNR without its peak cannot be compared with anything. Your value will also differ because your pictures differ.</p>
+<p class="zh">請讓峰值與資料範圍一致，並把兩者都寫進報告。沒有註明峰值的 PSNR 無法與任何結果比較。此外，你的影像不同，數值自然也會不同。</p>
+</div>
+<ul>
+<li><span class="en"><b>Checkpoint 1.</b> Two images that differ by 0.1 everywhere, on a scale from 0 to 1, have a PSNR of exactly 20 dB.</span><span class="zh"><b>檢查點一。</b>範圍為 0 到 1 時，處處相差 0.1 的兩張影像，PSNR 恰為 20 dB。</span></li>
+<li><span class="en"><b>Checkpoint 2.</b> Multiplying both images by 255 and using the peak 255 must give the same PSNR.</span><span class="zh"><b>檢查點二。</b>把兩張影像都乘以 255，並改用峰值 255，PSNR 必須相同。</span></li>
+<li><span class="en"><b>Common mistakes.</b> Comparing R, G, B with B, G, R; comparing 0…1 with 0…255; subtracting whole-number images of type <code>uint8</code>, where a negative difference wraps around to a large positive number.</span><span class="zh"><b>常見錯誤。</b>拿 R、G、B 與 B、G、R 比較；拿 0…1 與 0…255 比較；直接相減 <code>uint8</code> 整數影像，使負的差值繞回成很大的正數。</span></li>
+</ul>
+</section>
+
+<section id="debugging" data-slides="6-7">
+<h2><span class="en">Finding a mistake</span><span class="zh">找出錯誤</span></h2>
+<p class="en">Slides 6 and 7 show the picture after every step. Make the same row of pictures from the start: it is your best debugging tool, and the report needs it anyway. But when the final picture is wrong, do not stare at the whole chain. Test each pair of steps alone.</p>
+<p class="zh">投影片 6 與 7 列出每一步之後的影像。請從一開始就產生同樣的一排圖：它是最好的除錯工具，報告也用得到。不過，當最後的影像不對時，不要盯著整條流程看，而是單獨測試每一對步驟。</p>
+<div class="table-wrap"><table style="min-width:34rem">
+<thead><tr><th scope="col"><span class="en">Input</span><span class="zh">輸入</span></th><th scope="col"><span class="en">Run</span><span class="zh">執行</span></th><th scope="col"><span class="en">You should see</span><span class="zh">應該看到</span></th><th scope="col"><span class="en">It cannot detect</span><span class="zh">無法察覺</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Smooth ramp 0…1</span><span class="zh">0…1 的平滑漸層</span></th><td><span class="en">Inverse tone, then tone</span><span class="zh">逆色調映射，再色調映射</span></td><td><span class="en">Almost the same ramp</span><span class="zh">幾乎相同的漸層</span></td><td><span class="en">The wrong curve index, if both use it</span><span class="zh">曲線索引錯誤（若兩次都用同一個）</span></td></tr>
+<tr><th scope="row"><span class="en">White and grey pixels</span><span class="zh">白色與灰色像素</span></th><td><span class="en">One matrix step, no clipping</span><span class="zh">單一矩陣步驟，不截斷</span></td><td><span class="en">A clear answer to the white-point test</span><span class="zh">白點測試的明確答案</span></td><td><span class="en">Whether <code>ccm_inv</code> matches</span><span class="zh"><code>ccm_inv</code> 是否相配</span></td></tr>
+<tr><th scope="row"><span class="en">Muted colours</span><span class="zh">低彩度的顏色</span></th><td><span class="en">Matrix, then its inverse</span><span class="zh">矩陣，再反矩陣</span></td><td><span class="en">The same colours, to rounding</span><span class="zh">相同的顏色，只差捨入誤差</span></td><td><span class="en">Which convention you used</span><span class="zh">使用了哪一種慣例</span></td></tr>
+<tr><th scope="row"><span class="en">4 × 4 picture, all numbers different</span><span class="zh">數值全不同的 4 × 4 影像</span></th><td><span class="en">Mosaic</span><span class="zh">馬賽克取樣</span></td><td><span class="en">What you wrote by hand</span><span class="zh">與親手寫下的結果相同</span></td><td><span class="en">Problems with odd sizes</span><span class="zh">奇數尺寸的問題</span></td></tr>
+<tr><th scope="row"><span class="en">Any RAW image</span><span class="zh">任意 RAW 影像</span></th><td><span class="en">Inverse mask, then mask</span><span class="zh">逆遮罩，再遮罩</span></td><td><span class="en">The same image</span><span class="zh">相同的影像</span></td><td><span class="en">A wrong pattern used twice</span><span class="zh">兩次都用了相同的錯誤排列</span></td></tr>
+<tr><th scope="row"><span class="en">One constant colour</span><span class="zh">單一顏色</span></th><td><span class="en">Mosaic, then demosaic</span><span class="zh">馬賽克取樣，再去馬賽克</span></td><td><span class="en">The same colour, except at the border</span><span class="zh">相同的顏色，邊界除外</span></td><td><span class="en">Blur and fringes at edges</span><span class="zh">邊緣的模糊與鑲邊</span></td></tr>
+</tbody></table></div>
+<p class="en">The last column matters. A round trip proves that two functions fit together, not that either of them is right. Print the minimum and maximum after every step as well: a value far outside 0…1 tells you where to look.</p>
+<p class="zh">最後一欄很重要。來回測試只能證明兩個函式彼此相配，不能證明任何一個是對的。此外，請在每一步之後印出最小值與最大值，遠超出 0…1 的數值會告訴你該往哪裡找。</p>
+<p class="en">When the chain runs but the result looks odd, compare it with this gallery. The demo runs the whole loop with one mistake planted in it.</p>
+<p class="zh">如果流程能執行，結果卻怪怪的，可以和下面的圖鑑比對。這個演示會執行整個迴圈，並在其中埋入一個錯誤。</p>
+<div class="demo" data-demo="hw1-faults">
+<p class="demo-fallback en">Interactive figure: run the whole loop with one planted mistake and compare the result with the original. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在整個迴圈中埋入一個錯誤，並將結果與原圖比較。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The demo uses Malvar demosaicing, the standard sRGB matrix, the arrangement of the colour matrix that keeps (1, 1, 1), and a stand-in tone curve. Your own pictures and the real curve will give other numbers. You can open one of your pictures in it.</p>
+<p class="zh">這個演示使用 Malvar 去馬賽克、標準的 sRGB 矩陣、能保留 (1, 1, 1) 的色彩矩陣安排，以及一條替代的色調曲線。你自己的影像與真正的曲線會得到不同的數值。你也可以在演示中開啟自己的影像。</p>
+<div class="note">
+<h4><span class="en">When a plot misleads you</span><span class="zh">當圖片誤導了你</span></h4>
+<p class="en"><code>imshow</code> treats the two kinds of image differently. A colour image of decimal numbers is cut to 0…1 before display. A single-channel image is stretched from its own minimum to its own maximum and painted with a colour map. Two RAW images can therefore look the same although one is darker. Give both the same grey colour map and the same limits when you compare them.</p>
+<p class="zh"><code>imshow</code> 對兩類影像的處理方式不同。以小數儲存的彩色影像，顯示前會截斷到 0…1；單通道影像則依自己的最小值與最大值拉伸，再套上色彩映射。因此，兩張 RAW 影像可能看起來一樣，其實其中一張較暗。比較時，請讓兩者使用相同的灰階映射與相同的上下限。</p>
+</div>
+</section>
+
+<section id="report" data-slides="2, 20">
+<h2><span class="en">The four report questions</span><span class="zh">報告的四個問題</span></h2>
+<p class="en">The questions are on slide 20 (slide 2 refers to page 19). What follows are questions to think with, not answers. A good report argues from your own pictures and numbers.</p>
+<p class="zh">題目在投影片 20（投影片 2 寫的是第 19 頁）。以下是幫助思考的問題，不是答案。好的報告會以自己的影像與數字為論據。</p>
+<h3><span class="en">a. Treating different Bayer patterns</span><span class="zh">a. 不同 Bayer 排列的處理</span></h3>
+<p class="en"><b>Asked:</b> how do you treat the four patterns when you apply the white balance mask, and when you do the mosaic?</p>
+<p class="zh"><b>題目：</b>套用白平衡遮罩，以及做馬賽克取樣時，如何處理四種排列？</p>
+<ul>
+<li><span class="en">Which positions of the 2 × 2 cell change their role from one pattern to the next? Is there anything all four have in common?</span><span class="zh">從一種排列換到另一種時，2 × 2 區塊中哪些位置的角色改變了？四種排列有沒有共通之處？</span></li>
+<li><span class="en">What do the two functions need to know about the pattern, and what does each do with that knowledge?</span><span class="zh">兩個函式各需要知道排列的哪些資訊？又各自拿這些資訊做什麼？</span></li>
+<li><span class="en">Would your code still work if a fifth pattern were added?</span><span class="zh">如果新增第五種排列，你的程式還能用嗎？</span></li>
+<li><span class="en">What happens to a picture if the two functions are given different patterns? Show it.</span><span class="zh">如果兩個函式得到的排列不同，影像會怎樣？請展示出來。</span></li>
+</ul>
+<h3><span class="en">b. Results of every step</span><span class="zh">b. 每一步的結果</span></h3>
+<p class="en"><b>Asked:</b> show the image after each step, as on slides 6 and 7.</p>
+<p class="zh"><b>題目：</b>仿照投影片 6 與 7，展示每一步之後的影像。</p>
+<ul>
+<li><span class="en">Can a reader tell from each caption which step was applied and which space the numbers are in?</span><span class="zh">讀者能否從圖說看出套用了哪個步驟，以及數值屬於哪個空間？</span></li>
+<li><span class="en">Which pictures are shown with colours that are not real, and why?</span><span class="zh">哪些圖顯示的不是真實顏色？為什麼？</span></li>
+<li><span class="en">Slide 6 leaves out the image after the inverse white balance. Would your report be clearer with it?</span><span class="zh">投影片 6 沒有放逆白平衡之後的影像。把它放進報告會不會更清楚？</span></li>
+<li><span class="en">Is a mosaic visible at the size you print it, or does the reader need an enlarged detail?</span><span class="zh">以報告中的圖片大小，看得出馬賽克紋理嗎？還是需要放大局部？</span></li>
+</ul>
+<h3><span class="en">c. Round trip and PSNR</span><span class="zh">c. 來回一趟與 PSNR</span></h3>
+<p class="en"><b>Asked:</b> show the original and the restored picture as on slide 19, and compare them with PSNR.</p>
+<p class="zh"><b>題目：</b>仿照投影片 19，展示原圖與還原後的影像，並以 PSNR 比較。</p>
+<ul>
+<li><span class="en">Which peak and which data range did you use?</span><span class="zh">你使用的峰值與資料範圍是什麼？</span></li>
+<li><span class="en">Where in the picture is the error? A picture of the difference says more than the number.</span><span class="zh">誤差出現在影像的哪些地方？差異圖比一個數值更有說服力。</span></li>
+<li><span class="en">Which step causes most of it, and what evidence do you have?</span><span class="zh">哪一個步驟造成最多誤差？你有什麼證據？</span></li>
+<li><span class="en">Which of your pictures scores best and which worst? What property of the pictures explains it?</span><span class="zh">你的哪張影像分數最高，哪張最低？影像的什麼性質可以解釋？</span></li>
+</ul>
+<h3><span class="en">d. Synthetic noise for training denoisers</span><span class="zh">d. 訓練去雜訊模型的合成雜訊</span></h3>
+<p class="en"><b>Asked:</b> why is synthetic noise added in the RAW domain, and not in the RGB domain, to make training pairs?</p>
+<p class="zh"><b>題目：</b>製作訓練用的成對資料時，為什麼要在 RAW 域加入合成雜訊，而不是在 RGB 域？</p>
+<ul>
+<li><span class="en">What is a training pair for a denoiser, and what do you want the network to be able to do afterwards?</span><span class="zh">去雜訊模型的一組訓練資料包含什麼？訓練完成後，你希望網路能做到什麼？</span></li>
+<li><span class="en">What do you know about noise in a real camera, and which source supports it?</span><span class="zh">你對真實相機的雜訊了解多少？有哪些資料來源可以佐證？</span></li>
+<li><span class="en">Someone claims that adding the noise in RGB is just as good. How would you test that claim with your own program, and what would you show?</span><span class="zh">如果有人主張在 RGB 域加雜訊也一樣好，你會如何用自己的程式檢驗？又會展示什麼結果？</span></li>
+<li><span class="en">Is there a situation in which that person would be right?</span><span class="zh">有沒有哪種情況，這個人的說法是對的？</span></li>
+</ul>
+<p class="en">A paper to read for question d is <a href="https://doi.org/10.1109/CVPR.2019.01129">Brooks et al. (2019)</a>, which builds training data by inverting an ISP. Read it, then explain in your own words and cite it.</p>
+<p class="zh">問題 d 可以閱讀 <a href="https://doi.org/10.1109/CVPR.2019.01129">Brooks 等人（2019）</a>，該論文藉由反轉 ISP 來製作訓練資料。讀完後請用自己的話說明，並註明引用。</p>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check yourself</span><span class="zh">自我檢查</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q">
+<p class="en">Which test can reveal that your mosaic function uses the wrong pattern?</p>
+<p class="zh">哪一個測試能發現馬賽克函式使用了錯誤的排列？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">A constant grey picture</span><span class="zh">均勻灰色的影像</span></div><div class="why"><span class="en">All three channels are equal, so every pattern stores the same number.</span><span class="zh">三個通道相等，每種排列存下的數值都一樣。</span></div></li>
+<li data-correct><div class="opt"><span class="en">A pure red picture, checking where the RAW values are not zero</span><span class="zh">純紅影像，檢查 RAW 值不為零的位置</span></div><div class="why"><span class="en">The position of the red samples is exactly what a pattern defines.</span><span class="zh">紅色樣本的位置正是排列所定義的內容。</span></div></li>
+<li><div class="opt"><span class="en">Counting the nonzero values of a pure red picture of even size</span><span class="zh">計算偶數尺寸純紅影像中不為零的數值個數</span></div><div class="why"><span class="en">One quarter is nonzero for all four patterns. The count is right even when the positions are wrong.</span><span class="zh">四種排列都有四分之一不為零。即使位置錯了，個數仍然正確。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2" data-multi>
+<div class="quiz-q">
+<p class="en">Which operations lose information even with perfect arithmetic? Choose all that apply.</p>
+<p class="zh">即使運算完全精確，哪些操作仍會損失資訊？可複選。</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Multiplying by white balance gains that are not zero</span><span class="zh">乘上不為零的白平衡增益</span></div><div class="why"><span class="en">Dividing by the same gains restores the values.</span><span class="zh">除以相同的增益就能還原。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Mosaic</span><span class="zh">馬賽克取樣</span></div><div class="why"><span class="en">Two of three numbers per pixel are gone and can only be estimated.</span><span class="zh">每個像素三個數值中有兩個消失，只能估計。</span></div></li>
+<li><div class="opt"><span class="en">Multiplying by an invertible 3 × 3 matrix</span><span class="zh">乘上可逆的 3 × 3 矩陣</span></div><div class="why"><span class="en">The inverse matrix returns every pixel.</span><span class="zh">反矩陣能還原每個像素。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Clipping values above 1</span><span class="zh">截斷大於 1 的數值</span></div><div class="why"><span class="en">All of them become 1, and nobody can tell them apart afterwards.</span><span class="zh">它們全都變成 1，之後再也無法區分。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q">
+<p class="en">Your images run from 0 to 1, but your PSNR used a peak of 255 and gave 85.0 dB. What is the PSNR with the fitting peak?</p>
+<p class="zh">影像範圍為 0 到 1，但計算 PSNR 時用了峰值 255，得到 85.0 dB。改用正確的峰值，PSNR 是多少？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">About 0.33 dB</span><span class="zh">約 0.33 dB</span></div><div class="why"><span class="en">That divides by 255. On a logarithmic scale a factor becomes a subtraction.</span><span class="zh">這是除以 255。在對數尺度上，倍數會變成減法。</span></div></li>
+<li><div class="opt"><span class="en">About 60.9 dB</span><span class="zh">約 60.9 dB</span></div><div class="why"><span class="en">That subtracts 10 log₁₀ 255. The peak is squared in the formula, so the shift is twice as large.</span><span class="zh">這是減去 10 log₁₀ 255。公式中的峰值有平方，因此差距是兩倍。</span></div></li>
+<li data-correct><div class="opt"><span class="en">About 36.9 dB</span><span class="zh">約 36.9 dB</span></div><div class="why"><span class="en">85.0 minus 48.13, which is 20 log₁₀ 255.</span><span class="zh">85.0 減去 48.13，也就是 20 log₁₀ 255。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q">
+<p class="en">Without clipping, <code>ccm</code> followed by <code>ccm_inv</code> returns your picture exactly. A single pass turns (1, 1, 1) into a yellow (1.41, 1.28, 0.31). What do you know?</p>
+<p class="zh">不做截斷時，先套用 <code>ccm</code> 再套用 <code>ccm_inv</code>，影像完全還原；但單獨一次會把 (1, 1, 1) 變成黃色的 (1.41, 1.28, 0.31)。由此可知什麼？</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">The two calls agree with each other, but this arrangement does not keep white</span><span class="zh">兩次呼叫彼此一致，但這種安排無法保留白色</span></div><div class="why"><span class="en">The round trip tests agreement; the single pass tests the white point. They are separate questions.</span><span class="zh">來回測試檢查的是一致性，單次測試檢查的是白點，兩者是不同的問題。</span></div></li>
+<li><div class="opt"><span class="en">The step is right, because the round trip is exact</span><span class="zh">步驟正確，因為來回完全還原</span></div><div class="why"><span class="en">Any invertible matrix passes that round trip, including a wrong one.</span><span class="zh">任何可逆矩陣都能通過來回測試，錯誤的矩陣也一樣。</span></div></li>
+<li><div class="opt"><span class="en"><code>ccm_inv</code> is not the inverse</span><span class="zh"><code>ccm_inv</code> 不是反矩陣</span></div><div class="why"><span class="en">Then the round trip would fail.</span><span class="zh">若是如此，來回測試就會失敗。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="checklist">
+<h2><span class="en">Before you submit</span><span class="zh">繳交前檢查</span></h2>
+<ul>
+<li><span class="en">Every picture in the report is your own. The cat appears nowhere.</span><span class="zh">報告中的影像全都是自己的，沒有出現投影片的貓。</span></li>
+<li><span class="en">The notebook runs from top to bottom after a restart, with your own functions in use.</span><span class="zh">重新啟動後，筆記本能從頭到尾執行，而且使用的是你自己的函式。</span></li>
+<li><span class="en">Each function passed its checkpoint alone, for all four patterns where a pattern is involved.</span><span class="zh">每個函式都單獨通過檢查點；與排列有關的函式，四種排列都測試過。</span></li>
+<li><span class="en">Inverse ISP and ISP use the same pattern, the same curve index and the same matrix convention.</span><span class="zh">逆 ISP 與 ISP 使用相同的排列、相同的曲線索引與相同的矩陣慣例。</span></li>
+<li><span class="en">Images of all steps are shown, with readable captions and a sensible colour map for RAW.</span><span class="zh">展示了所有步驟的影像，圖說清楚，RAW 使用合適的色彩映射。</span></li>
+<li><span class="en">PSNR is given with its peak and data range, and the white-point result with its convention.</span><span class="zh">PSNR 註明峰值與資料範圍，白點測試註明採用的慣例。</span></li>
+<li><span class="en">All four questions are answered in your own words, with sources cited.</span><span class="zh">四個問題都用自己的話回答，並註明資料來源。</span></li>
+<li><span class="en">Code as .ipynb and report as PDF, named and submitted as described on E3.</span><span class="zh">程式碼為 .ipynb、報告為 PDF，並依 E3 的說明命名與繳交。</span></li>
+</ul>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>Assignment folder: Course-Lectures, Computer Vision, Assignment 1. <a href="https://github.com/Rossi-Laboratory/Course-Lectures/tree/main/Computer%20Vision/Assignment1">github.com/Rossi-Laboratory</a></li>
+<li>H. S. Malvar, L. He and R. Cutler. High-quality linear interpolation for demosaicing of Bayer-patterned color images. ICASSP, vol. 3, pp. 485–488, 2004. <a href="https://doi.org/10.1109/ICASSP.2004.1326587">doi:10.1109/ICASSP.2004.1326587</a></li>
+<li>D. Menon, S. Andriani and G. Calvagno. Demosaicing With Directional Filtering and a posteriori Decision. IEEE Transactions on Image Processing 16(1):132–141, 2007. <a href="https://doi.org/10.1109/TIP.2006.884928">doi:10.1109/TIP.2006.884928</a></li>
+<li>T. Brooks, B. Mildenhall, T. Xue, J. Chen, D. Sharlet and J. T. Barron. Unprocessing Images for Learned Raw Denoising. CVPR, pp. 11028–11037, 2019. <a href="https://doi.org/10.1109/CVPR.2019.01129">doi:10.1109/CVPR.2019.01129</a>, <a href="https://arxiv.org/abs/1811.11127">arXiv:1811.11127</a></li>
+<li>Colour – Demosaicing, library documentation. <a href="https://colour-demosaicing.readthedocs.io/">colour-demosaicing.readthedocs.io</a></li>
+<li>scikit-image, module color. <a href="https://scikit-image.org/docs/stable/api/skimage.color.html">scikit-image.org</a></li>
+</ul>
+<p class="en">This page follows the slides of HW1, Image Sensing Pipeline, and the public notebook text. All figures were drawn for this site.</p>
+<p class="zh">本頁依作業一「Image Sensing Pipeline」投影片與公開的筆記本文字編寫，所有圖片皆為本網站重新繪製。</p>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="作業四：沙發部件語意分割｜電腦視覺">HW4 Sofa Component Segmentation | Computer Vision</title>
+<meta name="description" content="Guide to assignment 4: data, masks, model choice, class imbalance, IoU and PSNR, with interactive figures. No solutions." data-zh-content="作業四指引：資料、遮罩、模型選擇、類別不平衡、IoU 與 PSNR，附互動圖，不含解答。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('cv.lang');t=localStorage.getItem('cv.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/hw4.js"></script>
+</head>
+<body data-page="hw4">
+<main id="main" style="--ch:4">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Assignment 4</span><span class="zh">作業四</span></p>
+<h1><span class="en">Sofa Component Segmentation</span><span class="zh">沙發部件語意分割</span></h1>
+<p class="en lead">Train a model that colours every pixel of a sofa picture by the part it belongs to, and measure how good the result is with two metrics that you write yourself. This page explains the task, the traps in the data and the meaning of the scores. It does not contain a solution.</p>
+<p class="zh lead">訓練一個模型，依照每個像素所屬的部件為沙發影像上色，再用自己撰寫的兩種指標衡量結果。本頁說明題目、資料中的陷阱與分數的意義，不提供解答。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will practise</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Turn colour masks into class labels and back, and prove that nothing was lost on the way.</span><span class="zh">把彩色遮罩轉成類別標籤再轉回來，並證明過程中沒有遺失任何資訊。</span></li>
+<li><span class="en">Choose and train a segmentation model on only 400 images, and defend the choice.</span><span class="zh">在只有 400 張影像的條件下選擇並訓練分割模型，並說明理由。</span></li>
+<li><span class="en">Recognise when large classes hide the failure of a small one.</span><span class="zh">看出大類別如何掩蓋小類別的失敗。</span></li>
+<li><span class="en">Define IoU, mean IoU and PSNR precisely, including the cases where a class is absent.</span><span class="zh">精確定義 IoU、平均 IoU 與 PSNR，包括某類別不存在時的處理方式。</span></li>
+<li><span class="en">Use validation and test data for different purposes, and report both honestly.</span><span class="zh">把驗證資料與測試資料用在不同目的，並誠實報告兩者的結果。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Encoder–decoder networks (<a href="../chapters/10-deep-segmentation.html">Chapter 10</a>) and what segmentation means (<a href="../chapters/08-image-segmentation.html">Chapter 8</a>).</p>
+<p class="zh"><b>先備知識</b>編碼器–解碼器網路（<a href="../chapters/10-deep-segmentation.html">第 10 章</a>），以及分割的意義（<a href="../chapters/08-image-segmentation.html">第 8 章</a>）。</p></div>
+<div><p class="en"><b>Files and dates</b>Assignment text: <a href="https://github.com/Rossi-Laboratory/Course-Lectures/tree/main/Computer%20Vision/Assignment4">course repository</a>. Handed out in week 13, due in week 15. For the data and the submission rules, see E3.</p>
+<p class="zh"><b>檔案與時程</b>作業說明：<a href="https://github.com/Rossi-Laboratory/Course-Lectures/tree/main/Computer%20Vision/Assignment4">課程儲存庫</a>。第 13 週公布，第 15 週截止。資料與繳交規定請見 E3。</p></div>
+</div>
+</section>
+
+<section id="task" data-slides="1-3">
+<h2><span class="en">The task</span><span class="zh">題目</span></h2>
+<p class="en">The input is a colour photograph of one piece of seating on a white background. The output is a picture of the same size in which every pixel has the colour of its part: cushion, armrest, leg, seat base or backrest. Everything else stays white.</p>
+<p class="zh">輸入是一張白色背景的單件座椅彩色照片。輸出是相同大小的影像，其中每個像素都以所屬部件的顏色表示：椅墊、扶手、椅腳、椅座或椅背，其餘維持白色。</p>
+<p class="en">This is <em>semantic</em> segmentation: each pixel receives one class, and objects of the same class are not told apart.</p>
+<p class="zh">這屬於<em>語意</em>分割：每個像素得到一個類別，同類別的物件不必彼此區分。</p>
+<figure class="fig" id="fig-task"><div class="fig-row" style="--min:15rem">
+<div><svg viewBox="0 0 200 150" role="img" aria-label="A room with two sofas" data-zh-aria-label="有兩張沙發的房間">
+<rect class="px-3" x="6" y="6" width="188" height="92"/><rect class="px-2" x="6" y="98" width="188" height="46"/><g transform="translate(14 48) scale(1.02)"><path class="px-0" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="px-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="px-1" x="14" y="34" width="52" height="14"/><path class="px-0" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><g transform="translate(108 54) scale(0.98)"><path class="px-0" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="px-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="px-1" x="14" y="34" width="52" height="14"/><path class="px-0" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g>
+</svg>
+<p class="en"><b>Input.</b> Two sofas in a room.</p>
+<p class="zh"><b>輸入。</b>房間裡有兩張沙發。</p></div>
+
+<div><svg viewBox="0 0 200 150" role="img" aria-label="Semantic segmentation: both sofas share one class" data-zh-aria-label="語意分割：兩張沙發屬於同一類別">
+<rect class="s-5" x="6" y="6" width="188" height="92"/><rect class="s-3" x="6" y="98" width="188" height="46"/><g transform="translate(14 48) scale(1.02)"><path class="f-1" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="f-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="f-1" x="14" y="34" width="52" height="14"/><path class="f-1" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><g transform="translate(108 54) scale(0.98)"><path class="f-1" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="f-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="f-1" x="14" y="34" width="52" height="14"/><path class="f-1" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><text x="100" y="28" class="en t-mid">wall</text><text x="100" y="28" class="zh t-mid">牆</text><text x="100" y="138" class="en t-mid">floor</text><text x="100" y="138" class="zh t-mid">地板</text>
+</svg>
+<p class="en"><b>Semantic.</b> One class per pixel. Both sofas get the same label.</p>
+<p class="zh"><b>語意分割。</b>每個像素一個類別，兩張沙發的標籤相同。</p></div>
+
+<div><svg viewBox="0 0 200 150" role="img" aria-label="Instance segmentation: the two sofas are separate objects and the background has no label" data-zh-aria-label="實體分割：兩張沙發是不同物件，背景沒有標籤">
+<rect class="f-panel2" x="6" y="6" width="188" height="92"/><rect class="f-panel2" x="6" y="98" width="188" height="46"/><g transform="translate(14 48) scale(1.02)"><path class="f-1" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="f-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="f-1" x="14" y="34" width="52" height="14"/><path class="f-1" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><g transform="translate(108 54) scale(0.98)"><path class="f-2" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="f-2" x="14" y="0" width="52" height="42" rx="6"/><rect class="f-2" x="14" y="34" width="52" height="14"/><path class="f-2" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><text x="55" y="38" class="en t-mid">sofa 1</text><text x="55" y="38" class="zh t-mid">沙發 1</text><text x="148" y="42" class="en t-mid">sofa 2</text><text x="148" y="42" class="zh t-mid">沙發 2</text>
+</svg>
+<p class="en"><b>Instance.</b> Objects are counted and separated. Wall and floor have no label.</p>
+<p class="zh"><b>實體分割。</b>物件逐一分開，牆與地板沒有標籤。</p></div>
+
+<div><svg viewBox="0 0 200 150" role="img" aria-label="Panoptic segmentation: wall, floor, sofa 1 and sofa 2" data-zh-aria-label="全景分割：牆、地板、沙發 1、沙發 2">
+<rect class="s-5" x="6" y="6" width="188" height="92"/><rect class="s-3" x="6" y="98" width="188" height="46"/><g transform="translate(14 48) scale(1.02)"><path class="f-1" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="f-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="f-1" x="14" y="34" width="52" height="14"/><path class="f-1" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><g transform="translate(108 54) scale(0.98)"><path class="f-2" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="f-2" x="14" y="0" width="52" height="42" rx="6"/><rect class="f-2" x="14" y="34" width="52" height="14"/><path class="f-2" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><text x="55" y="38" class="en t-mid">sofa 1</text><text x="55" y="38" class="zh t-mid">沙發 1</text><text x="148" y="42" class="en t-mid">sofa 2</text><text x="148" y="42" class="zh t-mid">沙發 2</text><text x="100" y="22" class="en t-mid">wall</text><text x="100" y="22" class="zh t-mid">牆</text><text x="100" y="138" class="en t-mid">floor</text><text x="100" y="138" class="zh t-mid">地板</text>
+</svg>
+<p class="en"><b>Panoptic.</b> Every pixel has a class, and objects are separated as well.</p>
+<p class="zh"><b>全景分割。</b>每個像素都有類別，物件也彼此分開。</p></div>
+
+<div><svg viewBox="0 0 200 150" role="img" aria-label="This assignment: one sofa divided into its parts" data-zh-aria-label="本作業：把一張沙發分成各個部件">
+<rect class="f-paper box" x="6" y="6" width="188" height="138"/><g transform="translate(40 18) scale(1.5)"><path class="f-4" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="f-5" x="14" y="0" width="52" height="42" rx="6"/><rect class="f-3" x="14" y="34" width="52" height="14"/><path class="f-2" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><text x="100" y="46" class="en t-mid t-halo">backrest</text><text x="100" y="46" class="zh t-mid t-halo">椅背</text><text x="100" y="84" class="en t-mid t-halo">seat</text><text x="100" y="84" class="zh t-mid t-halo">椅座</text><text x="100" y="102" class="en t-mid t-halo">armrest</text><text x="100" y="102" class="zh t-mid t-halo">扶手</text><text x="146" y="122" class="en ">leg</text><text x="146" y="122" class="zh ">椅腳</text>
+</svg>
+<p class="en"><b>This assignment.</b> Semantic segmentation again, but the classes are the parts of one sofa.</p>
+<p class="zh"><b>本作業。</b>同樣是語意分割，但類別是一張沙發的各個部件。</p></div>
+
+</div><figcaption><span class="en">Three kinds of segmentation and the variant used here. Two armrests get one label, two legs get one label: parts are not counted.</span><span class="zh">三種分割任務，以及本作業採用的形式。左右扶手共用一個標籤，所有椅腳也共用一個標籤：部件不需要逐一區分。</span></figcaption></figure>
+<p class="en">So the network does not produce colours. For every pixel it chooses between six options, the five parts and the background. The colours are only a way to store that choice in an image file. Most mistakes in this assignment happen when people forget the difference.</p>
+<p class="zh">因此網路輸出的並不是顏色，而是對每個像素在六個選項（五個部件加上背景）中做選擇。顏色只是把這個選擇存進影像檔的方式。本作業中大多數的錯誤，都來自忘記這兩者的差別。</p>
+</section>
+
+<section id="data" data-slides="4-5">
+<h2><span class="en">The data</span><span class="zh">資料</span></h2>
+<pre><code>train/   input/  0001.png …        400
+         GT/     0001_pix.png …    400
+test/    input/  0401.png …         10
+         GT/     0401_pix.png …     10</code></pre>
+<p class="en">Look at the file names. A picture and its mask share the number, but the mask has the ending <code>_pix</code>. Check that you pair files by number, and that every input has exactly one mask, before you train anything. Two folder listings that happen to be sorted differently give a model that learns from the wrong masks without any error message.</p>
+<p class="zh">請留意檔名。影像與遮罩的編號相同，但遮罩檔名多了 <code>_pix</code>。開始訓練之前，先確認檔案是依編號配對，而且每張輸入都恰好有一張遮罩。如果兩個資料夾的排序不同，模型就會用錯誤的遮罩學習，而且不會出現任何錯誤訊息。</p>
+<h3><span class="en">There is no validation folder</span><span class="zh">資料中沒有驗證資料夾</span></h3>
+<p class="en">The example command in the repository uses a <code>val/</code> folder, but only <code>train/</code> and <code>test/</code> are supplied. You make the validation set yourself, from the 400 training images. Fix the split once, save the list of file names, and use it for all your experiments. Otherwise two results are not comparable.</p>
+<p class="zh">儲存庫中的範例指令使用了 <code>val/</code> 資料夾，但實際只提供 <code>train/</code> 與 <code>test/</code>。驗證集必須由你自己從 400 張訓練影像中切出。請只切分一次、存下檔名清單，並在所有實驗中使用同一份，否則不同結果無法互相比較。</p>
+<figure class="fig" id="fig-data"><div class="fig-scroll" style="--min:42rem"><svg viewBox="0 0 720 250" role="img" aria-label="The 400 training images are split into a training part and a validation part; the 10 test images are used only once at the end" data-zh-aria-label="400 張訓練影像分為訓練部分與驗證部分；10 張測試影像只在最後使用一次">
+<rect class="f-panel box" x="10" y="48" width="140" height="64" rx="4"/><text x="80" y="77" class="en t-mid t-b">train/</text><text x="80" y="77" class="zh t-mid t-b">train/</text><text x="80" y="95" class="en t-mid t-sm">400 images + GT</text><text x="80" y="95" class="zh t-mid t-sm">400 張影像與 GT</text><path class="ln-dim" d="M154 68L226 40M219.0 39.7L226 40L221.1 45.0"/><path class="ln-dim" d="M154 92L226 122M221.2 116.9L226 122L219.0 122.2"/><text x="190" y="84" class="en t-mid t-sm t-dim">you split</text><text x="190" y="84" class="zh t-mid t-sm t-dim">自行切分</text><rect class="s-1 box" x="230" y="14" width="170" height="52" rx="4"/><text x="315" y="37" class="en t-mid t-b">training part</text><text x="315" y="37" class="zh t-mid t-b">訓練部分</text><text x="315" y="55" class="en t-mid t-sm">most images</text><text x="315" y="55" class="zh t-mid t-sm">大部分影像</text><rect class="s-3 box" x="230" y="98" width="170" height="52" rx="4"/><text x="315" y="121" class="en t-mid t-b">validation part</text><text x="315" y="121" class="zh t-mid t-b">驗證部分</text><text x="315" y="139" class="en t-mid t-sm">never trained on</text><text x="315" y="139" class="zh t-mid t-sm">不參與訓練</text><path class="ln-dim" d="M404 40L496 40M489.6 37.1L496 40L489.6 42.9"/><path class="ln-dim" d="M404 124L496 124M489.6 121.1L496 124L489.6 126.9"/><rect class="f-panel box" x="500" y="14" width="210" height="52" rx="4"/><text x="605" y="37" class="en t-mid t-b">fit the weights</text><text x="605" y="37" class="zh t-mid t-b">更新權重</text><text x="605" y="55" class="en t-mid t-sm">every step</text><text x="605" y="55" class="zh t-mid t-sm">每一步</text><rect class="f-panel box" x="500" y="98" width="210" height="52" rx="4"/><text x="605" y="121" class="en t-mid t-b">compare and choose</text><text x="605" y="121" class="zh t-mid t-b">比較與選擇</text><text x="605" y="139" class="en t-mid t-sm">epoch, settings, result pictures</text><text x="605" y="139" class="zh t-mid t-sm">epoch、設定、驗證結果圖</text><path class="ln-dim dash" d="M10 170H710"/><rect class="s-2 box" x="10" y="184" width="140" height="52" rx="4"/><text x="80" y="207" class="en t-mid t-b">test/</text><text x="80" y="207" class="zh t-mid t-b">test/</text><text x="80" y="225" class="en t-mid t-sm">10 images + GT</text><text x="80" y="225" class="zh t-mid t-sm">10 張影像與 GT</text><path class="ln-dim" d="M154 210L226 210M219.6 207.1L226 210L219.6 212.9"/><rect class="f-panel box" x="230" y="184" width="170" height="52" rx="4"/><text x="315" y="207" class="en t-mid t-b">predict once</text><text x="315" y="207" class="zh t-mid t-b">只預測一次</text><text x="315" y="225" class="en t-mid t-sm">fixed model</text><text x="315" y="225" class="zh t-mid t-sm">模型已固定</text><path class="ln-dim" d="M404 210L496 210M489.6 207.1L496 210L489.6 212.9"/><rect class="f-panel box" x="500" y="184" width="210" height="52" rx="4"/><text x="605" y="207" class="en t-mid t-b">predict/ and the report</text><text x="605" y="207" class="zh t-mid t-b">predict/ 與報告</text><text x="605" y="225" class="en t-mid t-sm">GT only for the scores</text><text x="605" y="225" class="zh t-mid t-sm">GT 只用來計分</text>
+</svg></div><figcaption><span class="en">What each image may be used for. Nothing learned from below the dashed line may flow back above it.</span><span class="zh">各組影像的用途。虛線下方得到的任何資訊，都不可以回頭影響虛線上方。</span></figcaption></figure>
+<div class="warn">
+<h4><span class="en">The test ground truth is not for training</span><span class="zh">測試集的標準答案不可用於訓練</span></h4>
+<p class="en">The ten test images come with ground truth so that you can compute scores. The assignment calls training on them cheating. It does not mention using them to choose the best epoch, the learning rate or the model, but the effect is the same: information from the test answers ends up in your model. Make every decision on the validation set and evaluate the test images once, at the end.</p>
+<p class="zh">十張測試影像附有標準答案，是為了讓你計算分數。作業說明明訂，拿它們來訓練就是作弊。說明中沒有提到用它們挑選最佳 epoch、學習率或模型，但效果相同：測試答案的資訊都會進入模型。所有決定都要根據驗證集，測試影像只在最後評估一次。</p></div>
+<h3><span class="en">Look before you code</span><span class="zh">先看資料，再寫程式</span></h3>
+<p class="en">Open twenty masks and compare them with the photographs. Neither the slides nor the repository define the classes. The following is read from the small pictures on the slides, so check it in your files:</p>
+<p class="zh">打開二十張遮罩，與照片對照。投影片與儲存庫都沒有定義各類別的範圍。以下是從投影片的小圖判讀而來，請用實際檔案確認：</p>
+<ul>
+<li><span class="en">“Armrest” often covers the frame below the seat as well, not only the arms.</span><span class="zh">「扶手」通常不只包含兩側扶手，也包含座位下方的框體。</span></li>
+<li><span class="en">“Cushion” is mostly a loose cushion leaning against the backrest, not the seat. The labels are not uniform: the patterned pillow of picture 0019 is marked as backrest. Of the 44 masks visible on slide 4, 28 contain no green at all.</span><span class="zh">「椅墊」多半是靠在椅背前的獨立靠墊，而不是座墊。標註並不完全一致：影像 0019 的花紋抱枕就標為椅背。投影片 4 可見的 44 張遮罩中，有 28 張完全沒有綠色。</span></li>
+<li><span class="en">The slides also show stools and office chairs, for which one or more parts do not exist. Two stools are even labelled differently: on slide 12 the seat is “seat base” and the frame is “leg”, on slide 8 the top is “cushion” and the legs are “armrest”.</span><span class="zh">投影片的例子還包括圓凳與辦公椅，它們缺少其中一個或多個部件。兩張圓凳的標註方式甚至不同：投影片 12 把座面標為「椅座」、支架標為「椅腳」；投影片 8 則把凳面標為「椅墊」、凳腳標為「扶手」。</span></li>
+</ul>
+<p class="en">Write down in how many training images each class occurs, and how many pixels it has. You need both numbers for the choice of the loss and for reading the scores.</p>
+<p class="zh">記下每個類別在多少張訓練影像中出現，以及各有多少像素。選擇損失函數與解讀分數時，這兩個數字都用得到。</p>
+</section>
+
+<section id="rules" data-slides="6-7, 9">
+<h2><span class="en">What to hand in, and the rules</span><span class="zh">繳交內容與規則</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Item</span><span class="zh">項目</span></th><th scope="col"><span class="en">What it must show</span><span class="zh">內容要求</span></th><th scope="col"><span class="en">Check</span><span class="zh">檢查重點</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="min-width:5em"><span class="en">Code</span><span class="zh">程式碼</span></th><td><span class="en"><code>.py</code> or <code>.ipynb</code> with your implementation</span><span class="zh">包含實作內容的 <code>.py</code> 或 <code>.ipynb</code></span></td><td><span class="en">Runs from top to bottom in a fresh session</span><span class="zh">在全新的環境中能從頭執行到尾</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">3 validation pictures</span><span class="zh">3 張驗證結果圖</span></th><td><span class="en">Results after epoch 5, 10 and 20</span><span class="zh">第 5、10、20 個 epoch 的結果</span></td><td><span class="en">Input, output and ground truth together</span><span class="zh">輸入、輸出與標準答案並列</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">10 test predictions</span><span class="zh">10 張測試預測</span></th><td><span class="en">Colour masks in the folder <code>predict</code></span><span class="zh">放在 <code>predict</code> 資料夾中的彩色遮罩</span></td><td><span class="en">Names, size and colours (see <a href="#inference">prediction</a>)</span><span class="zh">檔名、大小與顏色（見<a href="#inference">產生預測</a>）</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Report (PDF)</span><span class="zh">報告（PDF）</span></th><td><span class="en">Numbers and pictures, for validation <em>and</em> test</span><span class="zh">驗證<em>與</em>測試的量化數值與視覺結果分析</span></td><td><span class="en">Both PSNR and IoU, with your definitions</span><span class="zh">同時包含 PSNR 與 IoU，並寫明定義</span></td></tr>
+</tbody></table></div>
+<p class="en">The items come from the slides and the repository. The last column is advice from this page. That the predictions are saved in the mask colours is not written anywhere; it follows from the example pictures.</p>
+<p class="zh">繳交項目來自投影片與儲存庫，最後一欄則是本頁的建議。文件並未明文規定預測結果要以遮罩顏色儲存，這是由範例圖推得。</p>
+<p class="en">Five rules apply:</p>
+<p class="zh">規則共有五項：</p>
+<ol>
+<li><span class="en">You may download a pre-trained model and fine-tune it.</span><span class="zh">可以下載預訓練模型並進行微調。</span></li>
+<li><span class="en">You may also train a new model from scratch.</span><span class="zh">也可以從頭訓練新的模型。</span></li>
+<li><span class="en">Building the model from scratch earns a higher score.</span><span class="zh">從頭建立模型可獲得較高的分數。</span></li>
+<li><span class="en">Write your own IoU function. Report the IoU of each segmentation result and the overall mean IoU.</span><span class="zh">自行撰寫 IoU 函式，回報每個分割結果的 IoU 與整體的平均 IoU。</span></li>
+<li><span class="en">Write your own PSNR function. Report the PSNR of each segmentation result and the overall mean PSNR.</span><span class="zh">自行撰寫 PSNR 函式，回報每個分割結果的 PSNR 與整體的平均 PSNR。</span></li>
+</ol>
+<p class="en">The two functions of rules 4 and 5 are separate: the first returns IoU, the second returns PSNR. You may work on your own computer or on Google Colab. For late submissions, see E3.</p>
+<p class="zh">規則四與規則五是兩個獨立的函式：前者回傳 IoU，後者回傳 PSNR。你可以使用自己的電腦或 Google Colab。遲交規定請見 E3。</p>
+<div class="note">
+<h4><span class="en">Two places where slides and repository differ</span><span class="zh">投影片與儲存庫說明的兩處差異</span></h4>
+<p class="en">The slides place <code>predict</code> inside <code>test/</code>, next to <code>input</code> and <code>GT</code>. The script in the repository writes to <code>./predict</code>, and it lists the files of <code>./test</code>, where there are only folders. Decide which folder your code reads, and see E3 for the structure expected in the upload.</p>
+<p class="zh">投影片把 <code>predict</code> 放在 <code>test/</code> 裡，與 <code>input</code>、<code>GT</code> 並列；儲存庫的範例程式則寫入 <code>./predict</code>，而且列出的是 <code>./test</code> 的內容，那裡只有資料夾。請確認程式實際讀取的資料夾，上傳時的目錄結構請見 E3。</p></div>
+</section>
+
+<section id="masks" data-slides="11-13">
+<h2><span class="en">From colours to classes</span><span class="zh">從顏色到類別</span></h2>
+<p class="en">The mask colours are fixed. The names on the slides are rough: “black” is really a dark purple and “brown” is a dark red, so trust the numbers and not the names.</p>
+<p class="zh">遮罩的顏色是固定的。投影片上的顏色名稱只是大略稱呼：「黑色」其實是深紫色，「咖啡色」是暗紅色，因此請以數值為準，不要依賴名稱。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Part</span><span class="zh">部件</span></th><th scope="col"><span class="en">Red, green, blue</span><span class="zh">紅、綠、藍</span></th><th scope="col"><span class="en">Name on the slides</span><span class="zh">投影片上的名稱</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="min-width:5em"><span class="en">Cushion</span><span class="zh">椅墊</span></th><td><span style="white-space:nowrap"><span style="display:inline-block;width:1.1em;height:1.1em;vertical-align:-.2em;margin-right:.5em;border:1px solid var(--ink-3);background:rgb(60 180 90)"></span><span data-bi>(60, 180, 90)</span></span></td><td><span class="en">green</span><span class="zh">綠色</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Armrest</span><span class="zh">扶手</span></th><td><span style="white-space:nowrap"><span style="display:inline-block;width:1.1em;height:1.1em;vertical-align:-.2em;margin-right:.5em;border:1px solid var(--ink-3);background:rgb(110 40 40)"></span><span data-bi>(110, 40, 40)</span></span></td><td><span class="en">brown</span><span class="zh">咖啡色</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Leg</span><span class="zh">椅腳</span></th><td><span style="white-space:nowrap"><span style="display:inline-block;width:1.1em;height:1.1em;vertical-align:-.2em;margin-right:.5em;border:1px solid var(--ink-3);background:rgb(50 10 70)"></span><span data-bi>(50, 10, 70)</span></span></td><td><span class="en">black</span><span class="zh">黑色</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Seat base</span><span class="zh">椅座</span></th><td><span style="white-space:nowrap"><span style="display:inline-block;width:1.1em;height:1.1em;vertical-align:-.2em;margin-right:.5em;border:1px solid var(--ink-3);background:rgb(180 200 60)"></span><span data-bi>(180, 200, 60)</span></span></td><td><span class="en">yellow</span><span class="zh">黃色</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Backrest</span><span class="zh">椅背</span></th><td><span style="white-space:nowrap"><span style="display:inline-block;width:1.1em;height:1.1em;vertical-align:-.2em;margin-right:.5em;border:1px solid var(--ink-3);background:rgb(100 100 100)"></span><span data-bi>(100, 100, 100)</span></span></td><td><span class="en">gray</span><span class="zh">灰色</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Background</span><span class="zh">背景</span></th><td><span style="white-space:nowrap"><span style="display:inline-block;width:1.1em;height:1.1em;vertical-align:-.2em;margin-right:.5em;border:1px solid var(--ink-3);background:rgb(255 255 255)"></span><span data-bi>(255, 255, 255)</span></span></td><td><span class="en">not listed; white in the pictures</span><span class="zh">未列出；圖中為白色</span></td></tr>
+</tbody></table></div>
+<div class="demo" data-demo="sofa-parts">
+<p class="demo-fallback en">Interactive figure: choose a part of a drawn sofa and see its mask, colour and share of the picture. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：選擇示意沙發的部件，觀察遮罩、顏色與占畫面的比例。需要啟用 JavaScript。</p></div>
+<p class="en">For training you need a class index per pixel. How you get from a colour to an index is your task. These are the questions your solution must answer:</p>
+<p class="zh">訓練時每個像素需要一個類別編號。如何從顏色得到編號，是你要完成的部分。你的做法必須能回答以下問題：</p>
+<ul>
+<li><span class="en">Which colours really occur in the files? Count them. If a mask holds more than six colours, someone has smoothed, resized or compressed it.</span><span class="zh">檔案中實際出現哪些顏色？請統計。如果一張遮罩的顏色超過六種，代表它曾經被平滑、縮放或壓縮。</span></li>
+<li><span class="en">What happens to a pixel whose colour is close to a class colour, but not equal? What if it lies halfway between two of them?</span><span class="zh">若像素的顏色接近某個類別顏色但不相等，會如何處理？若剛好介於兩個類別顏色之間呢？</span></li>
+<li><span class="en">Is white its own class? The network must be able to say “not a sofa”.</span><span class="zh">白色是否自成一類？網路必須能夠回答「不是沙發」。</span></li>
+<li><span class="en">Does the way back work? Convert a mask to indices and back to colours, and count the pixels that changed.</span><span class="zh">能否還原？把遮罩轉成編號再轉回顏色，統計有多少像素改變。</span></li>
+</ul>
+<h3><span class="en">Resizing makes new colours</span><span class="zh">縮放會產生新顏色</span></h3>
+<p class="en">Pictures of different sizes must usually be resized before they fit into a batch. For the photograph, bilinear interpolation is a good choice. For a mask it is not: the average of two classes is not a class.</p>
+<p class="zh">影像大小不一時，通常要先縮放才能組成一個批次。對照片而言，雙線性內插是不錯的選擇；對遮罩則不然，因為兩個類別的平均並不是一個類別。</p>
+<div class="demo" data-demo="sofa-resize">
+<p class="demo-fallback en">Interactive figure: resize a colour mask with two kinds of interpolation and see where wrong classes appear. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以兩種內插方式縮放彩色遮罩，觀察錯誤類別出現的位置。需要啟用 JavaScript。</p></div>
+<p class="en">The same warning holds for rotation, for JPEG files and for class indices. The average of index 1 and index 5 is 3, which is a leg in our numbering, although neither neighbour was one.</p>
+<p class="zh">旋轉、JPEG 檔案與類別編號也有同樣的問題。編號 1 與 5 的平均是 3，在本頁的編號中代表椅腳，但相鄰的兩個像素都不是椅腳。</p>
+</section>
+
+<section id="model-choice">
+<h2><span class="en">Choosing a model</span><span class="zh">選擇模型</span></h2>
+<p class="en">Any network that returns one score per class and pixel can be used. The architectures are explained in <a href="../chapters/10-deep-segmentation.html">Chapter 10</a>. Here is what matters for this data set.</p>
+<p class="zh">任何能對每個像素、每個類別輸出分數的網路都可以使用。各種架構在<a href="../chapters/10-deep-segmentation.html">第 10 章</a>說明，這裡只整理與本資料集有關的重點。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Family</span><span class="zh">架構</span></th><th scope="col"><span class="en">Strength here</span><span class="zh">在此的優點</span></th><th scope="col"><span class="en">Watch out for</span><span class="zh">注意事項</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="min-width:5em"><span class="en"><a href="https://doi.org/10.1109/CVPR.2015.7298965">FCN</a></span><span class="zh"><a href="https://doi.org/10.1109/CVPR.2015.7298965">FCN</a> 全卷積網路</span></th><td><span class="en">Simple; turns a classification network into a dense predictor</span><span class="zh">簡單；可把分類網路改成逐像素預測</span></td><td><span class="en">Coarse output blurs thin legs unless finer layers are added</span><span class="zh">若不加入較淺層的特徵，粗略的輸出會讓細椅腳變模糊</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en"><a href="https://doi.org/10.1007/978-3-319-24574-4_28">U-Net</a></span><span class="zh"><a href="https://doi.org/10.1007/978-3-319-24574-4_28">U-Net</a> 編碼器–解碼器</span></th><td><span class="en">Skip connections keep fine boundaries; designed for few training images</span><span class="zh">跳躍連接能保留細緻邊界；設計時即以少量訓練影像為目標</span></td><td><span class="en">The input size must fit the number of halvings</span><span class="zh">輸入大小必須配合下採樣的次數</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en"><a href="https://doi.org/10.1007/978-3-030-01234-2_49">DeepLabv3+</a></span><span class="zh"><a href="https://doi.org/10.1007/978-3-030-01234-2_49">DeepLabv3+</a> 空洞卷積</span></th><td><span class="en">Sees a wide context, which helps to tell armrest from backrest</span><span class="zh">視野較大，有助於分辨扶手與椅背</span></td><td><span class="en">Large; usually started from a pre-trained backbone</span><span class="zh">模型較大，通常以預訓練骨幹開始</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">From scratch or pre-trained?</span><span class="zh">從頭訓練還是使用預訓練模型？</span></h3>
+<p class="en">Pre-trained weights already know edges, textures and object shapes, so they usually need fewer images and epochs. Building the model yourself earns more points and shows that you understand every layer, but 400 images are few, so a small network with strong augmentation is a safer start than a large one. If you can afford both, a comparison of the two on the same validation set makes a good report.</p>
+<p class="zh">預訓練權重已經學會邊緣、紋理與物體形狀，通常需要較少的影像與 epoch。自行建立模型的分數較高，也能展現你對每一層的理解；但 400 張影像並不多，因此從小型網路搭配較強的資料增強開始，比直接使用大型網路穩當。如果時間允許，在同一個驗證集上比較兩種做法，會是很好的報告內容。</p>
+<p class="en">With pre-trained weights, prepare the input exactly as the weights expect it: value range, normalisation and channel order. State the source of the weights in the report.</p>
+<p class="zh">使用預訓練權重時，輸入的準備方式必須與該權重要求的一致，包括數值範圍、正規化方式與通道順序。報告中請註明權重來源。</p>
+<h3><span class="en">More data from the same 400 images</span><span class="zh">用同樣的 400 張影像得到更多資料</span></h3>
+<figure class="fig" id="fig-aug"><div class="fig-row" style="--min:13rem">
+<div><svg viewBox="0 0 220 170" role="img" aria-label="Original sofa with a mask outline that fits" data-zh-aria-label="原始沙發與吻合的遮罩輪廓">
+<rect class="px-3 box" x="4" y="4" width="212" height="162"/><g transform="translate(46 28) scale(1.6)"><path class="px-0" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="px-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="px-2" x="14" y="34" width="52" height="14"/><path class="px-0" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><path class="ln-2 dash" d="M46 124V73a11 11 0 0 1 22 0V38a10 10 0 0 1 10-10h64a10 10 0 0 1 10 10V73a11 11 0 0 1 22 0V124H46"/>
+</svg>
+<p class="en"><b>Before.</b> Mask outline (dashed) and picture agree.</p>
+<p class="zh"><b>之前。</b>遮罩輪廓（虛線）與影像吻合。</p></div>
+
+<div><svg viewBox="0 0 220 170" role="img" aria-label="Sofa and mask rotated together" data-zh-aria-label="沙發與遮罩一起旋轉">
+<rect class="px-3 box" x="4" y="4" width="212" height="162"/><g transform="rotate(12 110 86)"><g transform="translate(46 28) scale(1.6)"><path class="px-0" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="px-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="px-2" x="14" y="34" width="52" height="14"/><path class="px-0" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g><path class="ln-3 dash" d="M46 124V73a11 11 0 0 1 22 0V38a10 10 0 0 1 10-10h64a10 10 0 0 1 10 10V73a11 11 0 0 1 22 0V124H46"/></g>
+</svg>
+<p class="en"><b>Both rotated.</b> Still a valid training pair.</p>
+<p class="zh"><b>一起旋轉。</b>仍是有效的訓練資料。</p></div>
+
+<div><svg viewBox="0 0 220 170" role="img" aria-label="Only the picture rotated: the mask outline no longer fits" data-zh-aria-label="只旋轉影像：遮罩輪廓不再吻合">
+<rect class="px-3 box" x="4" y="4" width="212" height="162"/><g transform="rotate(12 110 86)"><g transform="translate(46 28) scale(1.6)"><path class="px-0" d="M12 58h6l-2 12h-3ZM62 58h6l-1 12h-3Z"/><rect class="px-1" x="14" y="0" width="52" height="42" rx="6"/><rect class="px-2" x="14" y="34" width="52" height="14"/><path class="px-0" d="M0 28a7 7 0 0 1 14 0V46H66V28a7 7 0 0 1 14 0V60H0Z"/></g></g><path class="ln-2 dash" d="M46 124V73a11 11 0 0 1 22 0V38a10 10 0 0 1 10-10h64a10 10 0 0 1 10 10V73a11 11 0 0 1 22 0V124H46"/>
+</svg>
+<p class="en"><b>Only the picture rotated.</b> Every boundary is now labelled wrongly.</p>
+<p class="zh"><b>只旋轉影像。</b>所有邊界的標籤都錯了。</p></div>
+
+</div><figcaption><span class="en">A geometric change must be applied to the picture and its mask with the same random parameters.</span><span class="zh">幾何變換必須以相同的隨機參數，同時套用到影像與遮罩。</span></figcaption></figure>
+<ul>
+<li><span class="en"><b>Shape changes</b> (flip, rotate, crop, scale) apply to picture and mask together.</span><span class="zh"><b>幾何變換</b>（翻轉、旋轉、裁切、縮放）必須同時套用到影像與遮罩。</span></li>
+<li><span class="en"><b>Colour changes</b> (brightness, contrast, hue) apply to the picture only. If they touch the mask, the classes are lost.</span><span class="zh"><b>色彩變換</b>（亮度、對比度、色相）只能套用到影像。若套用到遮罩，類別資訊就會遺失。</span></li>
+<li><span class="en">A left–right flip is safe here, because no class is called “left” or “right”. An upside-down sofa will never occur in the test set, so ask what that example would teach.</span><span class="zh">左右翻轉在這裡是安全的，因為沒有任何類別區分「左」或「右」。測試集不會出現上下顛倒的沙發，請想想這種樣本能教會模型什麼。</span></li>
+<li><span class="en">A rotation opens empty corners. Decide what they contain, in the picture and in the mask.</span><span class="zh">旋轉後會出現空白的角落。請決定影像與遮罩在這些位置分別填入什麼。</span></li>
+<li><span class="en">No random changes for validation and test images.</span><span class="zh">驗證與測試影像不做隨機變換。</span></li>
+</ul>
+<p class="en">Before the first long run, draw eight augmented pairs with the mask laid over the picture. One look finds errors that would cost a night of training.</p>
+<p class="zh">在第一次長時間訓練之前，先畫出八組增強後的影像，並把遮罩疊在影像上。看一眼就能找出原本會浪費一整晚訓練時間的錯誤。</p>
+</section>
+
+<section id="loss-imbalance">
+<h2><span class="en">Thin legs and large backgrounds</span><span class="zh">細椅腳與大背景</span></h2>
+<p class="en">In the toy armchair above, 56% of the pixels are background and 1.1% are legs. A loss that averages over pixels hears fifty times more about the background than about the legs. The model can reduce this loss a long way without ever predicting a leg.</p>
+<p class="zh">在上方的示意沙發中，56% 的像素是背景，椅腳只占 1.1%。對像素取平均的損失函數，受背景影響的程度是椅腳的五十倍。模型即使完全不預測椅腳，也能讓損失下降很多。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Loss</span><span class="zh">損失函數</span></th><th scope="col"><span class="en">What it changes</span><span class="zh">改變了什麼</span></th><th scope="col"><span class="en">Price</span><span class="zh">代價</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="min-width:5em"><span class="en">Cross-entropy</span><span class="zh">交叉熵</span></th><td><span class="en">Nothing: every pixel counts the same</span><span class="zh">沒有改變：每個像素權重相同</span></td><td><span class="en">Small classes are learned late</span><span class="zh">小類別很晚才學會</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Weighted cross-entropy</span><span class="zh">加權交叉熵</span></th><td><span class="en">Pixels of rare classes count more</span><span class="zh">稀少類別的像素權重較大</span></td><td><span class="en">Too much weight makes the rare class grow over its borders</span><span class="zh">權重過大時，稀少類別會越過邊界向外擴張</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Dice loss (<a href="https://doi.org/10.1109/3DV.2016.79">V-Net</a>)</span><span class="zh">Dice 損失（<a href="https://doi.org/10.1109/3DV.2016.79">V-Net</a>）</span></th><td><span class="en">Scores the overlap of a region, so its size matters less</span><span class="zh">評估區域的重疊程度，因此區域大小的影響較小</span></td><td><span class="en">Needs a rule for classes that are absent; can be less steady for tiny regions</span><span class="zh">需要處理不存在的類別；區域極小時訓練可能較不穩定</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en"><a href="https://doi.org/10.1109/ICCV.2017.324">Focal loss</a></span><span class="zh"><a href="https://doi.org/10.1109/ICCV.2017.324">Focal loss</a> 焦點損失</span></th><td><span class="en">Pixels that are already easy count less</span><span class="zh">已經容易分類的像素權重降低</span></td><td><span class="en">One more parameter; wrong labels are “hard” pixels too</span><span class="zh">多一個參數；標籤錯誤的像素也會被視為「困難」像素</span></td></tr>
+</tbody></table></div>
+<p class="en">Start with plain cross-entropy as a baseline. Change the loss only if the IoU of a small class on the validation set tells you to, and report the comparison.</p>
+<p class="zh">先以一般的交叉熵作為基準。只有當驗證集上小類別的 IoU 顯示有需要時，才更換損失函數，並在報告中列出比較結果。</p>
+</section>
+
+<section id="metrics" data-slides="10-13">
+<h2><span class="en">What the two scores measure</span><span class="zh">兩種分數在量什麼</span></h2>
+<h3><span class="en">Intersection over union</span><span class="zh">交集除以聯集（IoU）</span></h3>
+<p class="en">For one class, let $P$ be the set of pixels that you predict and $G$ the set in the ground truth. The IoU is the size of the overlap divided by the size of everything that either of them covers:</p>
+<p class="zh">對某一個類別，令 $P$ 為預測屬於該類別的像素集合，$G$ 為標準答案中的像素集合。IoU 是重疊部分的大小，除以兩者涵蓋的全部範圍：</p>
+<div class="eq">$$\mathrm{IoU}=\frac{|P\cap G|}{|P\cup G|},\qquad 0\le\mathrm{IoU}\le1$$</div>
+<p class="en">In object detection $P$ and $G$ are boxes. Here they are masks, and the difference is large for thin or slanted parts.</p>
+<p class="zh">在物件偵測中，$P$ 與 $G$ 是外框；在這裡則是遮罩。對細長或傾斜的部件，兩者差異很大。</p>
+<figure class="fig" id="fig-iou"><div class="fig-row" style="--min:13rem">
+<div><svg viewBox="0 0 240 190" role="img" aria-label="True and predicted leg lean in opposite directions" data-zh-aria-label="真實與預測的椅腳往相反方向傾斜">
+<path class="s-1" d="M60 150H90L180 30H150Z"/><path class="ln-1" d="M60 150H90L180 30H150Z"/><path class="ln-2 dash" d="M180 150H150L60 30H90Z"/><text x="186" y="26" class="en t-1 t-b">true</text><text x="186" y="26" class="zh t-1 t-b">真實</text><text x="58" y="26" class="en t-2 t-b t-end">predicted</text><text x="58" y="26" class="zh t-2 t-b t-end">預測</text>
+</svg>
+<p class="en"><b>A leg and its prediction.</b> The prediction leans the wrong way.</p>
+<p class="zh"><b>一隻椅腳與它的預測。</b>預測的傾斜方向錯了。</p></div>
+
+<div><svg viewBox="0 0 240 190" role="img" aria-label="Both bounding boxes are the same square" data-zh-aria-label="兩者的外框是同一個正方形">
+<rect class="s-3" x="60" y="30" width="120" height="120"/><rect class="ln-1" x="60" y="30" width="120" height="120"/><rect class="ln-2 dash" x="60" y="30" width="120" height="120"/><text x="120" y="95" class="en t-mid t-b">box IoU = 1</text><text x="120" y="95" class="zh t-mid t-b">外框 IoU = 1</text>
+</svg>
+<p class="en"><b>Boxes.</b> Identical, so the score is perfect.</p>
+<p class="zh"><b>外框。</b>完全相同，因此得到滿分。</p></div>
+
+<div><svg viewBox="0 0 240 190" role="img" aria-label="The masks overlap only in a small diamond" data-zh-aria-label="兩個遮罩只重疊一小塊菱形">
+<path class="s-5" d="M60 150H90L180 30H150Z"/><path class="s-5" d="M180 150H150L60 30H90Z"/><path class="f-2" d="M120 70L135 90L120 110L105 90Z"/><path class="ln-1" d="M60 150H90L180 30H150Z"/><path class="ln-2 dash" d="M180 150H150L60 30H90Z"/><text x="120" y="176" class="en t-mid t-b">mask IoU = 600 / 6600 ≈ 0.09</text><text x="120" y="176" class="zh t-mid t-b">遮罩 IoU = 600 / 6600 ≈ 0.09</text>
+</svg>
+<p class="en"><b>Masks.</b> Overlap (orange) divided by everything covered.</p>
+<p class="zh"><b>遮罩。</b>重疊部分（橘色）除以兩者涵蓋的全部範圍。</p></div>
+
+</div><figcaption><span class="en">Why this assignment scores masks and not boxes.</span><span class="zh">為什麼本作業以遮罩而不是外框來評分。</span></figcaption></figure>
+<p class="en">The mean IoU (mIoU) averages over classes, so the legs count as much as the backrest. That is exactly why it is reported together with the values of the single classes.</p>
+<p class="zh">平均 IoU（mIoU）對類別取平均，因此椅腳與椅背同樣重要。這正是它要與各類別數值一起回報的原因。</p>
+<h3><span class="en">Peak signal-to-noise ratio</span><span class="zh">峰值訊噪比（PSNR）</span></h3>
+<p class="en">The assignment gives no formula for PSNR. The code on the slides passes it the generated and the expected picture, so this page takes it as a comparison of the two colour pictures $A$ and $B$, value by value. With $N$ numbers in each picture (three per pixel) and the largest possible value $\mathrm{MAX}$,</p>
+<p class="zh">作業沒有寫出 PSNR 的公式。投影片中的程式把產生的影像與標準答案影像傳入 PSNR，因此本頁把它理解為逐一比較兩張彩色影像 $A$ 與 $B$ 的數值。令每張影像共有 $N$ 個數值（每個像素三個），可能的最大值為 $\mathrm{MAX}$，</p>
+<div class="eq">$$\mathrm{MSE}=\frac1N\sum_{i=1}^{N}(A_i-B_i)^2$$</div>
+<div class="eq">$$\mathrm{PSNR}=10\log_{10}\frac{\mathrm{MAX}^2}{\mathrm{MSE}}\ \text{dB}$$</div>
+<p class="en">It was made for photographs, where a small error in brightness is a small error. In a colour mask the size of the error depends on which colours were chosen for the classes. Calling a leg an armrest costs an average squared difference of 1800; calling a leg background costs 45,425. For the same number of wrong pixels, that is a gap of 14.0 dB. IoU does not know about colours at all.</p>
+<p class="zh">PSNR 原本是為照片設計的：亮度差一點，誤差就小一點。但在彩色遮罩中，誤差大小取決於各類別選用的顏色。把椅腳誤判為扶手，平均平方差是 1800；誤判為背景則是 45,425。在錯誤像素數相同的情況下，兩者相差 14.0 dB。IoU 則完全不受顏色影響。</p>
+<div class="warn">
+<h4><span class="en">MAX must match your numbers</span><span class="zh">MAX 必須與數值範圍一致</span></h4>
+<p class="en">If the values run from 0 to 255, MAX is 255; if they run from 0 to 1, MAX is 1. Networks often work with values from −1 to 1. Their range has width 2, and using MAX = 1 there gives a PSNR that is 6.02 dB too low. State the range in your report.</p>
+<p class="zh">數值範圍是 0 到 255 時，MAX 為 255；範圍是 0 到 1 時，MAX 為 1。網路常使用 −1 到 1 的數值，其範圍寬度為 2，若此時仍取 MAX = 1，PSNR 會低估 6.02 dB。請在報告中寫明數值範圍。</p></div>
+<div class="demo" data-demo="sofa-metrics">
+<p class="demo-fallback en">Interactive figure: make one mistake in a drawn mask and compare IoU, mean IoU and PSNR. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在示意遮罩中加入一種錯誤，比較 IoU、平均 IoU 與 PSNR。需要啟用 JavaScript。</p>
+</div>
+<p class="en">In the demo, compare the two cushion mistakes. By mean IoU, calling the cushion background is the better result (80.0% against 75.7%), because the backrest is not damaged as well. By PSNR it is the worse one by more than 9 dB, because white is far from green and grey is close. Two scores, two opposite rankings.</p>
+<p class="zh">請在互動圖中比較兩種椅墊錯誤。以平均 IoU 來看，誤判為背景的結果較好（80.0% 對 75.7%），因為椅背沒有一起受影響。以 PSNR 來看，它卻差了 9 dB 以上，因為白色離綠色很遠，灰色則較近。兩種分數，得到相反的排名。</p>
+<h3><span class="en">A tiny example by hand</span><span class="zh">手算小例題</span></h3>
+<p class="en">A picture of 6 × 4 pixels uses 0 for background, 3 for leg, 4 for seat base and 5 for backrest. Shaded cells are wrong.</p>
+<p class="zh">一張 6 × 4 像素的圖，以 0 表示背景、3 表示椅腳、4 表示椅座、5 表示椅背。上色的格子是預測錯誤的像素。</p>
+<div class="grids">
+<div><p class="en">Ground truth</p>
+<p class="zh">標準答案</p>
+<table class="grid-table"><tbody><tr><td data-bi>4</td><td data-bi>4</td><td data-bi>4</td><td data-bi>4</td><td data-bi>4</td><td data-bi>4</td></tr><tr><td data-bi>0</td><td data-bi>3</td><td data-bi>0</td><td data-bi>0</td><td data-bi>3</td><td data-bi>0</td></tr><tr><td data-bi>0</td><td data-bi>3</td><td data-bi>0</td><td data-bi>0</td><td data-bi>3</td><td data-bi>0</td></tr><tr><td data-bi>0</td><td data-bi>0</td><td data-bi>0</td><td data-bi>0</td><td data-bi>0</td><td data-bi>0</td></tr></tbody></table></div>
+<div><p class="en">Prediction</p>
+<p class="zh">預測</p>
+<table class="grid-table"><tbody><tr><td data-bi>4</td><td data-bi>4</td><td data-bi>4</td><td data-bi>4</td><td data-bi>4</td><td data-bi class="hot">0</td></tr><tr><td data-bi>0</td><td data-bi>3</td><td data-bi class="hot">5</td><td data-bi>0</td><td data-bi>3</td><td data-bi>0</td></tr><tr><td data-bi>0</td><td data-bi class="hot">0</td><td data-bi>0</td><td data-bi>0</td><td data-bi>3</td><td data-bi>0</td></tr><tr><td data-bi>0</td><td data-bi>0</td><td data-bi>0</td><td data-bi>0</td><td data-bi>0</td><td data-bi>0</td></tr></tbody></table></div>
+</div>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Class</span><span class="zh">類別</span></th><th scope="col"><span class="en">Overlap</span><span class="zh">交集</span></th><th scope="col"><span class="en">Union</span><span class="zh">聯集</span></th><th scope="col"><span class="en">IoU</span><span class="zh">IoU 值</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="min-width:5em"><span class="en">Seat base</span><span class="zh">椅座</span></th><td data-bi>5</td><td data-bi>6</td><td data-bi>0.833</td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Leg</span><span class="zh">椅腳</span></th><td data-bi>3</td><td data-bi>4</td><td data-bi>0.750</td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Backrest</span><span class="zh">椅背</span></th><td data-bi>0</td><td data-bi>1</td><td data-bi>0</td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Background</span><span class="zh">背景</span></th><td data-bi>13</td><td data-bi>16</td><td data-bi>0.813</td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Cushion, armrest</span><span class="zh">椅墊、扶手</span></th><td data-bi>0</td><td data-bi>0</td><td><span class="en">undefined</span><span class="zh">無定義</span></td></tr>
+</tbody></table></div>
+<p class="en">The three wrong pixels are seat → white, leg → white and white → grey. With the assignment colours their squared differences add up to 46,675 + 136,275 + 72,075 = 255,025. Divided by the 72 numbers of the picture this gives MSE ≈ 3542 and PSNR ≈ 12.64 dB.</p>
+<p class="zh">三個錯誤像素分別是椅座 → 白色、椅腳 → 白色、白色 → 灰色。以作業的顏色計算，平方差總和為 46,675 + 136,275 + 72,075 = 255,025。除以整張圖的 72 個數值，得到 MSE ≈ 3542，PSNR ≈ 12.64 dB。</p>
+<h3><span class="en">Choices you must state</span><span class="zh">必須寫明的選擇</span></h3>
+<p class="en">What is the mean IoU of this example? There is no single answer:</p>
+<p class="zh">這個例子的平均 IoU 是多少？答案並不唯一：</p>
+<ul>
+<li><span class="en">Parts that occur in the truth <em>or</em> in the prediction: (0.833 + 0.750 + 0) / 3 = 0.528.</span><span class="zh">只計算出現在標準答案<em>或</em>預測中的部件：(0.833 + 0.750 + 0) / 3 = 0.528。</span></li>
+<li><span class="en">Parts that occur in the truth only: (0.833 + 0.750) / 2 = 0.792. The invented backrest is forgiven.</span><span class="zh">只計算出現在標準答案中的部件：(0.833 + 0.750) / 2 = 0.792。憑空出現的椅背不會被扣分。</span></li>
+<li><span class="en">All five parts, with absent ones counted as 0: 1.583 / 5 = 0.317. Even a perfect prediction could not reach 1.</span><span class="zh">計算全部五個部件，不存在者以 0 計：1.583 / 5 = 0.317。即使預測完全正確也達不到 1。</span></li>
+</ul>
+<p class="en">When a class is absent from both pictures its IoU is 0/0. The usual way is to leave it out. When it is absent from the truth but present in the prediction, the IoU is really 0, and that is a mistake of the model.</p>
+<p class="zh">若某類別在兩張圖中都不存在，IoU 為 0/0，通常的做法是不列入平均。若它不在標準答案中、卻出現在預測裡，IoU 確實是 0，這是模型的錯誤。</p>
+<p class="en">The second choice is the order of averaging. Suppose the legs overlap in 90 of 100 pixels in one picture and in 2 of 10 in another. The mean of the two pictures is (0.90 + 0.20) / 2 = 0.55. Pooling the pixels of both first gives 92 / 110 = 0.84. The code on the slides averages over pictures. It divides by a counter, which probably skips pictures without the class, but the function that sets the counter is not shown. <a href="https://doi.org/10.5244/C.27.32">Csurka, Larlus and Perronnin (2013)</a> discuss the difference. Neither is wrong, but a number without this information cannot be compared with another one.</p>
+<p class="zh">第二個選擇是平均的順序。假設某張圖的椅腳交集為 90、聯集為 100，另一張為 2 與 10。先算每張圖再平均，得到 (0.90 + 0.20) / 2 = 0.55；先合併兩張圖的像素，則得到 92 / 110 = 0.84。投影片中的程式是逐張計算後平均。它除以一個計數器，可能藉此略過沒有該類別的影像，但設定計數器的函式並未列出。<a href="https://doi.org/10.5244/C.27.32">Csurka、Larlus 與 Perronnin（2013）</a>討論了兩者的差別。兩種做法都沒有錯，但沒有註明做法的數字無法與其他數字比較。</p>
+<h3><span class="en">Test your functions first</span><span class="zh">先測試你的函式</span></h3>
+<p class="en">Before you trust a score, feed your functions with cases whose answer you know: two equal masks, two masks without any overlap, the small example above, and a picture without a cushion. For equal pictures the MSE is 0, so decide what your PSNR function returns, and what that does to the mean over ten pictures.</p>
+<p class="zh">在相信任何分數之前，先用已知答案的情況測試函式：兩張相同的遮罩、兩張完全不重疊的遮罩、上面的小例題，以及一張沒有椅墊的圖。兩張圖完全相同時 MSE 為 0，因此要決定 PSNR 函式回傳什麼，以及這對十張圖的平均有什麼影響。</p>
+</section>
+
+<section id="training-curves" data-slides="8">
+<h2><span class="en">Watching the training</span><span class="zh">觀察訓練過程</span></h2>
+<p class="en">You need validation pictures after epochs 5, 10 and 20. The slide shows different chairs for each epoch, so progress cannot be seen. In the first column of epoch 20, input and ground truth even seem to show two different chairs, which is the pairing error described under <a href="#data">the data</a>. Choose three or more validation images once, and show the same ones each time, with input, output and ground truth in rows. Pick one with a cushion, one without, and one with thin legs.</p>
+<p class="zh">你需要第 5、10、20 個 epoch 的驗證結果圖。投影片在每個 epoch 展示的是不同的椅子，因此看不出進步。第 20 個 epoch 的第一欄中，輸入與標準答案看起來甚至是兩張不同的椅子，正是<a href="#data">資料</a>一節所說的配對錯誤。建議一開始就選定三張以上的驗證影像，每次都展示相同的影像，並將輸入、輸出與標準答案排成列。可以選一張有椅墊、一張沒有椅墊，以及一張椅腳很細的影像。</p>
+<p class="en">Plan this before you start: the pictures must be made, and the weights saved, while training runs. Record the training loss, the validation loss and the validation IoU of every class for each epoch.</p>
+<p class="zh">請在訓練前就規劃好：這些圖必須在訓練過程中產生，權重也要同時儲存。每個 epoch 都記錄訓練損失、驗證損失，以及各類別的驗證 IoU。</p>
+<div class="demo" data-demo="sofa-train">
+<p class="demo-fallback en">Interactive figure: train a very small classifier on drawn sofas and move through its epochs. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：用示意沙發訓練極小的分類器，並瀏覽各個 epoch 的結果。需要啟用 JavaScript。</p></div>
+<p class="en">The model in the demo is a toy: one linear layer on position and colour, trained in your browser on drawn sofas. It is not a segmentation network, and its numbers say nothing about yours. The patterns are the same, though:</p>
+<p class="zh">互動圖中的模型只是玩具：一個以位置與顏色為輸入的線性層，在你的瀏覽器中用畫出來的沙發訓練。它不是分割網路，數字也與你的結果無關，但會出現相同的現象：</p>
+<ul>
+<li><span class="en"><b>Both losses still fall.</b> The model has not finished learning. Train longer.</span><span class="zh"><b>兩條損失都還在下降。</b>模型尚未學完，可以繼續訓練。</span></li>
+<li><span class="en"><b>Training loss falls, validation loss rises.</b> Overfitting. More augmentation, a smaller model or an earlier checkpoint help.</span><span class="zh"><b>訓練損失下降，驗證損失上升。</b>這是過度擬合。加強資料增強、縮小模型，或使用較早的檢查點都有幫助。</span></li>
+<li><span class="en"><b>Neither falls.</b> Usually an error: wrong pairs, wrong class indices or an unsuitable learning rate. Try to overfit four images on purpose. If that fails, suspect the program before you blame the size of the model.</span><span class="zh"><b>兩者都不下降。</b>通常是程式有誤：配對錯誤、類別編號錯誤，或學習率不合適。可以刻意讓模型只學四張影像；如果連這樣都學不會，問題多半出在程式，而不是模型太小。</span></li>
+<li><span class="en"><b>The loss rises, but the IoU does not fall.</b> The two measure different things: the loss also punishes misplaced confidence. Decide before training which one selects your checkpoint.</span><span class="zh"><b>損失上升，IoU 卻沒有下降。</b>兩者衡量的東西不同：損失還會懲罰錯誤的自信。請在訓練前就決定用哪一個來挑選檢查點。</span></li>
+</ul>
+</section>
+
+<section id="inference" data-slides="6">
+<h2><span class="en">Producing the ten predictions</span><span class="zh">產生十張預測</span></h2>
+<p class="en">The trained network returns scores. Between those scores and ten correct image files lie several small steps, and each can spoil a good model. The instructions fix only the folder, the number of files and the file names. Size, colours and format below are inferred from the way the ground truth is stored.</p>
+<p class="zh">訓練好的網路輸出的是分數。從分數到十個正確的影像檔之間，還有好幾個小步驟，每一步都可能毀掉一個好模型。作業說明只規定了資料夾、檔案數量與檔名；下列有關大小、顏色與格式的要求，是由標準答案的儲存方式推得。</p>
+<ol class="algo">
+<li><p class="en"><b>Evaluation mode.</b> Batch normalisation and dropout behave differently in training. Switch the model to evaluation mode, and check that the same input twice gives the same output.</p>
+<p class="zh"><b>評估模式。</b>批次正規化與 dropout 在訓練時的行為不同。請把模型切換到評估模式，並確認相同的輸入執行兩次會得到相同的輸出。</p></li>
+<li><p class="en"><b>Same preparation.</b> The test pictures need the same size, value range and channel order as the validation pictures.</p>
+<p class="zh"><b>相同的前處理。</b>測試影像的大小、數值範圍與通道順序，必須與驗證影像一致。</p></li>
+<li><p class="en"><b>Original size.</b> Save the mask as large as the input picture, so that it can be compared with the ground truth pixel by pixel. Any resizing of a finished class map must not mix classes.</p>
+<p class="zh"><b>還原大小。</b>儲存的遮罩應與輸入影像一樣大，才能與標準答案逐像素比較。對已完成的類別圖做任何縮放，都不可以混合類別。</p></li>
+<li><p class="en"><b>Colours, not indices.</b> A file with the values 0 to 5 looks black.</p>
+<p class="zh"><b>存顏色，不是編號。</b>只含 0 到 5 數值的檔案看起來是一片黑。</p></li>
+<li><p class="en"><b>Channel order.</b> OpenCV reads and writes blue, green, red; most other libraries use red, green, blue. If your seats come out turquoise and your armrests dark blue, the order is wrong.</p>
+<p class="zh"><b>通道順序。</b>OpenCV 以藍、綠、紅的順序讀寫影像，其他多數函式庫則是紅、綠、藍。如果椅座變成藍綠色、扶手變成深藍色，就是順序錯了。</p></li>
+<li><p class="en"><b>A lossless format.</b> Save as PNG. JPEG changes colours near every boundary.</p>
+<p class="zh"><b>無失真格式。</b>請存成 PNG。JPEG 會改變邊界附近的顏色。</p></li>
+<li><p class="en"><b>File names.</b> Ten files in <code>predict</code>, named exactly like the input pictures (<code>0401.png</code>, not <code>0401_pix.png</code>), unless E3 says otherwise.</p>
+<p class="zh"><b>檔名。</b><code>predict</code> 中應有十個檔案，檔名與輸入影像完全相同（<code>0401.png</code>，不是 <code>0401_pix.png</code>），除非 E3 另有規定。</p></li>
+</ol>
+<p class="en">The channel error is worth trying in the metrics demo. If wrong colours are assigned to the closest class, the exchanged armrest colour is read as leg and the exchanged seat colour as cushion. The result still looks like a segmented sofa, but the scores collapse.</p>
+<p class="zh">通道順序的錯誤值得在上方比較指標的互動圖中試試看。若把錯誤的顏色歸到最接近的類別，通道對調後的扶手顏色會被當成椅腳，椅座顏色會被當成椅墊。結果看起來仍像一張分割過的沙發，分數卻大幅下降。</p>
+<p class="en">As a last step, read the ten files back from the disk and compute the scores from them, not from the variables in memory. This tests the whole chain.</p>
+<p class="zh">最後，從磁碟重新讀取這十個檔案來計算分數，而不是使用記憶體中的變數。這樣才能檢驗整個流程。</p>
+</section>
+
+<section id="results" data-slides="11-16">
+<h2><span class="en">Reading the example results</span><span class="zh">解讀範例結果</span></h2>
+<p class="en">The slides show the results of one example model. They are an illustration, not a target.</p>
+<p class="zh">投影片展示了某個範例模型的結果。它們是示範，並不是目標分數。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Example</span><span class="zh">範例</span></th><th scope="col"><span class="en">PSNR</span><span class="zh">PSNR 值</span></th><th scope="col"><span class="en">Cushion</span><span class="zh">椅墊</span></th><th scope="col"><span class="en">Armrest</span><span class="zh">扶手</span></th><th scope="col"><span class="en">Leg</span><span class="zh">椅腳</span></th><th scope="col"><span class="en">Seat base</span><span class="zh">椅座</span></th><th scope="col"><span class="en">Backrest</span><span class="zh">椅背</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="min-width:5em"><span class="en">A, armchair</span><span class="zh">A，單人沙發</span></th><td data-bi>17.71</td><td data-bi>–</td><td data-bi>97.13%</td><td data-bi>95.99%</td><td data-bi>85.40%</td><td data-bi>97.28%</td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">B, stool</span><span class="zh">B，圓凳</span></th><td data-bi>17.21</td><td data-bi>–</td><td data-bi>–</td><td data-bi>77.18%</td><td data-bi>98.49%</td><td data-bi>–</td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">C, open-back chair</span><span class="zh">C，鏤空椅背的椅子</span></th><td data-bi>11.40</td><td data-bi>–</td><td data-bi>–</td><td data-bi>95.80%</td><td data-bi>90.30%</td><td data-bi>94.92%</td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Mean over the example’s test list</span><span class="zh">範例測試清單的平均</span></th><td><span class="en">not given</span><span class="zh">未提供</span></td><td data-bi>76.76%</td><td data-bi>77.64%</td><td data-bi>67.86%</td><td data-bi>75.83%</td><td data-bi>60.20%</td></tr>
+</tbody></table></div>
+<p class="en">The overall value is the mean of the five parts: (76.76 + 77.64 + 67.86 + 75.83 + 60.20) / 5 = 71.66%. The background is not included. If you include it, say so, because this large and easy class usually raises the mean.</p>
+<p class="zh">整體數值是五個部件的平均：(76.76 + 77.64 + 67.86 + 75.83 + 60.20) / 5 = 71.66%，不包含背景。若你把背景納入，請註明，因為這個又大又容易的類別通常會拉高平均值。</p>
+<ul>
+<li><span class="en"><b>PSNR and IoU disagree.</b> B has a much higher PSNR than C, although its legs are the worst entry of all three examples.</span><span class="zh"><b>PSNR 與 IoU 並不一致。</b>B 的 PSNR 遠高於 C，但它的椅腳 IoU 是三個範例中最差的一項。</span></li>
+<li><span class="en"><b>The dashes hide something.</b> The program output on the slides prints 0 for these parts. In C some bars of the backrest look green in the prediction, so the cushion IoU appears to be a real 0 and not “absent”. The mean for C is 93.67% over the three listed parts, but 70.26% when a false cushion counts. There are faint brown traces too; if they count as a false armrest, the mean drops to 56.20%.</span><span class="zh"><b>表中的「–」隱藏了一些資訊。</b>投影片中的程式輸出對這些部件印出 0。在 C 的預測圖中，椅背有幾根直桿呈現綠色，因此椅墊的 IoU 看來是真正的 0，而不是「不存在」。C 的平均在只計算列出的三個部件時是 93.67%，把誤判的椅墊計入後則是 70.26%。圖中還有淡淡的咖啡色痕跡；若也算成誤判的扶手，平均會降到 56.20%。</span></li>
+<li><span class="en"><b>Single pictures flatter.</b> The examples lie far above the overall values. Example A shows training picture 0031, and the image numbers printed for B and C are larger than the 410 pictures you receive. The example therefore seems to use a larger data set, and its overall values are not results on your ten test pictures. Good examples from training data say little about new sofas.</span><span class="zh"><b>單張圖容易高估。</b>這些範例遠高於整體數值。範例 A 是訓練影像 0031，而 B 與 C 印出的影像編號都超過你拿到的 410 張。由此推測，範例使用的是更大的資料集，整體數值也不是你手上十張測試影像的結果。訓練資料中的漂亮例子，無法說明模型在新沙發上的表現。</span></li>
+<li><span class="en"><b>The PSNR values cannot be checked.</b> The slides do not give the value range. Do not tune your function until it matches the slides; test it on cases you can compute by hand.</span><span class="zh"><b>PSNR 的數值無法查證。</b>投影片沒有寫明數值範圍。請不要為了符合投影片而調整函式，應使用能手算的例子來測試。</span></li>
+</ul>
+</section>
+
+<section id="mistakes">
+<h2><span class="en">When something looks wrong</span><span class="zh">結果不對勁時</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">What you see</span><span class="zh">現象</span></th><th scope="col"><span class="en">Where to look first</span><span class="zh">優先檢查</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="min-width:5em"><span class="en">Pixel accuracy is high, all parts are missing</span><span class="zh">像素準確率很高，卻沒有任何部件</span></th><td><span class="en">The model predicts background everywhere. Look at the IoU of each class and at the <a href="#loss-imbalance">loss</a>.</span><span class="zh">模型把所有像素都預測為背景。請查看各類別 IoU 與<a href="#loss-imbalance">損失函數</a>。</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Thin grey or yellow lines along legs and armrests</span><span class="zh">椅腳與扶手邊緣有灰色或黃色細線</span></th><td><span class="en">A mask was resized or rotated with interpolation that mixes colours.</span><span class="zh">遮罩縮放或旋轉時，使用了會混合顏色的內插方式。</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">The output is mirrored or shifted against the input</span><span class="zh">輸出與輸入左右相反或有偏移</span></th><td><span class="en">Augmentation was applied to only one of the two.</span><span class="zh">資料增強只套用到其中一方。</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Validation is good, the saved files score badly</span><span class="zh">驗證結果良好，儲存的檔案分數卻很差</span></th><td><span class="en">Channel order, indices instead of colours, evaluation mode, size.</span><span class="zh">通道順序、存成編號而非顏色、評估模式、影像大小。</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">The IoU of the cushion is 0 or missing for many pictures</span><span class="zh">許多影像的椅墊 IoU 是 0 或沒有數值</span></th><td><span class="en">Is the class absent from both pictures? See <a href="#metrics">the choices you must state</a>.</span><span class="zh">是否兩張圖都沒有這個類別？請見<a href="#metrics">必須寫明的選擇</a>。</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Test scores are much better than validation scores</span><span class="zh">測試分數遠高於驗證分數</span></th><td><span class="en">Ten pictures vary a lot, so it may be chance. Also check that no test picture is in the training set.</span><span class="zh">十張影像的變動很大，可能只是巧合；也要確認訓練集中沒有測試影像。</span></td></tr>
+<tr><th scope="row" style="min-width:5em"><span class="en">Training stops with a memory error</span><span class="zh">訓練因記憶體不足而中斷</span></th><td><span class="en">Reduce the batch size or the picture size, and report the change.</span><span class="zh">減少批次大小或影像大小，並在報告中說明。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="report-guide">
+<h2><span class="en">Writing the report</span><span class="zh">撰寫報告</span></h2>
+<p class="en">A good report lets a reader repeat your work and believe your numbers.</p>
+<p class="zh">好的報告能讓讀者重現你的工作，並相信你的結果。</p>
+<ul>
+<li><span class="en"><b>Setup.</b> Split, picture size, augmentation, model with its number of parameters, loss, optimiser, learning rate, batch size, epochs, and whether any weights were pre-trained.</span><span class="zh"><b>設定。</b>資料切分、影像大小、資料增強、模型與參數量、損失函數、最佳化方法、學習率、批次大小、epoch 數，以及是否使用預訓練權重。</span></li>
+<li><span class="en"><b>Definitions.</b> Which classes enter the mean, what happens to absent classes, mean over pictures or pooled pixels, value range for PSNR.</span><span class="zh"><b>定義。</b>哪些類別列入平均、不存在的類別如何處理、逐張平均或合併像素，以及 PSNR 的數值範圍。</span></li>
+<li><span class="en"><b>Numbers.</b> One table for validation and one for test: IoU for each part, mean IoU, mean PSNR. For the test set also list each of the ten pictures.</span><span class="zh"><b>數值。</b>驗證與測試各一張表：各部件 IoU、平均 IoU 與平均 PSNR。測試集另外列出十張影像各自的結果。</span></li>
+<li><span class="en"><b>Pictures.</b> The three validation figures, the test predictions, and your worst cases.</span><span class="zh"><b>圖片。</b>三張驗證結果圖、測試預測，以及表現最差的例子。</span></li>
+<li><span class="en"><b>Explanations.</b> Which part is worst, and what do the pictures say about the reason? Where do PSNR and IoU disagree?</span><span class="zh"><b>解釋。</b>哪個部件最差？從圖片能看出什麼原因？PSNR 與 IoU 在哪裡不一致？</span></li>
+<li><span class="en"><b>One comparison.</b> Change a single thing, such as the loss or the augmentation, and keep everything else fixed.</span><span class="zh"><b>一項比較。</b>只改變一個因素，例如損失函數或資料增強，其他條件保持不變。</span></li>
+</ul>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">You have saved the weights of 20 epochs. How do you choose the one that makes the ten test predictions?</p>
+<p class="zh">你儲存了 20 個 epoch 的權重。該如何選擇用來產生十張測試預測的那一個？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The one with the highest mean IoU on the ten test images.</span><span class="zh">在十張測試影像上平均 IoU 最高的。</span></div><div class="why"><span class="en">The test answers would then have chosen your model, and the test score is no longer an honest estimate.</span><span class="zh">這等於用測試答案挑選模型，測試分數就不再是誠實的估計。</span></div></li>
+<li><div class="opt"><span class="en">The one with the lowest training loss.</span><span class="zh">訓練損失最低的。</span></div><div class="why"><span class="en">The training loss usually keeps falling while the model overfits.</span><span class="zh">模型過度擬合時，訓練損失通常仍會繼續下降。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The one that is best on your validation images, by a rule fixed in advance.</span><span class="zh">依事先決定的準則，在驗證影像上表現最好的。</span></div><div class="why"><span class="en">The validation images were not used for training, and the test images stay untouched.</span><span class="zh">驗證影像沒有參與訓練，測試影像也完全沒有動用。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">The true leg has 50 pixels, the predicted leg has 40, and 30 pixels are in both. What is the IoU?</p>
+<p class="zh">真實椅腳有 50 個像素，預測椅腳有 40 個，兩者共同的有 30 個。IoU 是多少？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">0.50</span><span class="zh">0.50</span></div><div class="why"><span class="en">The union has 50 + 40 − 30 = 60 pixels, and 30 / 60 = 0.50.</span><span class="zh">聯集有 50 + 40 − 30 = 60 個像素，30 / 60 = 0.50。</span></div></li>
+<li><div class="opt"><span class="en">0.60</span><span class="zh">0.60</span></div><div class="why"><span class="en">30 / 50 is the share of the true leg that was found. It ignores the 10 extra pixels.</span><span class="zh">30 / 50 是真實椅腳中被找到的比例，忽略了多出來的 10 個像素。</span></div></li>
+<li><div class="opt"><span class="en">0.33</span><span class="zh">0.33</span></div><div class="why"><span class="en">30 / 90 counts the overlap twice in the union.</span><span class="zh">30 / 90 在聯集中重複計算了交集。</span></div></li>
+<li><div class="opt"><span class="en">0.75</span><span class="zh">0.75</span></div><div class="why"><span class="en">30 / 40 is the share of the prediction that is right.</span><span class="zh">30 / 40 是預測中正確的比例。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">You and a friend have exactly the same class maps, but your friend uses other colours for the classes, in the prediction and in the ground truth. Which scores can differ?</p>
+<p class="zh">你和朋友的類別圖完全相同，但朋友在預測與標準答案中都使用另一套顏色。哪些分數可能不同？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">IoU only</span><span class="zh">只有 IoU</span></div><div class="why"><span class="en">IoU counts pixels of a class. The colour that stands for the class is irrelevant.</span><span class="zh">IoU 計算的是屬於某類別的像素數，代表該類別的顏色並不影響結果。</span></div></li>
+<li data-correct><div class="opt"><span class="en">PSNR only</span><span class="zh">只有 PSNR</span></div><div class="why"><span class="en">PSNR measures distances between colours, so it depends on the colour table.</span><span class="zh">PSNR 量測的是顏色之間的距離，因此取決於顏色表。</span></div></li>
+<li><div class="opt"><span class="en">Both</span><span class="zh">兩者都會</span></div><div class="why"><span class="en">The IoU is the same, because the class maps are the same.</span><span class="zh">類別圖相同，IoU 就相同。</span></div></li>
+<li><div class="opt"><span class="en">Neither</span><span class="zh">兩者都不會</span></div><div class="why"><span class="en">If there is any error, its size in colour values depends on the table.</span><span class="zh">只要有任何錯誤，它在顏色數值上的大小就取決於顏色表。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4" data-multi>
+<div class="quiz-q"><p class="en">Which steps are safe? Choose all that apply.</p>
+<p class="zh">下列哪些做法是安全的？請選出所有正確答案。</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">Flip picture and mask left to right together.</span><span class="zh">把影像與遮罩一起左右翻轉。</span></div><div class="why"><span class="en">They still match, and no class depends on the side.</span><span class="zh">兩者仍然對應，而且沒有任何類別與左右有關。</span></div></li>
+<li><div class="opt"><span class="en">Change brightness and hue of picture and mask together.</span><span class="zh">一起改變影像與遮罩的亮度和色相。</span></div><div class="why"><span class="en">The mask colours are codes. Changing them destroys the labels.</span><span class="zh">遮罩的顏色只是類別的代號，改變顏色會破壞標籤。</span></div></li>
+<li><div class="opt"><span class="en">Resize the colour mask with bilinear interpolation.</span><span class="zh">以雙線性內插縮放彩色遮罩。</span></div><div class="why"><span class="en">This blends colours at every boundary, and blends can fall on a third class.</span><span class="zh">這會在每條邊界混合顏色，混合後可能變成第三個類別。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Resize the photograph with bilinear interpolation.</span><span class="zh">以雙線性內插縮放照片。</span></div><div class="why"><span class="en">For a photograph, values in between are meaningful.</span><span class="zh">對照片而言，介於中間的數值是有意義的。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">A chair has three parts, with IoUs of 95.80%, 90.30% and 94.92%. Suppose the model also painted a few pixels as cushion, although the chair has none, and predicted no armrest. What is the mean over all parts that occur in the truth or in the prediction?</p>
+<p class="zh">某張椅子有三個部件，IoU 為 95.80%、90.30% 與 94.92%。假設模型另外把少數像素塗成椅墊，但這張椅子沒有椅墊，而且模型也沒有預測出扶手。對出現在標準答案或預測中的所有部件取平均，結果是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">93.67%</span><span class="zh">93.67%</span></div><div class="why"><span class="en">This is the mean of the three listed parts. It hides the false cushion.</span><span class="zh">這是所列三個部件的平均，掩蓋了錯誤的椅墊。</span></div></li>
+<li data-correct><div class="opt"><span class="en">70.26%</span><span class="zh">70.26%</span></div><div class="why"><span class="en">The cushion has overlap 0 and a union that is not empty, so its IoU is 0: 281.02 / 4 = 70.26.</span><span class="zh">椅墊的交集為 0，聯集不是空的，因此 IoU 為 0：281.02 / 4 = 70.26。</span></div></li>
+<li><div class="opt"><span class="en">56.20%</span><span class="zh">56.20%</span></div><div class="why"><span class="en">This divides by five and also punishes a part that occurs in neither picture.</span><span class="zh">這是除以五，連兩張圖都沒有出現的部件也被扣分。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">Your saved predictions show turquoise seats and dark blue armrests, while the shapes are right. What happened?</p>
+<p class="zh">你儲存的預測中，椅座是藍綠色、扶手是深藍色，但形狀都正確。發生了什麼事？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The model has confused seat and armrest.</span><span class="zh">模型把椅座與扶手搞混了。</span></div><div class="why"><span class="en">Then the colours would still be colours of the table, only in the wrong places.</span><span class="zh">如果是這樣，顏色仍會是表中的顏色，只是出現在錯誤的位置。</span></div></li>
+<li><div class="opt"><span class="en">The masks were resized with interpolation.</span><span class="zh">遮罩以內插方式縮放。</span></div><div class="why"><span class="en">That changes colours along boundaries, not in whole areas.</span><span class="zh">那只會改變邊界上的顏色，不會改變整塊區域。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Red and blue were exchanged when the file was written.</span><span class="zh">寫入檔案時紅色與藍色通道對調了。</span></div><div class="why"><span class="en">(180, 200, 60) becomes (60, 200, 180), and (110, 40, 40) becomes (40, 40, 110).</span><span class="zh">(180, 200, 60) 變成 (60, 200, 180)，(110, 40, 40) 變成 (40, 40, 110)。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="checklist">
+<h2><span class="en">Before you submit</span><span class="zh">繳交前檢查</span></h2>
+<ul>
+<li><span class="en">The code runs in a fresh session, and paths can be set in one place.</span><span class="zh">程式能在全新環境中執行，路徑集中在一處設定。</span></li>
+<li><span class="en">A mask converted to classes and back is unchanged.</span><span class="zh">遮罩轉成類別再轉回來後沒有改變。</span></li>
+<li><span class="en">The list of validation files is saved, and no test file is in the training set.</span><span class="zh">已儲存驗證檔案清單，且訓練集中沒有測試檔案。</span></li>
+<li><span class="en">Validation pictures for epochs 5, 10 and 20 show the same sofas.</span><span class="zh">第 5、10、20 個 epoch 的驗證圖展示相同的沙發。</span></li>
+<li><span class="en">The IoU and PSNR functions are your own and pass the hand-made tests.</span><span class="zh">IoU 與 PSNR 函式是自行撰寫，並通過手算例子的測試。</span></li>
+<li><span class="en"><code>predict</code> holds ten PNG files with the right names, sizes and six colours at most.</span><span class="zh"><code>predict</code> 中有十個 PNG 檔，檔名與大小正確，而且最多只有六種顏色。</span></li>
+<li><span class="en">The scores in the report were computed from these saved files.</span><span class="zh">報告中的分數是由這些儲存的檔案計算而來。</span></li>
+<li><span class="en">The report is a PDF, covers validation and test, and names every external source, including pre-trained weights.</span><span class="zh">報告為 PDF，涵蓋驗證與測試結果，並註明所有外部來源，包括預訓練權重。</span></li>
+<li><span class="en">You have read the current instructions: see E3.</span><span class="zh">已閱讀最新規定：請見 E3。</span></li>
+</ul>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>J. Long, E. Shelhamer and T. Darrell. Fully Convolutional Networks for Semantic Segmentation. CVPR, 2015. <a href="https://doi.org/10.1109/CVPR.2015.7298965">doi:10.1109/CVPR.2015.7298965</a></li>
+<li>O. Ronneberger, P. Fischer and T. Brox. U-Net: Convolutional Networks for Biomedical Image Segmentation. MICCAI, 2015. <a href="https://doi.org/10.1007/978-3-319-24574-4_28">doi:10.1007/978-3-319-24574-4_28</a></li>
+<li>L.-C. Chen, Y. Zhu, G. Papandreou, F. Schroff and H. Adam. Encoder-Decoder with Atrous Separable Convolution for Semantic Image Segmentation. ECCV, 2018. <a href="https://doi.org/10.1007/978-3-030-01234-2_49">doi:10.1007/978-3-030-01234-2_49</a></li>
+<li>F. Milletari, N. Navab and S.-A. Ahmadi. V-Net: Fully Convolutional Neural Networks for Volumetric Medical Image Segmentation. 3DV, 2016. <a href="https://doi.org/10.1109/3DV.2016.79">doi:10.1109/3DV.2016.79</a></li>
+<li>T.-Y. Lin, P. Goyal, R. Girshick, K. He and P. Dollár. Focal Loss for Dense Object Detection. ICCV, 2017. <a href="https://doi.org/10.1109/ICCV.2017.324">doi:10.1109/ICCV.2017.324</a></li>
+<li>G. Csurka, D. Larlus and F. Perronnin. What is a good evaluation measure for semantic segmentation? BMVC, 2013. <a href="https://doi.org/10.5244/C.27.32">doi:10.5244/C.27.32</a></li>
+</ul>
+<p class="en">This page follows the slides of assignment 4 and the text in the course repository. All figures were drawn for this site; no picture of the data set is shown.</p>
+<p class="zh">本頁依作業四的投影片與課程儲存庫的說明編寫。所有圖片皆為本網站重新繪製，未使用資料集中的影像。</p>
+</section>
+
+</main>
+</body>
+</html>

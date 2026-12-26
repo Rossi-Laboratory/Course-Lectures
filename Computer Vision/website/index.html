@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="電腦視覺｜IIAI30013">Computer Vision | IIAI30013</title>
+<meta name="description" content="Interactive course notes for the graduate course Computer Vision at NYCU." data-zh-content="陽明交通大學研究所課程「電腦視覺」的互動式教材。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('cv.lang');t=localStorage.getItem('cv.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+<script defer src="assets/vendor/katex/katex.min.js"></script>
+<script defer src="assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="assets/js/site.js"></script>
+<script defer src="assets/js/cv.js"></script>
+<script defer src="assets/js/demo.js"></script>
+<script defer src="assets/js/demos/home.js"></script>
+<style>
+/* home page only: layout that site.css does not have */
+.home .home-hero { padding: clamp(1.6rem, 4vw, 2.6rem) 0 0; }
+.home .home-hero h1 { font-size: clamp(2.3rem, 6vw, 3.6rem); }
+.go { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; align-items: center; margin: 1.2rem 0 0; font-family: var(--ui-font); }
+.home .demo { margin: 1.8rem 0 0; }
+.home .bands { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 1rem 1.5rem; list-style: none; margin: 1.4rem 0 0; padding: 0; max-width: none; font: .92rem/1.55 var(--ui-font); color: var(--ink-2); }
+.bands li { margin: 0; }
+.bands a, #assignments :is(td, th):last-child { white-space: nowrap; }
+.bands b { display: block; color: var(--ink); }
+.order { display: grid; grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); gap: 1.5rem 3.5rem; align-items: center; margin-top: 1.2rem; }
+.order figure { margin: 0; }
+.order svg { display: block; width: 100%; height: auto; }
+@media (max-width: 52rem) { .order { grid-template-columns: minmax(0, 1fr); } .order figure { max-width: 24rem; } .home .bands { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body data-page="index">
+<main id="main" class="home">
+
+<header class="home-hero">
+<h1><span class="en">Computer Vision</span><span class="zh">電腦視覺</span></h1>
+<p class="en lead">Notes for the graduate course IIAI30013 at NYCU: one page for each lecture and each assignment, with figures that run the methods in your browser.</p>
+<p class="zh lead">陽明交通大學研究所課程 IIAI30013 的教材：每份講義、每份作業各有一頁，頁面中的互動圖會直接在瀏覽器裡執行所介紹的方法。</p>
+<p class="go"><a class="btn primary" id="resume" href="chapters/00-course-introduction.html"><span class="en">Start: Chapter 0, Course Introduction</span><span class="zh">開始：第 0 章「課程介紹」</span></a><a href="#map"><span class="en">Course map</span><span class="zh">課程地圖</span></a></p>
+</header>
+
+<div class="demo" data-demo="home-bands">
+<p class="demo-fallback en">Interactive figure: one picture shown as numbers, brightness, gradient, edges, corners and regions, side by side. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把同一張影像並排呈現為數字、亮度、梯度、邊緣、角點與區域。需要啟用 JavaScript。</p>
+</div>
+<ul class="bands">
+<li><b><span class="en">Numbers</span><span class="zh">數字</span></b><span class="en">The average brightness of each small cell, from 0 (black) to 255 (white).</span><span class="zh">每個小格的平均亮度，0 為黑，255 為白。</span> <a href="chapters/02-image-formation.html"><span class="en">Chapter 2</span><span class="zh">第 2 章</span></a></li>
+<li><b><span class="en">Brightness</span><span class="zh">亮度</span></b><span class="en">The same quantity for single pixels, drawn as greys.</span><span class="zh">同樣的量，逐一像素畫成灰階。</span> <a href="chapters/03-intensity-transformation.html"><span class="en">Chapter 3</span><span class="zh">第 3 章</span></a></li>
+<li><b><span class="en">Gradient</span><span class="zh">梯度</span></b><span class="en">Where brightness changes. The colour shows the direction, its strength shows how fast.</span><span class="zh">亮度在哪裡變化。顏色表示方向，濃淡表示變化快慢。</span> <a href="chapters/04-edge-detection.html"><span class="en">Chapter 4</span><span class="zh">第 4 章</span></a></li>
+<li><b><span class="en">Edges</span><span class="zh">邊緣</span></b><span class="en">The places where the change is largest, thinned to lines.</span><span class="zh">變化最大的位置，細化成線條。</span> <a href="chapters/04-edge-detection.html"><span class="en">Chapter 4</span><span class="zh">第 4 章</span></a></li>
+<li><b><span class="en">Corners</span><span class="zh">角點</span></b><span class="en">Points where the brightness changes in two directions.</span><span class="zh">亮度在兩個方向上都有變化的點。</span> <a href="chapters/05-corner-detection.html"><span class="en">Chapter 5</span><span class="zh">第 5 章</span></a></li>
+<li><b><span class="en">Regions</span><span class="zh">區域</span></b><span class="en">Neighbouring pixels of similar colour, grouped and painted in their mean colour.</span><span class="zh">顏色相近的相鄰像素歸為一組，再塗上該組的平均顏色。</span> <a href="chapters/08-image-segmentation.html"><span class="en">Chapter 8</span><span class="zh">第 8 章</span></a></li>
+</ul>
+
+<section id="map">
+<h2><span class="en">Course map</span><span class="zh">課程地圖</span></h2>
+<div data-progress></div>
+<div data-course-map></div>
+<noscript><ul>
+<li><a href="chapters/00-course-introduction.html">Chapter 0: Course Introduction</a></li>
+<li><a href="chapters/01-introduction.html">Chapter 1: Introduction to Computer Vision</a></li>
+<li><a href="chapters/02-image-formation.html">Chapter 2: Image Formation</a></li>
+<li><a href="chapters/03-intensity-transformation.html">Chapter 3: Intensity Transformation</a></li>
+<li><a href="chapters/04-edge-detection.html">Chapter 4: Edge Detection</a></li>
+<li><a href="chapters/05-corner-detection.html">Chapter 5: Corner Detection</a></li>
+<li><a href="chapters/06-line-detection.html">Chapter 6: Line Detection</a></li>
+<li><a href="chapters/07-camera-calibration.html">Chapter 7: Camera Calibration</a></li>
+<li><a href="chapters/08-image-segmentation.html">Chapter 8: Image Segmentation</a></li>
+<li><a href="chapters/09-object-detection.html">Chapter 9: Object Detection</a></li>
+<li><a href="chapters/10-deep-segmentation.html">Chapter 10: Deep Segmentation</a></li>
+<li><a href="chapters/11-image-classification.html">Chapter 11: Image Classification</a></li>
+<li><a href="chapters/12-vlm-lmm.html">Chapter 12: Vision-Language and Multimodal Models</a></li>
+<li><a href="chapters/13-3d-vision.html">Chapter 13: 3D Vision</a></li>
+<li><a href="chapters/14-cv-applications.html">Chapter 14: Applications</a></li>
+<li><a href="assignments/hw1.html">HW1: Image Sensing Pipeline</a></li>
+<li><a href="assignments/hw2.html">HW2: Harris Corner Detection</a></li>
+<li><a href="assignments/hw3.html">HW3: Camera Calibration</a></li>
+<li><a href="assignments/hw4.html">HW4: Sofa Component Segmentation</a></li>
+</ul></noscript>
+</section>
+
+<section id="order">
+<h2><span class="en">What builds on what</span><span class="zh">章節之間的關係</span></h2>
+<div class="order">
+<figure><svg viewBox="0 0 368 394" role="img" aria-label="Which chapters are used by which: 2 by 3 and 7; 3 by 4; 4 by 5, 6, 8 and 11; 5, 8 and 11 by 9; 9 by 10 and 12; 7 and 10 by 13; 10 by 14" data-zh-aria-label="各章會用到的先前章節：第 3、7 章用到第 2 章；第 4 章用到第 3 章；第 5、6、8、11 章用到第 4 章；第 9 章用到第 5、8、11 章；第 10、12 章用到第 9 章；第 13 章用到第 7、10 章；第 14 章用到第 10 章">
+<path class="ln-dim" d="M114 32L131 32M124.7 29L131 32L124.7 35"/><path class="ln-dim" d="M184 54L184 73M187 66.7L184 73L181 66.7"/><path class="ln-dim" d="M234 98L251 98M244.7 95L251 98L244.7 101"/><path class="ln-dim" d="M134 114L82 139M89 139L82 139L86.4 133.5"/><path class="ln-dim" d="M184 120L184 139M187 132.7L184 139L181 132.7"/><path class="ln-dim" d="M234 114L286 139M281.6 133.5L286 139L279 139"/><path class="ln-dim" d="M96 186L150 205M145.1 200L150 205L143 205.8"/><path class="ln-dim" d="M184 186L184 205M187 198.7L184 205L181 198.7"/><path class="ln-dim" d="M272 186L218 205M225 205.8L218 205L222.9 200"/><path class="ln-dim" d="M184 252L184 271M187 264.7L184 271L181 264.7"/><path class="ln-dim" d="M234 246L286 271M281.6 265.5L286 271L279 271"/><path class="ln-dim" d="M134 312L82 337M89 337L82 337L86.4 331.5"/><path class="ln-dim" d="M184 318L184 337M187 330.7L184 337L181 330.7"/><path class="ln-dim" d="M64 318L64 337M67 330.7L64 337L61 330.7"/><path class="ln-dim" d="M14 32L3 32L3 296L11 296M4.7 293L11 296L4.7 299"/>
+<rect class="f-panel" x="14" y="10" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="64" y="27">2</text><text class="en t-mid" x="64" y="44">Formation</text><text class="zh t-mid" x="64" y="44">影像形成</text>
+<rect class="f-panel" x="134" y="10" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="184" y="27">3</text><text class="en t-mid" x="184" y="44">Intensity</text><text class="zh t-mid" x="184" y="44">強度轉換</text>
+<rect class="f-panel" x="134" y="76" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="184" y="93">4</text><text class="en t-mid" x="184" y="110">Edges</text><text class="zh t-mid" x="184" y="110">邊緣</text>
+<rect class="f-panel" x="254" y="76" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="304" y="93">6</text><text class="en t-mid" x="304" y="110">Lines</text><text class="zh t-mid" x="304" y="110">直線</text>
+<rect class="f-panel" x="14" y="142" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="64" y="159">5</text><text class="en t-mid" x="64" y="176">Corners</text><text class="zh t-mid" x="64" y="176">角點</text>
+<rect class="f-panel" x="134" y="142" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="184" y="159">8</text><text class="en t-mid" x="184" y="176">Segmentation</text><text class="zh t-mid" x="184" y="176">影像分割</text>
+<rect class="s-1" x="254" y="142" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="304" y="159">11</text><text class="en t-mid" x="304" y="176">Classification</text><text class="zh t-mid" x="304" y="176">影像分類</text>
+<rect class="s-1" x="134" y="208" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="184" y="225">9</text><text class="en t-mid" x="184" y="242">Detection</text><text class="zh t-mid" x="184" y="242">物件偵測</text>
+<rect class="f-panel" x="14" y="274" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="64" y="291">7</text><text class="en t-mid" x="64" y="308">Calibration</text><text class="zh t-mid" x="64" y="308">相機校正</text>
+<rect class="s-1" x="134" y="274" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="184" y="291">10</text><text class="en t-mid" x="184" y="308">Deep segment.</text><text class="zh t-mid" x="184" y="308">深度學習分割</text>
+<rect class="s-1" x="254" y="274" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="304" y="291">12</text><text class="en t-mid" x="304" y="308">Language</text><text class="zh t-mid" x="304" y="308">視覺語言</text>
+<rect class="f-panel" x="14" y="340" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="64" y="357">13</text><text class="en t-mid" x="64" y="374">3D vision</text><text class="zh t-mid" x="64" y="374">三維視覺</text>
+<rect class="f-panel" x="134" y="340" width="100" height="44"/><text data-bi class="t-mid t-dim t-sm" x="184" y="357">14</text><text class="en t-mid" x="184" y="374">Applications</text><text class="zh t-mid" x="184" y="374">應用</text>
+</svg></figure>
+<div>
+<p class="en">An arrow leads from a chapter to one that uses it, following the “Before you start” box of each chapter. Arrows that follow from others are left out: Chapter 10 also uses Chapter 4, which it reaches through 8 and 9. Chapters 0, 1 and 2 assume no other chapter.</p>
+<p class="zh">箭頭由某一章指向會用到它的章節，依據是各章開頭的「先備知識」。可以由其他箭頭推得的關係不另外畫出：例如第 10 章也會用到第 4 章，途中經過第 8、9 章。第 0、1、2 章不需要先讀其他章節。</p>
+<p class="en">The blue chapters are built on neural networks. The lectures reach detection (9) before classification (11), but Chapter 9 assumes convolution, pooling and softmax, which <a href="chapters/11-image-classification.html">Chapter 11</a> explains. If they are new to you, read Chapter 11 first.</p>
+<p class="zh">藍色的章節以神經網路為基礎。授課順序是先教物件偵測（第 9 章），再教影像分類（第 11 章），但第 9 章會用到卷積、池化與 softmax，這些都在<a href="chapters/11-image-classification.html">第 11 章</a>說明。如果你還不熟悉，請先讀第 11 章。</p>
+</div>
+</div>
+</section>
+
+<section id="assignments">
+<h2><span class="en">Assignments</span><span class="zh">作業</span></h2>
+<p class="en">The assignment pages explain the task and how to check your work. They do not contain solutions. Weeks count from the start of the semester. For submission, see E3.</p>
+<p class="zh">作業頁說明題目內容，以及如何檢查自己的結果，不提供解答。週次從開學起算，繳交方式請見 E3。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Assignment</span><span class="zh">作業</span></th><th scope="col"><span class="en">What you build</span><span class="zh">要完成的內容</span></th><th scope="col"><span class="en">Read first</span><span class="zh">先讀</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="assignments/hw1.html"><span class="en">HW1: Image Sensing Pipeline</span><span class="zh">HW1：影像感測流程</span></a><br><small><span class="en">Weeks 3–5</span><span class="zh">第 3–5 週</span></small></th><td><span class="en">Take a finished photograph back to raw sensor data, then forward again through the steps a camera applies.</span><span class="zh">把一張成品照片還原成感測器的原始資料，再依相機的處理步驟重新產生影像。</span></td><td><a href="chapters/02-image-formation.html"><span class="en">Chapter 2</span><span class="zh">第 2 章</span></a><br><a href="chapters/03-intensity-transformation.html"><span class="en">Chapter 3</span><span class="zh">第 3 章</span></a></td></tr>
+<tr><th scope="row"><a href="assignments/hw2.html"><span class="en">HW2: Harris Corner Detection</span><span class="zh">HW2：Harris 角點偵測</span></a><br><small><span class="en">Weeks 6–8</span><span class="zh">第 6–8 週</span></small></th><td><span class="en">A Harris corner detector, one step at a time, tried on an image that is also rotated and resized.</span><span class="zh">逐步完成 Harris 角點偵測器，並在旋轉與縮放後的影像上測試。</span></td><td><a href="chapters/04-edge-detection.html"><span class="en">Chapter 4</span><span class="zh">第 4 章</span></a><br><a href="chapters/05-corner-detection.html"><span class="en">Chapter 5</span><span class="zh">第 5 章</span></a></td></tr>
+<tr><th scope="row"><a href="assignments/hw3.html"><span class="en">HW3: Camera Calibration</span><span class="zh">HW3：相機校正</span></a><br><small><span class="en">Weeks 10–12</span><span class="zh">第 10–12 週</span></small></th><td><span class="en">The projection matrix from known 3D points and their image positions, split into intrinsics, rotation and translation.</span><span class="zh">由已知的三維點與其影像位置求出投影矩陣，再分解成內部參數、旋轉與平移。</span></td><td><a href="chapters/07-camera-calibration.html"><span class="en">Chapter 7</span><span class="zh">第 7 章</span></a></td></tr>
+<tr><th scope="row"><a href="assignments/hw4.html"><span class="en">HW4: Sofa Component Segmentation</span><span class="zh">HW4：沙發部件語意分割</span></a><br><small><span class="en">Weeks 13–15</span><span class="zh">第 13–15 週</span></small></th><td><span class="en">A model that labels every pixel of a sofa picture with the part it belongs to, and the two scores that measure how good it is.</span><span class="zh">為沙發影像的每個像素標出所屬部件的模型，以及衡量結果好壞的兩種指標。</span></td><td><a href="chapters/08-image-segmentation.html"><span class="en">Chapter 8</span><span class="zh">第 8 章</span></a><br><a href="chapters/10-deep-segmentation.html"><span class="en">Chapter 10</span><span class="zh">第 10 章</span></a></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="using">
+<h2><span class="en">Using the site</span><span class="zh">使用方式</span></h2>
+<ul>
+<li><span class="en"><b>Language and theme.</b> The two buttons at the top right switch between English and Chinese, and between light and dark. The browser remembers your choice.</span><span class="zh"><b>語言與深淺色。</b>右上角的兩個按鈕可以切換中英文，以及淺色與深色。瀏覽器會記住你的選擇。</span></li>
+<li><span class="en"><b>Interactive figures.</b> Drag the round handles, or select one with the Tab key and use the arrow keys; hold Shift for larger steps. Reset returns to the starting state.</span><span class="zh"><b>互動圖。</b>拖曳圓形控制點，或用 Tab 鍵選取後以方向鍵移動；同時按住 Shift，每一步會更大。按「重設」會回到最初的狀態。</span></li>
+<li><span class="en"><b>Your own pictures.</b> Where a figure has an “Open…” button, you can use a picture of yours. It is processed in the browser and not uploaded.</span><span class="zh"><b>自己的影像。</b>有「開啟…」按鈕的圖可以使用你自己的影像。影像只在瀏覽器中處理，不會上傳。</span></li>
+<li><span class="en"><b>Quizzes.</b> “Check answer” explains your choice and the right one. You can try again as often as you like; answers are not saved.</span><span class="zh"><b>測驗。</b>按「核對答案」會說明你選的答案與正確答案。可以重複作答，作答內容不會儲存。</span></li>
+<li><span class="en"><b>Progress.</b> Mark a page as complete at its end. The marks are kept in this browser only, so they do not follow you to another device, and clearing the browser data removes them.</span><span class="zh"><b>學習進度。</b>可以在每頁結尾把該頁標示為已完成。紀錄只存在這個瀏覽器中，不會同步到其他裝置；清除瀏覽資料時也會一併刪除。</span></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

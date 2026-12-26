@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="相機校正｜電腦視覺">Camera Calibration | Computer Vision</title>
+<meta name="description" content="Projection matrices, intrinsic and extrinsic parameters, lens distortion, stereo depth and the direct linear transform, with interactive figures." data-zh-content="投影矩陣、內部與外部參數、鏡頭畸變、立體視覺深度與直接線性轉換，附互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('cv.lang');t=localStorage.getItem('cv.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/07-camera-calibration.js"></script>
+</head>
+<body data-page="07-camera-calibration">
+<main id="main" style="--ch:7">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 7</span><span class="zh">第 7 章</span></p>
+<h1><span class="en">Camera Calibration</span><span class="zh">相機校正</span></h1>
+<p class="en lead">A photograph tells you where a point appears, not where it is. This chapter builds the matrix that connects the two, explains every number in it, and shows how to recover those numbers from a few points whose positions are known.</p>
+<p class="zh lead">照片告訴你一個點出現在哪裡，卻沒有說它實際位於何處。本章建立連結兩者的矩陣，說明其中每一個數字的意義，並示範如何由少數位置已知的點求回這些數字。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Project a world point to a pixel by hand, through each coordinate system in turn.</span><span class="zh">依序通過各個座標系，手算世界點投影到像素的位置。</span></li>
+<li><span class="en">Name the intrinsic and extrinsic parameters, count them, and predict what each one does to the picture.</span><span class="zh">說出內部參數與外部參數的內容與數量，並預測每個參數對畫面的影響。</span></li>
+<li><span class="en">Explain why one image cannot give depth, and how accurate the depth from two images is.</span><span class="zh">說明為什麼一張影像無法給出深度，以及由兩張影像求得的深度有多準確。</span></li>
+<li><span class="en">Tell barrel from pincushion distortion, and say why distortion does not fit into a matrix.</span><span class="zh">分辨桶狀與枕狀畸變，並說明畸變為什麼無法寫成矩陣。</span></li>
+<li><span class="en">Set up the linear estimation of a projection matrix, and state when it fails.</span><span class="zh">建立投影矩陣的線性估計問題，並指出它在什麼情況下會失敗。</span></li>
+<li><span class="en">Say what least squares assumes, and compare steepest descent with Newton’s method.</span><span class="zh">說明最小平方法的假設，並比較最陡下降法與牛頓法。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>The pinhole camera and the thin lens (<a href="02-image-formation.html">Chapter 2</a>); matrix products, rotation matrices and eigenvectors.</p>
+<p class="zh"><b>先備知識</b>針孔相機與薄透鏡（<a href="02-image-formation.html">第 2 章</a>），以及矩陣乘法、旋轉矩陣與特徵向量。</p></div>
+<div><p class="en"><b>Related assignment</b><a href="../assignments/hw3.html">HW3, Camera Calibration</a></p>
+<p class="zh"><b>相關作業</b><a href="../assignments/hw3.html">HW3，相機校正</a></p></div>
+</div>
+</section>
+
+<section id="why-calibrate" data-slides="3-14">
+<h2><span class="en">What calibration is for</span><span class="zh">校正的用途</span></h2>
+<p class="en">You take a photo of a box and want to know how large it is, or where you stood. The pixels alone cannot say. You also need to know how your camera turns directions into pixels, and how it was placed. Finding these numbers is called camera calibration.</p>
+<p class="zh">你拍了一張箱子的照片，想知道箱子有多大，或自己當時站在哪裡。光靠像素無法回答。你還需要知道相機如何把方向轉成像素，以及相機當時如何擺放。求出這些數字的過程，就稱為相機校正（camera calibration）。</p>
+<p class="en">This chapter is about geometry: where a point lands. Where the light comes from, and how the light that arrives becomes a pixel value, are separate questions.</p>
+<p class="zh">本章討論的是幾何問題，也就是點會落在哪裡。光源位於何處，以及到達的光如何變成像素值，屬於另外的問題。</p>
+<p class="en">The numbers fall into three groups, and each group answers one question.</p>
+<p class="zh">這些數字分為三組，各自回答一個問題。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Group</span><span class="zh">組別</span></th><th scope="col"><span class="en">Question</span><span class="zh">回答的問題</span></th><th scope="col"><span class="en">Contents</span><span class="zh">內容</span></th><th scope="col"><span class="en">When it changes</span><span class="zh">何時改變</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Intrinsic parameters</span><span class="zh">內部參數</span></th><td><span class="en">What camera is it?</span><span class="zh">這是什麼樣的相機？</span></td><td><span class="en">focal length, principal point, pixel shape</span><span class="zh">焦距、主點、像素形狀</span></td><td><span class="en">when you zoom, refocus, crop or resize</span><span class="zh">變焦、重新對焦、裁切或縮放影像時</span></td></tr>
+<tr><th scope="row"><span class="en">Extrinsic parameters</span><span class="zh">外部參數</span></th><td><span class="en">Where is it, and which way does it look?</span><span class="zh">相機在哪裡、朝向何方？</span></td><td><span class="en">rotation and translation</span><span class="zh">旋轉與平移</span></td><td><span class="en">whenever the camera moves</span><span class="zh">相機一移動就改變</span></td></tr>
+<tr><th scope="row"><span class="en">Distortion coefficients</span><span class="zh">畸變係數</span></th><td><span class="en">How far is the lens from ideal?</span><span class="zh">鏡頭與理想狀況差多少？</span></td><td><span class="en">a few polynomial coefficients</span><span class="zh">幾個多項式係數</span></td><td><span class="en">with zoom and focus</span><span class="zh">隨變焦與對焦改變</span></td></tr>
+</tbody>
+</table></div>
+<h3><span class="en">What a real lens does wrong</span><span class="zh">真實鏡頭的缺點</span></h3>
+<p class="en">An ideal camera maps straight lines to straight lines. Look for a door frame or a horizon near the border of a wide-angle photo: it is often bent. The image has been magnified by a factor that changes with the distance from the centre. This is distortion.</p>
+<p class="zh">理想的相機會把直線映射成直線。找一張廣角照片，看看靠近邊緣的門框或地平線：它們常常是彎的。這是因為影像的放大率隨著與中心的距離而改變，稱為畸變（distortion）。</p>
+<figure class="fig" id="fig-grids"><div class="fig-row" style="--min:9rem"><div>
+<svg viewBox="0 0 210 170" role="img" aria-label="Straight grid" data-zh-aria-label="筆直的格線">
+<path class="ln-1" d="M47.4 27.4L47.4 32.2L47.4 37L47.4 41.8L47.4 46.6L47.4 51.4L47.4 56.2L47.4 61L47.4 65.8L47.4 70.6L47.4 75.4L47.4 80.2L47.4 85L47.4 89.8L47.4 94.6L47.4 99.4L47.4 104.2L47.4 109L47.4 113.8L47.4 118.6L47.4 123.4L47.4 128.2L47.4 133L47.4 137.8L47.4 142.6"/><path class="ln-1" d="M47.4 27.4L52.2 27.4L57 27.4L61.8 27.4L66.6 27.4L71.4 27.4L76.2 27.4L81 27.4L85.8 27.4L90.6 27.4L95.4 27.4L100.2 27.4L105 27.4L109.8 27.4L114.6 27.4L119.4 27.4L124.2 27.4L129 27.4L133.8 27.4L138.6 27.4L143.4 27.4L148.2 27.4L153 27.4L157.8 27.4L162.6 27.4"/><path class="ln-1" d="M66.6 27.4L66.6 32.2L66.6 37L66.6 41.8L66.6 46.6L66.6 51.4L66.6 56.2L66.6 61L66.6 65.8L66.6 70.6L66.6 75.4L66.6 80.2L66.6 85L66.6 89.8L66.6 94.6L66.6 99.4L66.6 104.2L66.6 109L66.6 113.8L66.6 118.6L66.6 123.4L66.6 128.2L66.6 133L66.6 137.8L66.6 142.6"/><path class="ln-1" d="M47.4 46.6L52.2 46.6L57 46.6L61.8 46.6L66.6 46.6L71.4 46.6L76.2 46.6L81 46.6L85.8 46.6L90.6 46.6L95.4 46.6L100.2 46.6L105 46.6L109.8 46.6L114.6 46.6L119.4 46.6L124.2 46.6L129 46.6L133.8 46.6L138.6 46.6L143.4 46.6L148.2 46.6L153 46.6L157.8 46.6L162.6 46.6"/><path class="ln-1" d="M85.8 27.4L85.8 32.2L85.8 37L85.8 41.8L85.8 46.6L85.8 51.4L85.8 56.2L85.8 61L85.8 65.8L85.8 70.6L85.8 75.4L85.8 80.2L85.8 85L85.8 89.8L85.8 94.6L85.8 99.4L85.8 104.2L85.8 109L85.8 113.8L85.8 118.6L85.8 123.4L85.8 128.2L85.8 133L85.8 137.8L85.8 142.6"/><path class="ln-1" d="M47.4 65.8L52.2 65.8L57 65.8L61.8 65.8L66.6 65.8L71.4 65.8L76.2 65.8L81 65.8L85.8 65.8L90.6 65.8L95.4 65.8L100.2 65.8L105 65.8L109.8 65.8L114.6 65.8L119.4 65.8L124.2 65.8L129 65.8L133.8 65.8L138.6 65.8L143.4 65.8L148.2 65.8L153 65.8L157.8 65.8L162.6 65.8"/><path class="ln-1" d="M105 27.4L105 32.2L105 37L105 41.8L105 46.6L105 51.4L105 56.2L105 61L105 65.8L105 70.6L105 75.4L105 80.2L105 85L105 89.8L105 94.6L105 99.4L105 104.2L105 109L105 113.8L105 118.6L105 123.4L105 128.2L105 133L105 137.8L105 142.6"/><path class="ln-1" d="M47.4 85L52.2 85L57 85L61.8 85L66.6 85L71.4 85L76.2 85L81 85L85.8 85L90.6 85L95.4 85L100.2 85L105 85L109.8 85L114.6 85L119.4 85L124.2 85L129 85L133.8 85L138.6 85L143.4 85L148.2 85L153 85L157.8 85L162.6 85"/><path class="ln-1" d="M124.2 27.4L124.2 32.2L124.2 37L124.2 41.8L124.2 46.6L124.2 51.4L124.2 56.2L124.2 61L124.2 65.8L124.2 70.6L124.2 75.4L124.2 80.2L124.2 85L124.2 89.8L124.2 94.6L124.2 99.4L124.2 104.2L124.2 109L124.2 113.8L124.2 118.6L124.2 123.4L124.2 128.2L124.2 133L124.2 137.8L124.2 142.6"/><path class="ln-1" d="M47.4 104.2L52.2 104.2L57 104.2L61.8 104.2L66.6 104.2L71.4 104.2L76.2 104.2L81 104.2L85.8 104.2L90.6 104.2L95.4 104.2L100.2 104.2L105 104.2L109.8 104.2L114.6 104.2L119.4 104.2L124.2 104.2L129 104.2L133.8 104.2L138.6 104.2L143.4 104.2L148.2 104.2L153 104.2L157.8 104.2L162.6 104.2"/><path class="ln-1" d="M143.4 27.4L143.4 32.2L143.4 37L143.4 41.8L143.4 46.6L143.4 51.4L143.4 56.2L143.4 61L143.4 65.8L143.4 70.6L143.4 75.4L143.4 80.2L143.4 85L143.4 89.8L143.4 94.6L143.4 99.4L143.4 104.2L143.4 109L143.4 113.8L143.4 118.6L143.4 123.4L143.4 128.2L143.4 133L143.4 137.8L143.4 142.6"/><path class="ln-1" d="M47.4 123.4L52.2 123.4L57 123.4L61.8 123.4L66.6 123.4L71.4 123.4L76.2 123.4L81 123.4L85.8 123.4L90.6 123.4L95.4 123.4L100.2 123.4L105 123.4L109.8 123.4L114.6 123.4L119.4 123.4L124.2 123.4L129 123.4L133.8 123.4L138.6 123.4L143.4 123.4L148.2 123.4L153 123.4L157.8 123.4L162.6 123.4"/><path class="ln-1" d="M162.6 27.4L162.6 32.2L162.6 37L162.6 41.8L162.6 46.6L162.6 51.4L162.6 56.2L162.6 61L162.6 65.8L162.6 70.6L162.6 75.4L162.6 80.2L162.6 85L162.6 89.8L162.6 94.6L162.6 99.4L162.6 104.2L162.6 109L162.6 113.8L162.6 118.6L162.6 123.4L162.6 128.2L162.6 133L162.6 137.8L162.6 142.6"/><path class="ln-1" d="M47.4 142.6L52.2 142.6L57 142.6L61.8 142.6L66.6 142.6L71.4 142.6L76.2 142.6L81 142.6L85.8 142.6L90.6 142.6L95.4 142.6L100.2 142.6L105 142.6L109.8 142.6L114.6 142.6L119.4 142.6L124.2 142.6L129 142.6L133.8 142.6L138.6 142.6L143.4 142.6L148.2 142.6L153 142.6L157.8 142.6L162.6 142.6"/><circle class="f-2" cx="162.6" cy="27.4" r="4.5"/>
+</svg>
+<p class="en"><b>No distortion.</b></p>
+<p class="zh"><b>沒有畸變。</b></p>
+</div><div>
+<svg viewBox="0 0 210 170" role="img" aria-label="Grid bulging outwards" data-zh-aria-label="向外鼓起的格線">
+<path class="ln-1" d="M59.3 39.3L58.4 42.3L57.5 45.4L56.7 48.8L56 52.4L55.4 56.1L54.9 59.9L54.4 63.9L54 68L53.7 72.2L53.5 76.4L53.4 80.7L53.4 85L53.4 89.3L53.5 93.6L53.7 97.8L54 102L54.4 106.1L54.9 110.1L55.4 113.9L56 117.6L56.7 121.2L57.5 124.6L58.4 127.7L59.3 130.7"/><path class="ln-1" d="M59.3 39.3L62.3 38.4L65.4 37.5L68.8 36.7L72.4 36L76.1 35.4L79.9 34.9L83.9 34.4L88 34L92.2 33.7L96.4 33.5L100.7 33.4L105 33.4L109.3 33.4L113.6 33.5L117.8 33.7L122 34L126.1 34.4L130.1 34.9L133.9 35.4L137.6 36L141.2 36.7L144.6 37.5L147.7 38.4L150.7 39.3"/><path class="ln-1" d="M72.4 36L71.7 39.2L71.1 42.7L70.6 46.3L70.1 50.1L69.7 54.1L69.4 58.3L69.1 62.5L68.8 66.9L68.6 71.4L68.5 75.9L68.4 80.4L68.4 85L68.4 89.6L68.5 94.1L68.6 98.6L68.8 103.1L69.1 107.5L69.4 111.7L69.7 115.9L70.1 119.9L70.6 123.7L71.1 127.3L71.7 130.8L72.4 134"/><path class="ln-1" d="M56 52.4L59.2 51.7L62.7 51.1L66.3 50.6L70.1 50.1L74.1 49.7L78.3 49.4L82.5 49.1L86.9 48.8L91.4 48.6L95.9 48.5L100.4 48.4L105 48.4L109.6 48.4L114.1 48.5L118.6 48.6L123.1 48.8L127.5 49.1L131.7 49.4L135.9 49.7L139.9 50.1L143.7 50.6L147.3 51.1L150.8 51.7L154 52.4"/><path class="ln-1" d="M88 34L87.7 37.4L87.4 41L87.1 44.8L86.9 48.8L86.7 53L86.5 57.3L86.4 61.7L86.2 66.2L86.1 70.9L86.1 75.5L86 80.3L86 85L86 89.7L86.1 94.5L86.1 99.1L86.2 103.8L86.4 108.3L86.5 112.7L86.7 117L86.9 121.2L87.1 125.2L87.4 129L87.7 132.6L88 136"/><path class="ln-1" d="M54 68L57.4 67.7L61 67.4L64.8 67.1L68.8 66.9L73 66.7L77.3 66.5L81.7 66.4L86.2 66.2L90.9 66.1L95.5 66.1L100.3 66L105 66L109.7 66L114.5 66.1L119.1 66.1L123.8 66.2L128.3 66.4L132.7 66.5L137 66.7L141.2 66.9L145.2 67.1L149 67.4L152.6 67.7L156 68"/><path class="ln-1" d="M105 33.4L105 36.8L105 40.5L105 44.3L105 48.4L105 52.6L105 56.9L105 61.4L105 66L105 70.7L105 75.4L105 80.2L105 85L105 89.8L105 94.6L105 99.3L105 104L105 108.6L105 113.1L105 117.4L105 121.6L105 125.7L105 129.5L105 133.2L105 136.6"/><path class="ln-1" d="M53.4 85L56.8 85L60.5 85L64.3 85L68.4 85L72.6 85L76.9 85L81.4 85L86 85L90.7 85L95.4 85L100.2 85L105 85L109.8 85L114.6 85L119.3 85L124 85L128.6 85L133.1 85L137.4 85L141.6 85L145.7 85L149.5 85L153.2 85L156.6 85"/><path class="ln-1" d="M122 34L122.3 37.4L122.6 41L122.9 44.8L123.1 48.8L123.3 53L123.5 57.3L123.6 61.7L123.8 66.2L123.9 70.9L123.9 75.5L124 80.3L124 85L124 89.7L123.9 94.5L123.9 99.1L123.8 103.8L123.6 108.3L123.5 112.7L123.3 117L123.1 121.2L122.9 125.2L122.6 129L122.3 132.6L122 136"/><path class="ln-1" d="M54 102L57.4 102.3L61 102.6L64.8 102.9L68.8 103.1L73 103.3L77.3 103.5L81.7 103.6L86.2 103.8L90.9 103.9L95.5 103.9L100.3 104L105 104L109.7 104L114.5 103.9L119.1 103.9L123.8 103.8L128.3 103.6L132.7 103.5L137 103.3L141.2 103.1L145.2 102.9L149 102.6L152.6 102.3L156 102"/><path class="ln-1" d="M137.6 36L138.3 39.2L138.9 42.7L139.4 46.3L139.9 50.1L140.3 54.1L140.6 58.3L140.9 62.5L141.2 66.9L141.4 71.4L141.5 75.9L141.6 80.4L141.6 85L141.6 89.6L141.5 94.1L141.4 98.6L141.2 103.1L140.9 107.5L140.6 111.7L140.3 115.9L139.9 119.9L139.4 123.7L138.9 127.3L138.3 130.8L137.6 134"/><path class="ln-1" d="M56 117.6L59.2 118.3L62.7 118.9L66.3 119.4L70.1 119.9L74.1 120.3L78.3 120.6L82.5 120.9L86.9 121.2L91.4 121.4L95.9 121.5L100.4 121.6L105 121.6L109.6 121.6L114.1 121.5L118.6 121.4L123.1 121.2L127.5 120.9L131.7 120.6L135.9 120.3L139.9 119.9L143.7 119.4L147.3 118.9L150.8 118.3L154 117.6"/><path class="ln-1" d="M150.7 39.3L151.6 42.3L152.5 45.4L153.3 48.8L154 52.4L154.6 56.1L155.1 59.9L155.6 63.9L156 68L156.3 72.2L156.5 76.4L156.6 80.7L156.6 85L156.6 89.3L156.5 93.6L156.3 97.8L156 102L155.6 106.1L155.1 110.1L154.6 113.9L154 117.6L153.3 121.2L152.5 124.6L151.6 127.7L150.7 130.7"/><path class="ln-1" d="M59.3 130.7L62.3 131.6L65.4 132.5L68.8 133.3L72.4 134L76.1 134.6L79.9 135.1L83.9 135.6L88 136L92.2 136.3L96.4 136.5L100.7 136.6L105 136.6L109.3 136.6L113.6 136.5L117.8 136.3L122 136L126.1 135.6L130.1 135.1L133.9 134.6L137.6 134L141.2 133.3L144.6 132.5L147.7 131.6L150.7 130.7"/><circle class="f-2" cx="150.7" cy="39.3" r="4.5"/>
+</svg>
+<p class="en"><b>Barrel.</b> Magnification falls towards the border.</p>
+<p class="zh"><b>桶狀。</b>放大率往邊緣遞減。</p>
+</div><div>
+<svg viewBox="0 0 210 170" role="img" aria-label="Grid pulled out at the corners" data-zh-aria-label="四角被拉長的格線">
+<path class="ln-1" d="M35.5 15.5L36.4 22.1L37.3 28.6L38.1 34.8L38.8 40.8L39.4 46.7L39.9 52.5L40.4 58.1L40.8 63.6L41.1 69L41.3 74.4L41.4 79.7L41.4 85L41.4 90.3L41.3 95.6L41.1 101L40.8 106.4L40.4 111.9L39.9 117.5L39.4 123.3L38.8 129.2L38.1 135.2L37.3 141.4L36.4 147.9L35.5 154.5"/><path class="ln-1" d="M35.5 15.5L42.1 16.4L48.6 17.3L54.8 18.1L60.8 18.8L66.7 19.4L72.5 19.9L78.1 20.4L83.6 20.8L89 21.1L94.4 21.3L99.7 21.4L105 21.4L110.3 21.4L115.6 21.3L121 21.1L126.4 20.8L131.9 20.4L137.5 19.9L143.3 19.4L149.2 18.8L155.2 18.1L161.4 17.3L167.9 16.4L174.5 15.5"/><path class="ln-1" d="M60.8 18.8L61.5 25.2L62.1 31.3L62.6 37.3L63.1 43.1L63.5 48.7L63.8 54.1L64.1 59.5L64.4 64.7L64.6 69.8L64.7 74.9L64.8 80L64.8 85L64.8 90L64.7 95.1L64.6 100.2L64.4 105.3L64.1 110.5L63.8 115.9L63.5 121.3L63.1 126.9L62.6 132.7L62.1 138.7L61.5 144.8L60.8 151.2"/><path class="ln-1" d="M38.8 40.8L45.2 41.5L51.3 42.1L57.3 42.6L63.1 43.1L68.7 43.5L74.1 43.8L79.5 44.1L84.7 44.4L89.8 44.6L94.9 44.7L100 44.8L105 44.8L110 44.8L115.1 44.7L120.2 44.6L125.3 44.4L130.5 44.1L135.9 43.8L141.3 43.5L146.9 43.1L152.7 42.6L158.7 42.1L164.8 41.5L171.2 40.8"/><path class="ln-1" d="M83.6 20.8L83.9 27L84.2 33L84.5 38.8L84.7 44.4L84.9 49.8L85.1 55.1L85.2 60.3L85.4 65.4L85.5 70.3L85.5 75.3L85.6 80.1L85.6 85L85.6 89.9L85.5 94.7L85.5 99.7L85.4 104.6L85.2 109.7L85.1 114.9L84.9 120.2L84.7 125.6L84.5 131.2L84.2 137L83.9 143L83.6 149.2"/><path class="ln-1" d="M40.8 63.6L47 63.9L53 64.2L58.8 64.5L64.4 64.7L69.8 64.9L75.1 65.1L80.3 65.2L85.4 65.4L90.3 65.5L95.3 65.5L100.1 65.6L105 65.6L109.9 65.6L114.7 65.5L119.7 65.5L124.6 65.4L129.7 65.2L134.9 65.1L140.2 64.9L145.6 64.7L151.2 64.5L157 64.2L163 63.9L169.2 63.6"/><path class="ln-1" d="M105 21.4L105 27.6L105 33.5L105 39.3L105 44.8L105 50.2L105 55.5L105 60.6L105 65.6L105 70.5L105 75.4L105 80.2L105 85L105 89.8L105 94.6L105 99.5L105 104.4L105 109.4L105 114.5L105 119.8L105 125.2L105 130.7L105 136.5L105 142.4L105 148.6"/><path class="ln-1" d="M41.4 85L47.6 85L53.5 85L59.3 85L64.8 85L70.2 85L75.5 85L80.6 85L85.6 85L90.5 85L95.4 85L100.2 85L105 85L109.8 85L114.6 85L119.5 85L124.4 85L129.4 85L134.5 85L139.8 85L145.2 85L150.7 85L156.5 85L162.4 85L168.6 85"/><path class="ln-1" d="M126.4 20.8L126.1 27L125.8 33L125.5 38.8L125.3 44.4L125.1 49.8L124.9 55.1L124.8 60.3L124.6 65.4L124.5 70.3L124.5 75.3L124.4 80.1L124.4 85L124.4 89.9L124.5 94.7L124.5 99.7L124.6 104.6L124.8 109.7L124.9 114.9L125.1 120.2L125.3 125.6L125.5 131.2L125.8 137L126.1 143L126.4 149.2"/><path class="ln-1" d="M40.8 106.4L47 106.1L53 105.8L58.8 105.5L64.4 105.3L69.8 105.1L75.1 104.9L80.3 104.8L85.4 104.6L90.3 104.5L95.3 104.5L100.1 104.4L105 104.4L109.9 104.4L114.7 104.5L119.7 104.5L124.6 104.6L129.7 104.8L134.9 104.9L140.2 105.1L145.6 105.3L151.2 105.5L157 105.8L163 106.1L169.2 106.4"/><path class="ln-1" d="M149.2 18.8L148.5 25.2L147.9 31.3L147.4 37.3L146.9 43.1L146.5 48.7L146.2 54.1L145.9 59.5L145.6 64.7L145.4 69.8L145.3 74.9L145.2 80L145.2 85L145.2 90L145.3 95.1L145.4 100.2L145.6 105.3L145.9 110.5L146.2 115.9L146.5 121.3L146.9 126.9L147.4 132.7L147.9 138.7L148.5 144.8L149.2 151.2"/><path class="ln-1" d="M38.8 129.2L45.2 128.5L51.3 127.9L57.3 127.4L63.1 126.9L68.7 126.5L74.1 126.2L79.5 125.9L84.7 125.6L89.8 125.4L94.9 125.3L100 125.2L105 125.2L110 125.2L115.1 125.3L120.2 125.4L125.3 125.6L130.5 125.9L135.9 126.2L141.3 126.5L146.9 126.9L152.7 127.4L158.7 127.9L164.8 128.5L171.2 129.2"/><path class="ln-1" d="M174.5 15.5L173.6 22.1L172.7 28.6L171.9 34.8L171.2 40.8L170.6 46.7L170.1 52.5L169.6 58.1L169.2 63.6L168.9 69L168.7 74.4L168.6 79.7L168.6 85L168.6 90.3L168.7 95.6L168.9 101L169.2 106.4L169.6 111.9L170.1 117.5L170.6 123.3L171.2 129.2L171.9 135.2L172.7 141.4L173.6 147.9L174.5 154.5"/><path class="ln-1" d="M35.5 154.5L42.1 153.6L48.6 152.7L54.8 151.9L60.8 151.2L66.7 150.6L72.5 150.1L78.1 149.6L83.6 149.2L89 148.9L94.4 148.7L99.7 148.6L105 148.6L110.3 148.6L115.6 148.7L121 148.9L126.4 149.2L131.9 149.6L137.5 150.1L143.3 150.6L149.2 151.2L155.2 151.9L161.4 152.7L167.9 153.6L174.5 154.5"/><circle class="f-2" cx="174.5" cy="15.5" r="4.5"/>
+</svg>
+<p class="en"><b>Pincushion.</b> Magnification rises towards the border.</p>
+<p class="zh"><b>枕狀。</b>放大率往邊緣遞增。</p>
+</div></div><figcaption><span class="en">The same square grid through three lenses. Lines through the centre stay straight. The orange corner shows how far the radius has changed.</span><span class="zh">同一張方格通過三種鏡頭。經過中心的直線仍然筆直。橘色角落點顯示半徑的變化。</span></figcaption></figure>
+<p class="en">Lens tests often give one number for it. Let $H$ be the height of the whole picture. Photograph a straight line that should run along the top edge. If the lens bends it, so that its middle and its ends differ in height by $\Delta H$, then</p>
+<p class="zh">鏡頭評測常用一個數字表示。令 $H$ 為整張影像的高度。拍攝一條應該與上緣重合的直線；若鏡頭使它彎曲，中央與兩端的高度相差 $\Delta H$，則</p>
+<div class="eq">$$D=\frac{\Delta H}{H}\times 100\,\% .$$</div>
+<p class="en">A value of 1.3% sounds small. In a picture with $H=3000$ pixels it is a bend of $\Delta H=39$ pixels, far more than the error of a good corner detector. Measuring with such an image without correction would be careless.</p>
+<p class="zh">1.3% 聽起來不大，但在 $H=3000$ 像素的影像中，這相當於 $\Delta H=39$ 像素的彎曲，遠大於良好角點偵測器的誤差。未經校正就用這樣的影像量測，並不妥當。</p>
+<p class="en">Not every lens error moves points. Two others are easy to confuse with distortion.</p>
+<p class="zh">並非每一種鏡頭誤差都會移動點的位置。以下兩種很容易與畸變混淆。</p>
+<figure class="fig" id="fig-aberrations"><div class="fig-row" style="--min:14rem"><div>
+<svg viewBox="0 0 260 170" role="img" aria-label="Outer rays cross the axis nearer to the lens than inner rays" data-zh-aria-label="外圍光線與光軸的交點比內圍光線更靠近透鏡">
+<ellipse class="s-5" cx="70" cy="85" rx="13" ry="74"/><ellipse class="ln-dim" cx="70" cy="85" rx="13" ry="74"/><path class="ln-dim dash" d="M5 85L255 85"/><path class="ln-2" d="M10 25L70 25L240 122.1"/><path class="ln-1" d="M10 45L70 45L240 97.3"/><path class="ln-1" d="M10 65L70 65L240 88.4"/><path class="ln-1" d="M10 105L70 105L240 81.6"/><path class="ln-1" d="M10 125L70 125L240 72.7"/><path class="ln-2" d="M10 145L70 145L240 47.9"/>
+</svg>
+<p class="en"><b>Spherical aberration.</b> Outer rays (orange) focus closer to the lens: blur.</p>
+<p class="zh"><b>球面像差。</b>外圍光線（橘色）的焦點較靠近透鏡，造成模糊。</p>
+</div><div>
+<svg viewBox="0 0 260 170" role="img" aria-label="An oblique beam is partly blocked by the second ring of the lens barrel" data-zh-aria-label="斜向光束有一部分被鏡筒的第二個環擋住">
+<rect class="f-ink" x="30" y="14" width="8" height="42"/><rect class="f-ink" x="30" y="114" width="8" height="42"/><rect class="f-ink" x="150" y="14" width="8" height="42"/><rect class="f-ink" x="150" y="114" width="8" height="42"/><path class="ln-2 dash" d="M8 65.2L150 36.8"/><path class="ln-2 dash" d="M8 71.5L150 43"/><path class="ln-2 dash" d="M8 77.7L150 49.3"/><path class="ln-2 dash" d="M8 84L150 55.5"/><path class="ln-1" d="M8 90.2L230 45.8"/><path class="ln-1" d="M8 96.5L230 52"/><path class="ln-1" d="M8 102.7L230 58.3"/><path class="ln-1" d="M8 109L230 64.5"/><path class="ln-1" d="M8 115.2L230 70.8"/>
+</svg>
+<p class="en"><b>Vignetting.</b> The second ring stops part of an oblique beam: darker corners.</p>
+<p class="zh"><b>暗角。</b>斜向光束有一部分被第二個環擋住，使角落變暗。</p>
+</div></div><figcaption><span class="en">Two lens errors that change sharpness and brightness, not position. Curvature is exaggerated.</span><span class="zh">兩種只影響清晰度與亮度、不影響位置的鏡頭誤差。彎曲程度經過誇大。</span></figcaption></figure>
+<ul>
+<li><span class="en"><b>Spherical aberration</b> blurs a point, because outer and inner rays meet at different distances. The remedy is a better lens or a smaller aperture.</span><span class="zh"><b>球面像差</b>（spherical aberration）使點變模糊，因為外圍與內圍光線在不同距離交會。解決方法是使用更好的鏡頭或縮小光圈。</span></li>
+<li><span class="en"><b>Vignetting</b> darkens the corners. It can be divided out with a photo of an evenly lit wall.</span><span class="zh"><b>暗角</b>（vignetting）使角落變暗。拍一張照明均勻的牆面，再用除法即可修正。</span></li>
+<li><span class="en"><b>Distortion</b> keeps the point sharp but puts it in the wrong place. This is the error that calibration models.</span><span class="zh"><b>畸變</b>讓點保持清晰，位置卻不對。校正要建立模型的就是這種誤差。</span></li>
+</ul>
+<h3><span class="en">Three uses</span><span class="zh">三種用途</span></h3>
+<ul>
+<li><span class="en"><b>Straighten pictures.</b> With known coefficients the bending can be undone, as in the demo of the <a href="#distortion">distortion section</a>.</span><span class="zh"><b>拉直影像。</b>係數已知時就能消除彎曲，可參考<a href="#distortion">畸變一節</a>的互動圖。</span></li>
+<li><span class="en"><b>Measure and reconstruct.</b> With known cameras, two views of a point give its position in space.</span><span class="zh"><b>量測與重建。</b>相機參數已知時，同一點的兩個視角就能給出空間位置。</span></li>
+<li><span class="en"><b>Render new views.</b> A neural radiance field (NeRF) stores a density $\sigma$ for each 3D position, and a colour that also depends on the viewing direction. To train it, every pixel must be turned into a ray, and that needs the intrinsics and the pose of each photo. More in <a href="13-3d-vision.html">Chapter 13</a>.</span><span class="zh"><b>合成新視角。</b>神經輻射場（NeRF）為每個三維位置儲存一個密度 $\sigma$，以及一個還會隨觀看方向改變的顏色。訓練時必須把每個像素轉成一條視線，因此需要每張照片的內部參數與相機姿態。詳見<a href="13-3d-vision.html">第 13 章</a>。</span></li>
+</ul>
+<h3><span class="en">Calibrate first, or solve everything at once?</span><span class="zh">先校正，還是全部一起求解？</span></h3>
+<p class="en">Structure from motion estimates the camera poses and the 3D points from many overlapping photos of a rigid scene. It can estimate the intrinsics at the same time, which is called self-calibration. Calibrating beforehand with a known target removes these unknowns, so fewer photos suffice and difficult motions, such as pure forward motion, become more stable.</p>
+<p class="zh">運動恢復結構（structure from motion）由許多互相重疊的剛性場景照片，估計相機姿態與三維點。它也能同時估計內部參數，稱為自我校正（self-calibration）。若事先用已知的校正物求出內部參數，未知數就會減少，所需照片較少，在單純前進這類困難的運動下也較為穩定。</p>
+<div class="warn">
+<h4><span class="en">Known intrinsics do not give metric size</span><span class="zh">知道內部參數不等於知道實際大小</span></h4>
+<p class="en">Take a scene and a set of cameras, and enlarge everything ten times, including the distances between the cameras. Every image stays the same. To obtain metres you need one known length: a ruler in the scene, a target of known size, or the measured distance between two cameras.</p>
+<p class="zh">把場景與所有相機一起放大十倍，包括相機之間的距離，每張影像都不會改變。要得到以公尺為單位的結果，必須知道一個長度：場景中的尺、尺寸已知的校正物，或兩部相機之間量測到的距離。</p>
+</div>
+</section>
+
+<section id="pinhole-recap" data-slides="16-22">
+<h2><span class="en">The pinhole and the lens, once more</span><span class="zh">再談針孔與透鏡</span></h2>
+<p class="en"><a href="02-image-formation.html">Chapter 2</a> introduced the pinhole camera. Light from a scene point passes through a tiny hole and lands on a screen, upside down. The idea is old: an eclipse seen in January 1544 was drawn this way, as a picture inside a dark room, and published by Gemma Frisius in 1545.</p>
+<p class="zh"><a href="02-image-formation.html">第 2 章</a>介紹過針孔相機。場景中一點的光線通過小孔，在後方的平面上形成倒立的影像。這個想法很早就有：1544 年 1 月觀測到的一次日食，就以暗室中成像的方式畫了下來，由 Gemma Frisius 在 1545 年出版。</p>
+<p class="en">From now on we place the image plane in front of the pinhole, at the same distance $f$. The picture is the same, but upright, and the signs become simpler.</p>
+<p class="zh">從現在起，我們把影像平面放在針孔前方，距離同樣是 $f$。畫面不變，只是變成正立，正負號也比較簡單。</p>
+<figure class="fig" id="fig-pinhole"><div class="fig-row" style="--min:15rem"><div>
+<svg viewBox="0 0 310 200" role="img" aria-label="Side view of a pinhole camera with two similar triangles" data-zh-aria-label="針孔相機的側視圖，內有兩個相似三角形">
+<path class="ln-dim dash" d="M20 120L300 120"/><path class="ln-1" d="M40 120L270 32"/><path class="ln" d="M110 40L110 140"/><path class="ln-2 thick" d="M110 120L110 93.2"/><path class="ln-3 thick" d="M270 120L270 32"/><circle class="f-ink" cx="40" cy="120" r="4"/><circle class="f-3" cx="270" cy="32" r="4"/><text x="28" y="112" class="t-i " data-bi>C</text><text x="278" y="82" class="t-i " data-bi>Y</text><text x="117" y="113" class="t-i t-2" data-bi>y</text><text x="280" y="30" class="t-i " data-bi>X</text><path class="ln-dim" d="M40 150L110 150M103 153.2L110 150L103 146.8"/><text x="70" y="167" class="t-i " data-bi>f</text><path class="ln-dim" d="M40 176L270 176M263 179.2L270 176L263 172.8"/><text x="150" y="193" class="t-i " data-bi>Z</text><text x="110" y="32" class="en t-mid t-sm t-dim">image plane</text><text x="110" y="32" class="zh t-mid t-sm t-dim">影像平面</text>
+</svg>
+<p class="en"><b>Pinhole.</b> Two similar triangles: $y/f=Y/Z$.</p>
+<p class="zh"><b>針孔。</b>兩個相似三角形：$y/f=Y/Z$。</p>
+</div><div>
+<svg viewBox="0 0 310 200" role="img" aria-label="A thin lens forms an inverted image of an arrow" data-zh-aria-label="薄透鏡形成箭頭的倒立影像">
+<path class="ln-dim dash" d="M10 95L300 95"/><ellipse class="s-5" cx="160" cy="95" rx="10" ry="62"/><ellipse class="ln-dim" cx="160" cy="95" rx="10" ry="62"/><path class="ln-3" d="M30 95L30 51M33.1 58L30 51L26.9 58"/><path class="ln-2" d="M241.3 95L241.3 122.5M238.1 115.5L241.3 122.5L244.4 115.5"/><path class="ln-1" d="M30 51L160 51L241.3 122.5"/><path class="ln-1" d="M30 51L241.3 122.5"/><circle class="f-ink" cx="210" cy="95" r="3.5"/><circle class="f-ink" cx="110" cy="95" r="3.5"/><text x="207" y="87" class="t-i " data-bi>f</text><text x="107" y="113" class="t-i " data-bi>f</text><text x="12" y="79" class="t-i " data-bi>y</text><text x="249.3" y="113" class="t-i t-2" data-bi>y′</text><path class="ln-dim" d="M160 172L30 172M37 168.8L30 172L37 175.2"/><text x="91" y="189" class="t-i " data-bi>u</text><path class="ln-dim" d="M160 172L241.3 172M234.3 175.2L241.3 172L234.3 168.8"/><text x="196.6" y="189" class="t-i " data-bi>v</text>
+</svg>
+<p class="en"><b>Thin lens.</b> The ray through the centre gives $y'/y=v/u$. The ray through the focus gives $y'/y=(v-f)/f$.</p>
+<p class="zh"><b>薄透鏡。</b>通過中心的光線給出 $y'/y=v/u$，通過焦點的光線給出 $y'/y=(v-f)/f$。</p>
+</div></div><figcaption><span class="en">The pinhole decides where a point lands. The lens decides which distance is sharp.</span><span class="zh">針孔決定點落在哪裡，透鏡決定哪個距離清晰。</span></figcaption></figure>
+<div class="eq">$$\frac{y}{f}=\frac{Y}{Z}\qquad\Longrightarrow\qquad \boxed{\,x=f\,\frac{X}{Z},\quad y=f\,\frac{Y}{Z}\,}$$</div>
+<p class="en">Here $Z$ is the depth along the viewing direction, not the length of the ray. Try it on the eye. Its centre of projection lies about 17 mm in front of the retina. A tree 15 m high at a distance of 100 m gives an image of</p>
+<p class="zh">這裡的 $Z$ 是沿著觀看方向的深度，不是視線的長度。用眼睛來試算。眼睛的投影中心大約在視網膜前方 17 公釐。高 15 公尺、距離 100 公尺的樹，成像高度為</p>
+<div class="eq">$$y=17\ \mathrm{mm}\times\frac{15}{100}=2.55\ \mathrm{mm}.$$</div>
+<div class="derive">
+<h4><span class="en">Why a lens focuses only one distance</span><span class="zh">為什麼透鏡只能讓一個距離清晰</span></h4>
+<p class="en">A lens collects much more light than a pinhole, but it adds a condition. In the right panel of the figure, the ray through the centre is not bent. The two triangles on either side of the lens give $y'/y=v/u$. The ray that enters parallel to the axis passes through the focal point, which gives $y'/y=(v-f)/f$. Both describe the same image height, so</p>
+<p class="zh">透鏡收集的光遠多於針孔，但也多了一個條件。看上圖右側：通過中心的光線不會彎折，透鏡兩側的三角形給出 $y'/y=v/u$。平行光軸射入的光線會通過焦點，給出 $y'/y=(v-f)/f$。兩者描述同一個像高，因此</p>
+<div class="eq">$$\frac{v}{u}=\frac{v-f}{f}=\frac{v}{f}-1\quad\Longrightarrow\quad \frac1u+\frac1v=\frac1f .$$</div>
+<p class="en">For a given sensor distance $v$ only one object distance $u$ satisfies this. In calibration the symbol $f$ stands for the distance between the centre of projection and the image plane, that is $v$. When the lens focuses far away, $v$ is almost equal to the focal length printed on the lens. Close-up focus makes it larger, so refocusing changes the calibration.</p>
+<p class="zh">感測器距離 $v$ 固定時，只有一個物距 $u$ 滿足這個條件。在校正中，符號 $f$ 指的是投影中心到影像平面的距離，也就是 $v$。鏡頭對焦在遠處時，$v$ 幾乎等於鏡頭上標示的焦距；近距離對焦時 $v$ 會變大，因此重新對焦會改變校正結果。</p>
+</div>
+</section>
+
+<section id="projective-camera" data-slides="24-26">
+<h2><span class="en">Projection as a matrix</span><span class="zh">把投影寫成矩陣</span></h2>
+<p class="en">Between a point in a room and a number in an image file there are four coordinate systems. Keeping them apart is half of the work in this chapter.</p>
+<p class="zh">從房間裡的一點到影像檔中的一個數字，中間經過四個座標系。把它們分清楚，就完成了本章一半的工作。</p>
+<figure class="fig" id="fig-chain"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 140" role="img" aria-label="Chain from world to camera to image plane to pixels" data-zh-aria-label="由世界、相機、影像平面到像素的轉換鏈">
+<rect class="f-panel" x="8" y="40" width="134" height="66"/><text x="75" y="62" class="en t-mid t-b">World</text><text x="75" y="62" class="zh t-mid t-b">世界</text><text x="75" y="82" class="t-i t-mid" data-bi>X<tspan dy="4" font-size="11">w</tspan></text><text x="75" y="99" class="en t-mid t-sm t-dim">metres</text><text x="75" y="99" class="zh t-mid t-sm t-dim">公尺</text><rect class="f-panel" x="198" y="40" width="134" height="66"/><text x="265" y="62" class="en t-mid t-b">Camera</text><text x="265" y="62" class="zh t-mid t-b">相機</text><text x="265" y="82" class="t-i t-mid" data-bi>X<tspan dy="4" font-size="11">c</tspan></text><text x="265" y="99" class="en t-mid t-sm t-dim">metres</text><text x="265" y="99" class="zh t-mid t-sm t-dim">公尺</text><rect class="f-panel" x="388" y="40" width="134" height="66"/><text x="455" y="62" class="en t-mid t-b">Image plane</text><text x="455" y="62" class="zh t-mid t-b">影像平面</text><text x="455" y="82" class="t-i t-mid" data-bi>x, y</text><text x="455" y="99" class="en t-mid t-sm t-dim">millimetres</text><text x="455" y="99" class="zh t-mid t-sm t-dim">公釐</text><rect class="s-a" x="578" y="40" width="134" height="66"/><text x="645" y="62" class="en t-mid t-b">Pixels</text><text x="645" y="62" class="zh t-mid t-b">像素</text><text x="645" y="82" class="t-i t-mid" data-bi>u, v</text><text x="645" y="99" class="en t-mid t-sm t-dim">pixels</text><text x="645" y="99" class="zh t-mid t-sm t-dim">像素</text><path class="ln-2" d="M146 73L194 73M187 76.2L194 73L187 69.8"/><text x="170" y="24" class="en t-mid t-2">turn and shift</text><text x="170" y="24" class="zh t-mid t-2">旋轉與平移</text><text x="170" y="128" class="en t-mid t-sm t-dim">extrinsic R, t</text><text x="170" y="128" class="zh t-mid t-sm t-dim">外部參數 R、t</text><path class="ln-2" d="M336 73L384 73M377 76.2L384 73L377 69.8"/><text x="360" y="24" class="en t-mid t-2">divide by depth</text><text x="360" y="24" class="zh t-mid t-2">除以深度</text><text x="360" y="128" class="en t-mid t-sm t-dim">focal length f</text><text x="360" y="128" class="zh t-mid t-sm t-dim">焦距 f</text><path class="ln-2" d="M526 73L574 73M567 76.2L574 73L567 69.8"/><text x="550" y="24" class="en t-mid t-2">scale and shift</text><text x="550" y="24" class="zh t-mid t-2">縮放與平移</text><text x="550" y="128" class="en t-mid t-sm t-dim">pixel size, centre</text><text x="550" y="128" class="zh t-mid t-sm t-dim">像素大小、中心</text>
+</svg>
+</div><figcaption><span class="en">The whole chapter in one line. Each arrow has a small set of parameters, and calibration finds them.</span><span class="zh">整章的內容可以寫成一行。每個箭頭都有少數幾個參數，校正就是要求出它們。</span></figcaption></figure>
+<ul>
+<li><span class="en"><b>World.</b> Chosen by you, for example a corner of the room. All cameras share it.</span><span class="zh"><b>世界座標系。</b>由你選定，例如房間的一個角落，所有相機共用。</span></li>
+<li><span class="en"><b>Camera.</b> Origin at the centre of projection, $x$ to the right, $y$ down, $z$ forward along the principal axis.</span><span class="zh"><b>相機座標系。</b>原點在投影中心，$x$ 向右，$y$ 向下，$z$ 沿主軸向前。</span></li>
+<li><span class="en"><b>Image plane.</b> Two coordinates in millimetres. The origin is the principal point, where the principal axis meets the plane.</span><span class="zh"><b>影像平面座標系。</b>兩個以公釐計的座標，原點是主軸與平面的交點，即主點（principal point）。</span></li>
+<li><span class="en"><b>Pixels.</b> Two numbers, counted from the top left corner.</span><span class="zh"><b>像素座標系。</b>從左上角算起的兩個數字。</span></li>
+</ul>
+<figure class="fig" id="fig-camera-geometry"><div class="fig-scroll" style="--min:34rem">
+<svg viewBox="0 0 620 250" role="img" aria-label="Camera centre, image plane, principal axis, a point and its image" data-zh-aria-label="相機中心、影像平面、主軸、三維點及其影像">
+<path class="ln-dim" d="M130 150L400.4 222.3M392.9 223.5L400.4 222.3L394.5 217.4"/><path class="s-1" d="M178.3 147.5L245.6 118.1L245.6 196.3L178.3 225.7Z"/><path class="ln-1" d="M178.3 147.5L245.6 118.1L245.6 196.3L178.3 225.7L178.3 147.5"/><path class="ln-2" d="M130 150L371.9 140.6"/><path class="ln-dim dash" d="M371.9 140.6L371.9 194.3L343.1 206.9"/><path class="ln-dim" d="M212 171.9L223 146.4"/><path class="ln" d="M130 150L165.2 134.6M160.1 140.3L165.2 134.6L157.5 134.5"/><path class="ln" d="M130 150L130 203.8M126.8 196.8L130 203.8L133.2 196.8"/><circle class="f-ink" cx="212" cy="171.9" r="3.5"/><circle class="f-2" cx="223" cy="146.4" r="5"/><circle class="f-3" cx="371.9" cy="140.6" r="5"/><circle class="f-ink" cx="130" cy="150" r="4.5"/><text x="122" y="140" class="en t-end">camera centre C</text><text x="122" y="140" class="zh t-end">相機中心 C</text><text x="381.9" y="144.6" class="en t-3">3D point X</text><text x="381.9" y="144.6" class="zh t-3">三維點 X</text><text x="209" y="140.4" class="t-i t-2 t-halo" data-bi>x</text><text x="218" y="188.9" class="en t-sm t-halo">principal point</text><text x="218" y="188.9" class="zh t-sm t-halo">主點</text><text x="396.4" y="242.3" class="en t-end t-sm">principal axis z</text><text x="396.4" y="242.3" class="zh t-end t-sm">主軸 z</text><text x="171.6" y="134.2" class="t-i " data-bi>x</text><text x="126" y="216" class="t-i " data-bi>y</text>
+</svg>
+</div><figcaption><span class="en">The camera frame starts at the camera centre. Its z axis is the principal axis, which meets the image plane at the principal point.</span><span class="zh">相機座標系以相機中心為原點，z 軸即主軸，與影像平面交於主點。</span></figcaption></figure>
+<h3><span class="en">Why a third coordinate?</span><span class="zh">為什麼要加第三個座標？</span></h3>
+<p class="en">Rotations and scalings are matrix products. Translation is not, and dividing by $Z$ is not even linear. Both obstacles vanish with one trick: write a 2D point with three numbers and agree that a common factor does not matter.</p>
+<p class="zh">旋轉與縮放都可以寫成矩陣乘法。平移不行，除以 $Z$ 甚至不是線性運算。只要一個技巧，兩個障礙都會消失：用三個數字表示二維點，並約定共同的倍數不影響意義。</p>
+<div class="eq">$$\begin{bmatrix}x\\y\end{bmatrix}\;\longrightarrow\;\begin{bmatrix}x\\y\\1\end{bmatrix}\simeq\begin{bmatrix}wx\\wy\\w\end{bmatrix}\quad(w\neq0),\qquad \begin{bmatrix}a\\b\\w\end{bmatrix}\;\longrightarrow\;\begin{bmatrix}a/w\\b/w\end{bmatrix}.$$</div>
+<p class="en">These are homogeneous coordinates. The sign $\simeq$ means “equal up to a non-zero factor”. So $(2,3,1)$, $(4,6,2)$ and $(-2,-3,-1)$ are the same point. Geometrically, each such triple is a line through the origin, which is exactly what a viewing ray is.</p>
+<p class="zh">這就是齊次座標（homogeneous coordinates）。符號 $\simeq$ 表示「相差一個非零倍數時視為相等」。因此 $(2,3,1)$、$(4,6,2)$ 與 $(-2,-3,-1)$ 是同一個點。在幾何上，每組這樣的三個數字代表通過原點的一條直線，正好就是一條視線。</p>
+<p class="en">And if $w=0$? Follow $(a,b,w)$ while $w$ shrinks: the point $(a/w,b/w)$ runs away in the direction $(a,b)$. A triple with $w=0$ is therefore a point at infinity. It is the reason why parallel rails may meet in an image at an ordinary pixel, the vanishing point.</p>
+<p class="zh">那麼 $w=0$ 呢？讓 $(a,b,w)$ 中的 $w$ 逐漸變小，點 $(a/w,b/w)$ 會沿著方向 $(a,b)$ 越跑越遠。所以 $w=0$ 代表無窮遠點。正因如此，平行的鐵軌在影像中可以相交於一個普通的像素，也就是消失點。</p>
+<p class="en">With homogeneous coordinates the pinhole becomes a matrix. For a point in camera coordinates,</p>
+<p class="zh">有了齊次座標，針孔投影就變成矩陣。對相機座標系中的點，</p>
+<div class="eq">$$\begin{bmatrix}fX\\fY\\Z\end{bmatrix}=\begin{bmatrix}f&amp;0&amp;0&amp;0\\0&amp;f&amp;0&amp;0\\0&amp;0&amp;1&amp;0\end{bmatrix}\begin{bmatrix}X\\Y\\Z\\1\end{bmatrix}\simeq\begin{bmatrix}fX/Z\\fY/Z\\1\end{bmatrix}.$$</div>
+<p class="en">The division by depth has not disappeared. It has been postponed to the last step, when you return to ordinary coordinates. The matrix has the shape $3\times4$: it takes four numbers and returns three. In short it is $K\,[\,I\mid 0\,]$ with $K=\operatorname{diag}(f,f,1)$.</p>
+<p class="zh">除以深度的運算並沒有消失，只是延後到最後一步，也就是轉回一般座標的時候。這個矩陣的大小是 $3\times4$：輸入四個數字，輸出三個。簡寫為 $K\,[\,I\mid 0\,]$，其中 $K=\operatorname{diag}(f,f,1)$。</p>
+<div class="note">
+<h4><span class="en">Symbols on this page</span><span class="zh">本頁使用的符號</span></h4>
+<p class="en">A world point is $X_w$, the same point in camera coordinates is $X_c$, the camera centre is $C$ and the full projection matrix is $P$. The slides also write $M$ for $P$, $(x_0,y_0)$ for the principal point $(u_0,v_0)$, and use $T$ for either $C$ or $t$.</p>
+<p class="zh">世界點記為 $X_w$，同一點的相機座標記為 $X_c$，相機中心為 $C$，完整的投影矩陣為 $P$。投影片有時把 $P$ 寫成 $M$，把主點 $(u_0,v_0)$ 寫成 $(x_0,y_0)$，並用 $T$ 表示 $C$ 或 $t$。</p>
+</div>
+</section>
+
+<section id="ambiguity" data-slides="28-35">
+<h2><span class="en">One image is not enough</span><span class="zh">一張影像並不夠</span></h2>
+<p class="en">Suppose the camera is known perfectly. Can you now read off the position of a point from its pixel? Take any point $X_c$ and move it to $sX_c$. Its image is $f\,sX/(sZ)=f\,X/Z$, the same as before. A pixel fixes a direction and nothing else.</p>
+<p class="zh">假設相機的一切都已知，能否由像素讀出點的位置？取任意點 $X_c$，把它移到 $sX_c$。它的影像是 $f\,sX/(sZ)=f\,X/Z$，與原來相同。一個像素只決定方向，除此之外什麼也沒有決定。</p>
+<figure class="fig" id="fig-ray"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 180" role="img" aria-label="Three objects of growing size along one viewing ray share one image" data-zh-aria-label="同一條視線上三個大小遞增的物體有相同的影像">
+<path class="ln-1" d="M40 130L690 45.5"/><path class="ln" d="M100 60L100 160"/><text x="100" y="50" class="en t-mid t-sm">image</text><text x="100" y="50" class="zh t-mid t-sm">影像</text><circle class="f-ink" cx="40" cy="130" r="4"/><text x="18" y="128" class="t-i " data-bi>C</text><path class="ln-dim dash" d="M40 130L210 98.6"/><path class="ln-dim dash" d="M40 130L210 117.3"/><circle class="s-2" cx="210" cy="107.9" r="9.3"/><circle class="ln-2" cx="210" cy="107.9" r="9.3"/><text x="210" y="135.3" class="en t-mid t-sm">toy, 0.2 m</text><text x="210" y="135.3" class="zh t-mid t-sm">玩具，0.2 公尺</text><path class="ln-dim dash" d="M40 130L380 67.1"/><path class="ln-dim dash" d="M40 130L380 104.5"/><circle class="s-2" cx="380" cy="85.8" r="18.7"/><circle class="ln-2" cx="380" cy="85.8" r="18.7"/><text x="380" y="122.5" class="en t-mid t-sm">pony, 1 m</text><text x="380" y="122.5" class="zh t-mid t-sm">小馬，1 公尺</text><path class="ln-dim dash" d="M40 130L640 19"/><path class="ln-dim dash" d="M40 130L640 85"/><circle class="s-2" cx="640" cy="52" r="33"/><circle class="ln-2" cx="640" cy="52" r="33"/><text x="640" y="103" class="en t-mid t-sm">statue, 5 m</text><text x="640" y="103" class="zh t-mid t-sm">雕像，5 公尺</text><circle class="f-2" cx="100" cy="122.2" r="5"/>
+</svg>
+</div><figcaption><span class="en">Size and distance can be traded. All three objects cover the same pixels. Sizes and distances are not drawn to the scale of the labels.</span><span class="zh">大小與距離可以互換。三個物體蓋住相同的像素。圖中的大小與距離未依標籤的比例繪製。</span></figcaption></figure>
+<p class="en">You rarely notice this, because you know how large ponies and people are, and because shadows, texture and the ground help. When these cues are misleading, the ambiguity becomes visible.</p>
+<p class="zh">你平常很少察覺這件事，因為你知道小馬和人有多大，而陰影、紋理與地面也提供了線索。當這些線索誤導你時，這種不確定性就會顯現出來。</p>
+<figure class="fig" id="fig-ambiguity-art"><div class="fig-row" style="--min:14rem"><div>
+<svg viewBox="0 0 220 200" role="img" aria-label="Plan of an Ames room, with the real slanted wall and the seen straight wall" data-zh-aria-label="Ames 房間的平面圖，標示真正的斜牆與看到的直牆">
+<path class="ln-1 dash" d="M110 184L12.8 22"/><path class="ln-1 dash" d="M110 184L170 84"/><path class="ln-dim dash" d="M50 84L170 84"/><path class="ln" d="M88 147L12.8 22"/><path class="ln" d="M132 147L170 84"/><path class="ln thick" d="M12.8 22L170 84"/><circle class="f-2" cx="31.5" cy="38.2" r="6"/><circle class="f-2" cx="150.1" cy="85.6" r="6"/><circle class="f-ink" cx="110" cy="184" r="4"/><text x="122" y="188" class="en t-sm">peephole</text><text x="122" y="188" class="zh t-sm">窺視孔</text><text x="112" y="100" class="en t-sm t-dim t-mid">seen</text><text x="112" y="100" class="zh t-sm t-dim t-mid">看到的</text><text x="142" y="46" class="en t-sm">real wall</text><text x="142" y="46" class="zh t-sm">真正的牆</text>
+</svg>
+<p class="en"><b>Ames room, from above.</b> The left corner is 1.6 times as far away, yet both corners lie on the rays of a normal room (dashed).</p>
+<p class="zh"><b>Ames 房間俯視圖。</b>左側角落的距離是右側的 1.6 倍，但兩個角落都落在正常房間的視線上（虛線）。</p>
+</div><div>
+<svg viewBox="0 0 290 200" role="img" aria-label="A heap of unrelated parts throws the shadow of a person" data-zh-aria-label="一堆不相干的零件投射出人形的影子">
+<path class="ln-dim" d="M10 170L160 170"/><rect class="s-1" x="20" y="120" width="16" height="50"/><rect class="s-1" x="36" y="60" width="16" height="110"/><rect class="s-1" x="52" y="95" width="12" height="75"/><ellipse class="s-1" cx="112" cy="150" rx="22" ry="20"/><ellipse class="s-1" cx="128" cy="112" rx="15" ry="17"/><ellipse class="s-1" cx="104" cy="96" rx="10" ry="12"/><text x="82" y="188" class="en t-mid t-sm">heap of parts</text><text x="82" y="188" class="zh t-mid t-sm">一堆零件</text><path class="ln-5" d="M150 70L186 70M179 73.2L186 70L179 66.8"/><path class="ln-5" d="M150 130L186 130M179 133.2L186 130L179 126.8"/><text x="168" y="56" class="en t-mid t-sm t-5">light</text><text x="168" y="56" class="zh t-mid t-sm t-5">光</text><path class="f-dim" d="M216 170L216 118L226 98L222 84L230 72L242 70L251 80L248 94L262 108L266 170Z"/><path class="ln-dim" d="M205 20L205 170L280 170"/><text x="242" y="188" class="en t-mid t-sm">shadow</text><text x="242" y="188" class="zh t-mid t-sm">影子</text>
+</svg>
+<p class="en"><b>Shadow sculpture.</b> A shadow is also a projection. Many shapes share one outline.</p>
+<p class="zh"><b>影子雕塑。</b>影子也是一種投影，許多形狀會有相同的輪廓。</p>
+</div></div><figcaption><span class="en">Artists use the lost depth on purpose. A person who walks from the right corner to the left one seems to shrink, because the visitor assumes a normal room. The shadow panel is a sketch.</span><span class="zh">藝術家刻意利用失去的深度。人從右側角落走到左側角落時看起來會縮小，因為觀看者預設那是正常的房間。影子一圖僅為示意。</span></figcaption></figure>
+<p class="en">Holiday photos in which someone “holds” a distant tower use the same effect, called forced perspective. The practical lesson: a depth estimate from one image always rests on extra knowledge, whether it is written down by a person or learned by a network.</p>
+<p class="zh">旅遊照片中用手「托住」遠方的塔，利用的是同樣的效果，稱為強迫透視（forced perspective）。實務上的啟示是：由單張影像得到的深度，一定依賴額外的知識，不論那是由人寫下，還是由網路學到的。</p>
+<p class="en">How could the missing number be recovered? Move the camera sideways, and try.</p>
+<p class="zh">缺少的那個數字要如何找回來？把相機往旁邊移，動手試試看。</p>
+<div class="demo" data-demo="calib-ambiguity">
+<p class="demo-fallback en">An interactive figure appears here when JavaScript is available. A disc moves along the viewing ray of camera 1 without changing image 1, while its position in image 2 slides along a line.</p>
+<p class="demo-fallback zh">啟用 JavaScript 後，此處會顯示互動圖。圓盤沿著相機 1 的視線移動時，影像 1 不會改變，影像 2 中的位置則沿著一條線滑動。</p>
+</div>
+<p class="en">In image 2 all candidates lie on one line, the picture of the viewing ray of camera 1. It is called the epipolar line. To find the match of a pixel you only have to search along it.</p>
+<p class="zh">在影像 2 中，所有候選位置都落在一條線上，也就是相機 1 視線的影像，稱為極線（epipolar line）。要尋找某個像素的對應點，只需沿著這條線搜尋。</p>
+<p class="en">To decide which point on the line is the match, take a small window around the pixel in image 1 and compare it with a window at each position along the line. The position with the best score wins, for example the one with the smallest sum of squared differences. This fails on a blank wall, where every window looks the same, and on a repeated pattern such as a fence, where several positions score equally well. Programs often warp both images first so that all epipolar lines become horizontal rows. This is called rectification, and it reduces the search to one row.</p>
+<p class="zh">要判斷線上哪一點才是對應點，可在影像 1 的像素周圍取一個小視窗，再與線上每個位置的視窗比較，分數最好的位置就是答案，例如差值平方和最小者。遇到空白牆面時，每個視窗看起來都一樣；遇到柵欄這類重複圖案時，會有好幾個位置分數相同，因此兩者都會失敗。程式常先將兩張影像變形，使所有極線都成為水平的像素列，稱為影像矯正（rectification），搜尋時就只需看同一列。</p>
+</section>
+
+<section id="stereo" data-slides="36-48">
+<h2><span class="en">Depth from a second view</span><span class="zh">由第二個視角求深度</span></h2>
+<p class="en">Depth sensors come in two families. Active sensors send out their own light. Passive ones only look, from two or more places.</p>
+<p class="zh">深度感測器分為兩類。主動式感測器會自己發光；被動式只負責觀看，但要從兩個以上的位置。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Sensor</span><span class="zh">感測器</span></th><th scope="col"><span class="en">Principle</span><span class="zh">原理</span></th><th scope="col"><span class="en">Depth</span><span class="zh">深度</span></th><th scope="col"><span class="en">Weak point</span><span class="zh">弱點</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Lidar, time of flight</span><span class="zh">光達、飛行時間</span></th><td><span class="en">time a light pulse needs to return</span><span class="zh">量測光脈衝往返的時間</span></td><td data-bi>$Z{=}ct/2$</td><td><span class="en">1 ns of timing error is 15 cm; mirrors and glass</span><span class="zh">1 奈秒的計時誤差等於 15 公分；鏡面與玻璃</span></td></tr>
+<tr><th scope="row"><span class="en">Structured light</span><span class="zh">結構光</span></th><td><span class="en">a projector throws a known dot or stripe pattern, a camera observes how it shifts</span><span class="zh">投影機投射已知的點狀或條紋圖案，由相機觀察圖案的位移</span></td><td data-bi>$Z{=}fB/d$</td><td><span class="en">bright sunlight drowns the pattern</span><span class="zh">強烈陽光會蓋過圖案</span></td></tr>
+<tr><th scope="row"><span class="en">Stereo pair</span><span class="zh">立體相機</span></th><td><span class="en">two cameras, one point seen twice</span><span class="zh">兩部相機看到同一個點</span></td><td data-bi>$Z{=}fB/d$</td><td><span class="en">blank walls: no match to find</span><span class="zh">空白牆面找不到對應點</span></td></tr>
+</tbody>
+</table></div>
+<p class="en">The middle row is worth a second look. A projector is a camera run backwards: each of its pixels sends light along one ray. A dot projector with a camera is thus a stereo pair in which one “image” is known in advance.</p>
+<p class="zh">中間一列值得多看一眼。投影機就像反向運作的相機：每個像素沿著一條視線送出光。因此，點陣投影機加上一部相機，就是一組立體相機，只是其中一張「影像」是事先已知的。</p>
+<h3><span class="en">The depth formula</span><span class="zh">深度公式</span></h3>
+<p class="en">Place two identical cameras side by side, looking in the same direction, a distance $B$ apart. $B$ is the baseline. Put the origin at the first camera. A point $(X,Y,Z)$ has the horizontal image coordinates</p>
+<p class="zh">把兩部相同的相機並排，朝同一方向，相距 $B$，稱為基線（baseline）。原點放在第一部相機。點 $(X,Y,Z)$ 的水平影像座標為</p>
+<div class="eq">$$u_1=f\,\frac{X}{Z},\qquad u_2=f\,\frac{X-B}{Z}.$$</div>
+<p class="en">Subtract, and the unknown $X$ drops out. The difference $d=u_1-u_2$ is the disparity:</p>
+<p class="zh">兩式相減，未知的 $X$ 就消失了。差值 $d=u_1-u_2$ 稱為視差（disparity）：</p>
+<div class="eq">$$d=\frac{fB}{Z}\qquad\Longrightarrow\qquad \boxed{\,Z=\frac{fB}{d}\,}$$</div>
+<figure class="fig" id="fig-stereo"><div class="fig-scroll" style="--min:24rem;max-width:33rem">
+<svg viewBox="0 0 400 200" role="img" aria-label="Two parallel cameras see two points on one ray" data-zh-aria-label="兩部平行相機觀察同一條視線上的兩個點">
+<path class="ln" d="M87 141.5L153 141.5"/><path class="ln-dim dash" d="M120 170L120 141.5"/><path class="ln" d="M207 141.5L273 141.5"/><path class="ln-dim dash" d="M240 170L240 141.5"/><path class="ln-dim" d="M120 170L240 170"/><path class="ln-1" d="M120 170L198 36.6"/><path class="ln-2" d="M240 170L198 36.6"/><path class="ln-3" d="M240 170L171.1 82.6"/><circle class="f-2" cx="198" cy="36.6" r="5"/><circle class="f-3" cx="171.1" cy="82.6" r="5"/><circle class="f-ink" cx="120" cy="170" r="4"/><circle class="f-ink" cx="240" cy="170" r="4"/><circle class="f-1" cx="136.7" cy="141.5" r="4"/><circle class="f-2" cx="231" cy="141.5" r="4"/><circle class="f-3" cx="217.5" cy="141.5" r="4"/><text x="207" y="38.6" class="t-i t-2" data-bi>P</text><text x="151.1" y="84.6" class="t-i t-3" data-bi>Q</text><text x="100" y="176" class="t-i " data-bi>C<tspan dy="4" font-size="11">1</tspan></text><text x="248" y="176" class="t-i " data-bi>C<tspan dy="4" font-size="11">2</tspan></text><text x="176" y="190" class="t-i " data-bi>B</text><path class="ln-dim" d="M330 170L330 36.6M333.1 43.6L330 36.6L326.9 43.6"/><text x="338" y="103.3" class="t-i " data-bi>Z</text><text x="80" y="135.5" class="en t-end t-sm">image 1</text><text x="80" y="135.5" class="zh t-end t-sm">影像 1</text><text x="277.2" y="145.5" class="en t-sm">image 2</text><text x="277.2" y="145.5" class="zh t-sm">影像 2</text>
+</svg>
+</div><figcaption><span class="en">P and Q share one pixel in image 1 and have two different pixels in image 2. The shift between the images, the disparity, is larger for the nearer point Q.</span><span class="zh">P 與 Q 在影像 1 中是同一個像素，在影像 2 中則是兩個不同的像素。兩張影像之間的位移就是視差，較近的 Q 視差較大。</span></figcaption></figure>
+<p class="en">Large disparity means near, zero disparity means infinitely far. With $f$ in pixels and $B$ in metres, $Z$ comes out in metres. The baseline is the known length that fixes the scale.</p>
+<p class="zh">視差大表示近，視差為零表示無窮遠。$f$ 以像素計、$B$ 以公尺計時，$Z$ 的單位就是公尺。基線正是決定尺度所需的已知長度。</p>
+<h3><span class="en">How accurate is it?</span><span class="zh">有多準確？</span></h3>
+<p class="en">A matching error of $\Delta d$ changes the depth by $\Delta Z\approx\left|\frac{\partial Z}{\partial d}\right|\Delta d=\frac{fB}{d^2}\Delta d$. Replace $d$ by $fB/Z$:</p>
+<p class="zh">比對誤差 $\Delta d$ 對深度造成的改變是 $\Delta Z\approx\left|\frac{\partial Z}{\partial d}\right|\Delta d=\frac{fB}{d^2}\Delta d$。把 $d$ 換成 $fB/Z$：</p>
+<div class="eq">$$\boxed{\,\Delta Z\approx\frac{Z^2}{fB}\,\Delta d\,}$$</div>
+<p class="en">The error grows with the square of the distance. A stereo camera that is good to 1 cm at 1 m is good to about 1 m at 10 m. A longer baseline or a longer focal length helps, but the two views then share less of the scene, and near objects look so different that matching becomes harder.</p>
+<p class="zh">誤差隨距離的平方增加。一部立體相機若在 1 公尺處的誤差為 1 公分，在 10 公尺處大約就是 1 公尺。加長基線或焦距有幫助，但兩個視角的共同範圍會縮小，近處的物體看起來差異過大，也更難比對。</p>
+<div class="demo" data-demo="calib-stereo">
+<p class="demo-fallback en">An interactive figure appears here when JavaScript is available. It simulates 2000 noisy measurements of one point and compares the spread of the depth with the formula.</p>
+<p class="demo-fallback zh">啟用 JavaScript 後，此處會顯示互動圖。它模擬對同一點的 2000 次含雜訊量測，並把深度的分散程度與公式比較。</p>
+</div>
+<h3><span class="en">Cameras in general position</span><span class="zh">任意擺放的相機</span></h3>
+<p class="en">Two real cameras are rarely parallel. Then each pixel is turned into a ray with the intrinsics, the rays are placed in a common frame with the extrinsics, and the point is found where they meet. This is triangulation. With measurement noise the rays miss each other slightly, and one takes the point that fits both best. Everything depends on knowing both cameras, which is why calibration comes first.</p>
+<p class="zh">真實的兩部相機很少完全平行。此時先用內部參數把每個像素轉成視線，再用外部參數把視線放進共同的座標系，最後找出交點，這就是三角測量（triangulation）。有量測雜訊時，兩條視線會稍微錯開，於是取與兩者最吻合的點。這一切都以兩部相機已知為前提，所以必須先做校正。</p>
+<h3><span class="en">Your own stereo system</span><span class="zh">你自己的立體視覺系統</span></h3>
+<p class="en">Your eyes turn until the point of interest falls on the centre of both retinas. This is fixation. Points nearer or farther fall on places that do not correspond, and the brain reads this difference as depth.</p>
+<p class="zh">你的雙眼會轉動，直到注視的點落在兩眼視網膜的中央，稱為注視（fixation）。較近或較遠的點會落在互不對應的位置，大腦便把這個差異解讀為深度。</p>
+<figure class="fig" id="fig-eyes"><div class="fig-row" style="--min:14rem"><div>
+<svg viewBox="0 0 230 190" role="img" aria-label="Both eyes turn to a point, a nearer point falls on different places of the two retinas" data-zh-aria-label="雙眼轉向同一點，較近的點落在兩眼視網膜的不同位置">
+<path class="ln-1" d="M70 165L110 45L150 165"/><path class="ln-2" d="M70 165L112 112L150 165"/><circle class="f-paper" cx="70" cy="165" r="15"/><circle class="ln" cx="70" cy="165" r="15"/><circle class="f-paper" cx="150" cy="165" r="15"/><circle class="ln" cx="150" cy="165" r="15"/><circle class="f-1" cx="65.3" cy="179.2" r="3.4"/><circle class="f-2" cx="60.7" cy="176.8" r="3.4"/><circle class="f-1" cx="154.7" cy="179.2" r="3.4"/><circle class="f-2" cx="158.7" cy="177.2" r="3.4"/><circle class="f-1" cx="110" cy="45" r="5"/><circle class="f-2" cx="112" cy="112" r="5"/><text x="120" y="44" class="en t-1 t-sm">fixated point</text><text x="120" y="44" class="zh t-1 t-sm">注視點</text><text x="150" y="115" class="en t-2 t-sm">nearer point</text><text x="150" y="115" class="zh t-2 t-sm">較近的點</text>
+</svg>
+<p class="en"><b>Fixation.</b> The fixated point falls on matching places in both eyes. A nearer point does not, and the difference signals depth.</p>
+<p class="zh"><b>注視。</b>注視點落在兩眼的對應位置；較近的點則否，其中的差異就是深度訊號。</p>
+</div><div>
+<svg viewBox="0 0 260 195" role="img" aria-label="Mirror stereoscope seen from above" data-zh-aria-label="鏡面立體鏡的俯視圖">
+<rect class="s-1" x="16" y="60" width="8" height="80"/><rect class="s-3" x="236" y="60" width="8" height="80"/><path class="ln thick" d="M92 62L130 100"/><path class="ln thick" d="M130 100L168 62"/><circle class="f-ink" cx="112" cy="165" r="5"/><circle class="f-ink" cx="148" cy="165" r="5"/><path class="ln-1" d="M24 82L112 82L112 158"/><path class="ln-3" d="M236 82L148 82L148 158"/><text x="20" y="50" class="en t-sm">left picture</text><text x="20" y="50" class="zh t-sm">左圖</text><text x="240" y="50" class="en t-sm t-end">right picture</text><text x="240" y="50" class="zh t-sm t-end">右圖</text><text x="130" y="50" class="en t-sm t-mid">mirrors</text><text x="130" y="50" class="zh t-sm t-mid">鏡子</text><text x="130" y="188" class="en t-sm t-mid">eyes</text><text x="130" y="188" class="zh t-sm t-mid">雙眼</text>
+</svg>
+<p class="en"><b>Mirror stereoscope, from above.</b> Two mirrors send a different picture to each eye.</p>
+<p class="zh"><b>鏡面立體鏡俯視圖。</b>兩面鏡子把不同的圖送進兩眼。</p>
+</div></div><figcaption><span class="en">Two views in nature and in the laboratory.</span><span class="zh">自然界與實驗室中的兩個視角。</span></figcaption></figure>
+<p class="en">Charles Wheatstone showed in 1838 that two flat drawings are enough. In his stereoscope each eye saw its own picture through a mirror, and a solid object appeared. An anaglyph does the same with colour: the two views are printed in red and cyan on top of each other, and filter glasses pass one view to each eye.</p>
+<p class="zh">Charles Wheatstone 在 1838 年證明，只要兩張平面圖就夠了。在他的立體鏡中，兩眼透過鏡子各看一張圖，便會看見立體的物體。紅藍立體圖（anaglyph）則利用顏色：兩個視角以紅色與青色重疊印刷，再由濾色眼鏡把兩個視角分別送進兩眼。</p>
+<figure class="fig" id="fig-fields"><div class="fig-row" style="--min:12rem"><div>
+<svg viewBox="0 0 200 190" role="img" aria-label="Two large side-facing fields of view with a narrow overlap" data-zh-aria-label="兩個朝向側面的大視野，重疊很窄">
+<path class="f-1" opacity=".2" d="M93 100L68.4 167.7L61.8 164.9L55.6 161.5L49.7 157.5L44.2 152.9L39.2 147.9L34.8 142.3L30.9 136.4L27.6 130L24.9 123.4L22.9 116.6L21.6 109.6L21 102.5L21.1 95.4L22 88.3L23.5 81.4L25.6 74.6L28.5 68.1L31.9 61.8L36 56L40.6 50.6L45.8 45.7L51.4 41.3L57.4 37.4L63.7 34.2L70.4 31.7L77.2 29.8L84.2 28.5L91.3 28L98.4 28.2L105.5 29.1Z"/><circle class="f-ink" cx="93" cy="100" r="4"/><path class="f-3" opacity=".2" d="M107 100L94.5 29.1L101.6 28.2L108.7 28L115.8 28.5L122.8 29.8L129.6 31.7L136.3 34.2L142.6 37.4L148.6 41.3L154.2 45.7L159.4 50.6L164 56L168.1 61.8L171.5 68.1L174.4 74.6L176.5 81.4L178 88.3L178.9 95.4L179 102.5L178.4 109.6L177.1 116.6L175.1 123.4L172.4 130L169.1 136.4L165.2 142.3L160.8 147.9L155.8 152.9L150.3 157.5L144.4 161.5L138.2 164.9L131.6 167.7Z"/><circle class="f-ink" cx="107" cy="100" r="4"/><ellipse class="ln" cx="100" cy="112" rx="17" ry="22"/>
+</svg>
+<p class="en"><b>Eyes at the side.</b> Almost all-round view, narrow overlap.</p>
+<p class="zh"><b>眼睛位於兩側。</b>視野幾乎涵蓋四周，重疊區很窄。</p>
+</div><div>
+<svg viewBox="0 0 200 190" role="img" aria-label="Two forward-facing fields of view with a wide overlap" data-zh-aria-label="兩個朝前的視野，重疊很寬">
+<path class="f-1" opacity=".2" d="M93 100L21 97.5L21.5 91.6L22.4 85.9L23.8 80.2L25.6 74.6L27.9 69.2L30.6 64L33.8 59L37.3 54.4L41.2 50L45.4 45.9L50 42.2L54.8 38.9L59.9 36L65.3 33.6L70.8 31.5L76.4 29.9L82.2 28.8L88 28.2L93.8 28L99.7 28.3L105.5 29.1L111.2 30.3L116.8 32.1L122.3 34.2L127.5 36.8L132.6 39.8L137.3 43.3L141.8 47.1L145.9 51.2L149.7 55.7Z"/><circle class="f-ink" cx="93" cy="100" r="4"/><path class="f-3" opacity=".2" d="M107 100L50.3 55.7L54.1 51.2L58.2 47.1L62.7 43.3L67.4 39.8L72.5 36.8L77.7 34.2L83.2 32.1L88.8 30.3L94.5 29.1L100.3 28.3L106.2 28L112 28.2L117.8 28.8L123.6 29.9L129.2 31.5L134.7 33.6L140.1 36L145.2 38.9L150 42.2L154.6 45.9L158.8 50L162.7 54.4L166.2 59L169.4 64L172.1 69.2L174.4 74.6L176.2 80.2L177.6 85.9L178.5 91.6L179 97.5Z"/><circle class="f-ink" cx="107" cy="100" r="4"/><ellipse class="ln" cx="100" cy="112" rx="17" ry="22"/>
+</svg>
+<p class="en"><b>Eyes at the front.</b> Smaller view, wide overlap for stereo.</p>
+<p class="zh"><b>眼睛位於前方。</b>視野較小，但重疊區寬，適合立體視覺。</p>
+</div></div><figcaption><span class="en">Plan view of two heads looking up the page. The angles are schematic, not measured.</span><span class="zh">兩個朝頁面上方看的頭部俯視圖。角度僅為示意，並非量測值。</span></figcaption></figure>
+<p class="en">Many hunters and primates have eyes at the front. Many animals that are hunted have eyes at the side, which lets them watch almost everything around them at the price of a small overlap. Small does not mean none: horses, for example, do have stereo vision in the overlapping part.</p>
+<p class="zh">許多掠食動物與靈長類的眼睛位於前方。許多被獵食的動物眼睛長在兩側，幾乎能看到四周，代價是重疊的視野很小。很小並不等於沒有：例如馬在重疊區內就具有立體視覺。</p>
+</section>
+
+<section id="extrinsics" data-slides="50-54">
+<h2><span class="en">Extrinsic parameters: where the camera is</span><span class="zh">外部參數：相機在哪裡</span></h2>
+<p class="en">A map gives positions relative to the city. A passenger describes them relative to the car: “ten metres ahead, two to the left”. The extrinsic parameters translate from the first language to the second.</p>
+<p class="zh">地圖以城市為基準描述位置，車上的乘客則以車子為基準：「前方十公尺、左邊兩公尺」。外部參數就是從第一種語言翻譯到第二種語言。</p>
+<p class="en">Two steps are needed. First subtract the camera centre $C$, so that the arrow to the point starts at the camera. Then measure this arrow along the three axes of the camera.</p>
+<p class="zh">這需要兩個步驟。先減去相機中心 $C$，讓指向該點的箭頭從相機出發；再沿著相機的三個軸量測這支箭頭。</p>
+<figure class="fig" id="fig-extrinsic"><div class="fig-scroll" style="--min:20rem;max-width:29rem">
+<svg viewBox="0 0 330 228" role="img" aria-label="World frame, rotated camera frame, camera centre C and a point" data-zh-aria-label="世界座標系、旋轉後的相機座標系、相機中心 C 與一個點">
+<path class="ln" d="M60 200L130 200M123 203.2L130 200L123 196.8"/><path class="ln" d="M60 200L60 130M63.1 137L60 130L56.9 137"/><path class="ln-1" d="M230 130L209.8 75.6M215.2 81.1L209.8 75.6L209.3 83.3"/><path class="ln-1" d="M230 130L284.4 109.8M278.9 115.2L284.4 109.8L276.7 109.3"/><path class="ln-4" d="M60 200L230 130M224.7 135.6L230 130L222.3 129.8"/><path class="ln-2" d="M230 130L180 40M186.2 44.6L180 40L180.6 47.6"/><path class="ln-dim dash" d="M60 200L180 40"/><circle class="f-2" cx="180" cy="40" r="5"/><circle class="f-ink" cx="60" cy="200" r="4"/><circle class="f-1" cx="230" cy="130" r="4"/><text x="134" y="205" class="t-i " data-bi>x<tspan dy="4" font-size="11">w</tspan></text><text x="36" y="135" class="t-i " data-bi>y<tspan dy="4" font-size="11">w</tspan></text><text x="205.8" y="66.6" class="t-i t-1" data-bi>z<tspan dy="4" font-size="11">c</tspan></text><text x="292.4" y="113.8" class="t-i t-1" data-bi>x<tspan dy="4" font-size="11">c</tspan></text><text x="150" y="184" class="t-i t-4" data-bi>C</text><text x="190" y="34" class="en t-2">point X</text><text x="190" y="34" class="zh t-2">點 X</text><text x="238" y="150" class="en t-1">camera</text><text x="238" y="150" class="zh t-1">相機</text><text x="60" y="220" class="en t-mid t-sm">world origin</text><text x="60" y="220" class="zh t-mid t-sm">世界原點</text>
+</svg>
+</div><figcaption><span class="en">Seen from above. Subtract C, and the arrow starts at the camera. Then measure that arrow along the camera’s own axes.</span><span class="zh">俯視圖。先減去 C，箭頭就從相機出發；再沿著相機自己的軸量測這支箭頭。</span></figcaption></figure>
+<p class="en">Measuring along an axis is a dot product with a unit vector. Let $r_1,r_2,r_3$ be the directions of the camera’s $x$, $y$ and $z$ axes, written in world coordinates. Stack them as rows:</p>
+<p class="zh">沿著一個軸量測，就是與單位向量做內積。令 $r_1,r_2,r_3$ 為相機 $x$、$y$、$z$ 軸在世界座標中的方向，把它們排成矩陣的列（row）：</p>
+<div class="eq">$$X_c=\begin{bmatrix}r_1\T\\r_2\T\\r_3\T\end{bmatrix}(X_w-C)=R\,(X_w-C)=R\,X_w+t,\qquad \boxed{\,t=-R\,C,\quad C=-R\T t\,}$$</div>
+<p class="en">The two forms say the same thing, but $C$ and $t$ are different vectors. $C$ is the position of the camera in the world. $t$ is the position of the world origin as seen from the camera: set $X_w=0$ and you get $X_c=t$.</p>
+<p class="zh">兩種寫法意義相同，但 $C$ 與 $t$ 是不同的向量。$C$ 是相機在世界中的位置；$t$ 則是從相機看到的世界原點位置：令 $X_w=0$，得到 $X_c=t$。</p>
+<div class="warn">
+<h4><span class="en">The most common mistake with extrinsics</span><span class="zh">使用外部參數時最常見的錯誤</span></h4>
+<p class="en">Do not plot $t$ as the camera position. Libraries and data sets also differ in whether they store world-to-camera or camera-to-world matrices. A quick test: the camera centre must satisfy $R\,C+t=0$, and points you can see must have positive depth.</p>
+<p class="zh">不要把 $t$ 當成相機位置來畫。各種函式庫與資料集儲存的可能是世界到相機，也可能是相機到世界的矩陣。快速的檢查方法：相機中心必須滿足 $R\,C+t=0$，而且看得到的點深度必須為正。</p>
+</div>
+<p class="en">A rotation matrix has nine entries but only three degrees of freedom, because its rows have length 1 and are perpendicular to each other. Its determinant is $+1$. A determinant of $-1$ would mean a mirror image. Translation adds three more numbers, so the pose of a camera has six degrees of freedom.</p>
+<p class="zh">旋轉矩陣有九個元素，但只有三個自由度，因為每一列的長度都是 1，而且互相垂直。它的行列式為 $+1$；若為 $-1$，則表示包含鏡射。平移再加上三個數字，因此相機姿態共有六個自由度。</p>
+<p class="en">In homogeneous coordinates the step is a single product with a $3\times4$ matrix:</p>
+<p class="zh">使用齊次座標時，這個步驟只是與一個 $3\times4$ 矩陣相乘：</p>
+<div class="eq">$$X_c=\begin{bmatrix}R&amp;t\end{bmatrix}\begin{bmatrix}X_w\\1\end{bmatrix}.$$</div>
+<div class="note">
+<h4><span class="en">You carry a motion sensor too</span><span class="zh">你身上也有運動感測器</span></h4>
+<p class="en">In the inner ear, three semicircular canals at roughly right angles sense rotation of the head, one for each axis. Two otolith organs sense linear acceleration and the direction of gravity. A phone does the same with a gyroscope and an accelerometer. The brain also knows which commands it sent to the muscles. All of these report changes, not positions, so small errors add up over time. Vision can correct this drift because it sees fixed landmarks.</p>
+<p class="zh">內耳中有三個大致互相垂直的半規管，分別感測頭部繞三個軸的轉動；兩個耳石器官則感測直線加速度與重力方向。手機以陀螺儀與加速度計完成同樣的工作。大腦還知道自己對肌肉送出了哪些指令。這些訊號回報的都是變化量，而不是位置，因此微小的誤差會隨時間累積。視覺能看到固定的地標，因此可以修正這種漂移。</p>
+</div>
+</section>
+
+<section id="intrinsics" data-slides="56,58-60,62-64,66-68">
+<h2><span class="en">Intrinsic parameters: from millimetres to pixels</span><span class="zh">內部參數：從公釐到像素</span></h2>
+<p class="en">The pinhole formula gives $x$ and $y$ in millimetres, measured from the principal point. An image file counts pixels from the top left corner. Three corrections close the gap.</p>
+<p class="zh">針孔公式給出的 $x$ 與 $y$ 以公釐計，從主點量起；影像檔則從左上角開始計算像素。要銜接兩者，需要三項修正。</p>
+<figure class="fig" id="fig-intrinsic"><div class="fig-row" style="--min:11rem"><div>
+<svg viewBox="0 0 215 165" role="img" aria-label="Principal point measured from the top left corner of the image" data-zh-aria-label="從影像左上角量測的主點">
+<rect class="f-panel" x="20" y="20" width="180" height="130"/><path class="ln-dim" d="M20 20L200 20L200 150L20 150L20 20"/><path class="ln" d="M20 20L70 20M63 23.1L70 20L63 16.9"/><path class="ln" d="M20 20L20 70M16.9 63L20 70L23.1 63"/><text x="58" y="14" class="t-i " data-bi>u</text><text x="6" y="66" class="t-i " data-bi>v</text><path class="ln-2 dash" d="M124 20L124 92L20 92"/><circle class="f-2" cx="124" cy="92" r="5"/><text x="112" y="14" class="t-i t-2" data-bi>u<tspan dy="4" font-size="11">0</tspan></text><text x="2" y="97" class="t-i t-2" data-bi>v<tspan dy="4" font-size="11">0</tspan></text><path class="ln-1" d="M124 92L164 92M157 95.2L164 92L157 88.8"/><path class="ln-1" d="M124 92L124 132M120.8 125L124 132L127.2 125"/><text x="168" y="97" class="t-i t-1" data-bi>x</text><text x="130" y="134" class="t-i t-1" data-bi>y</text>
+</svg>
+<p class="en"><b>Origin.</b> Pixels count from the top left corner; the principal point is at $(u_0,v_0)$.</p>
+<p class="zh"><b>原點。</b>像素從左上角算起；主點位於 $(u_0,v_0)$。</p>
+</div><div>
+<svg viewBox="0 0 215 165" role="img" aria-label="Grid of pixels that are wider than high" data-zh-aria-label="寬大於高的像素格">
+<path class="ln-dim" d="M30 25L30 121"/><path class="ln-dim" d="M64 25L64 121"/><path class="ln-dim" d="M98 25L98 121"/><path class="ln-dim" d="M132 25L132 121"/><path class="ln-dim" d="M166 25L166 121"/><path class="ln-dim" d="M30 25L166 25"/><path class="ln-dim" d="M30 49L166 49"/><path class="ln-dim" d="M30 73L166 73"/><path class="ln-dim" d="M30 97L166 97"/><path class="ln-dim" d="M30 121L166 121"/><rect class="s-2" x="64" y="49" width="34" height="24"/><path class="ln-2" d="M64 49L98 49L98 73L64 73L64 49"/><text x="81" y="42" class="t-mid t-2 t-halo" data-bi>ρᵤ</text><text x="104" y="66" class="t-2 t-halo" data-bi>ρᵥ</text>
+</svg>
+<p class="en"><b>Pixel size.</b> $\rho_u$ and $\rho_v$ are the width and height of a pixel in millimetres.</p>
+<p class="zh"><b>像素大小。</b>$\rho_u$ 與 $\rho_v$ 是像素的寬與高，以公釐計。</p>
+</div><div>
+<svg viewBox="0 0 215 165" role="img" aria-label="Slanted pixel axes and the coordinates of a point along them" data-zh-aria-label="傾斜的像素軸，以及點沿著軸的座標">
+<path class="ln-dim" d="M34 30L81.3 131.5"/><path class="ln-dim" d="M64 30L111.3 131.5"/><path class="ln-dim" d="M94 30L141.3 131.5"/><path class="ln-dim" d="M124 30L171.3 131.5"/><path class="ln-dim" d="M154 30L201.3 131.5"/><path class="ln-dim" d="M34 30L154 30"/><path class="ln-dim" d="M45.8 55.4L165.8 55.4"/><path class="ln-dim" d="M57.7 80.8L177.7 80.8"/><path class="ln-dim" d="M69.5 106.1L189.5 106.1"/><path class="ln-dim" d="M81.3 131.5L201.3 131.5"/><path class="ln" d="M34 30L182 30M175 33.1L182 30L175 26.9"/><path class="ln" d="M34 30L91.5 153.3M85.7 148.2L91.5 153.3L91.4 145.6"/><path class="ln-1" d="M159.5 30L159.5 106.1"/><path class="ln-2" d="M159.5 106.1L69.5 106.1"/><path class="ln-3" d="M159.5 106.1L124 30"/><circle class="f-2" cx="159.5" cy="106.1" r="5"/><text x="165.5" y="62" class="t-i t-1" data-bi>y</text><text x="127.5" y="74" class="t-i t-3 t-halo" data-bi>v′</text><text x="66" y="124.1" class="t-i t-2 t-halo" data-bi>u′</text><path class="ln-dim" d="M56 30A22 22 0 0 1 43.3 49.9"/><text x="60" y="50" class="t-i t-halo" data-bi>θ</text>
+</svg>
+<p class="en"><b>Skew.</b> With axes at angle $\theta$: $v'=y/\sin\theta$ and $u'=x-y\cot\theta$.</p>
+<p class="zh"><b>歪斜。</b>兩軸夾角為 $\theta$ 時：$v'=y/\sin\theta$，$u'=x-y\cot\theta$。</p>
+</div></div><figcaption><span class="en">Three steps from millimetres on the image plane to pixel numbers.</span><span class="zh">從影像平面上的公釐到像素編號的三個步驟。</span></figcaption></figure>
+<ol class="algo">
+<li><p class="en"><b>Pixel size.</b> A pixel is $\rho_u$ millimetres wide and $\rho_v$ millimetres high. Divide: $x/\rho_u$ and $y/\rho_v$ are numbers of pixels.</p>
+<p class="zh"><b>像素大小。</b>一個像素寬 $\rho_u$ 公釐、高 $\rho_v$ 公釐。相除之後，$x/\rho_u$ 與 $y/\rho_v$ 就是像素數。</p></li>
+<li><p class="en"><b>Origin.</b> Add the pixel position $(u_0,v_0)$ of the principal point. It is close to the image centre, but rarely exactly there.</p>
+<p class="zh"><b>原點。</b>加上主點的像素位置 $(u_0,v_0)$。它通常接近影像中心，但很少剛好在正中央。</p></li>
+<li><p class="en"><b>Skew.</b> If the pixel axes enclose an angle $\theta$ other than 90°, a step along $v$ also moves the point sideways.</p>
+<p class="zh"><b>歪斜。</b>若兩個像素軸的夾角 $\theta$ 不是 90°，沿著 $v$ 走一步時，點也會往旁邊移動。</p></li>
+</ol>
+<p class="en">Without skew the first two steps give the matrix that you will use almost always:</p>
+<p class="zh">沒有歪斜時，前兩個步驟就給出最常使用的矩陣：</p>
+<div class="eq">$$\boxed{\,K=\begin{bmatrix}f_u&amp;0&amp;u_0\\0&amp;f_v&amp;v_0\\0&amp;0&amp;1\end{bmatrix},\qquad f_u=\frac{f}{\rho_u},\quad f_v=\frac{f}{\rho_v}\,}$$</div>
+<p class="en">Check the units: millimetres divided by millimetres per pixel gives pixels. From the image alone you can only learn the ratio $f/\rho$. A 24 mm lens with 6 µm pixels and a 48 mm lens with 12 µm pixels have the same $K$.</p>
+<p class="zh">檢查單位：公釐除以「公釐／像素」得到像素。單從影像只能得知比值 $f/\rho$。24 公釐鏡頭配 6 微米像素，與 48 公釐鏡頭配 12 微米像素，兩者的 $K$ 相同。</p>
+<div class="derive">
+<h4><span class="en">The general case with skew</span><span class="zh">包含歪斜的一般情況</span></h4>
+<p class="en">Let the $u$ axis lie along $x$, and let the $v$ axis enclose the angle $\theta$ with it. A step of length $v'$ along the slanted axis moves the point by $v'\cos\theta$ in $x$ and by $v'\sin\theta$ in $y$. So</p>
+<p class="zh">令 $u$ 軸與 $x$ 軸重合，$v$ 軸與它的夾角為 $\theta$。沿著傾斜的軸走長度 $v'$，點在 $x$ 方向移動 $v'\cos\theta$，在 $y$ 方向移動 $v'\sin\theta$。因此</p>
+<div class="eq">$$x=u'+v'\cos\theta,\quad y=v'\sin\theta\qquad\Longrightarrow\qquad v'=\frac{y}{\sin\theta},\quad u'=x-y\cot\theta .$$</div>
+<p class="en">Divide $u'$ by $\rho_u$ and $v'$ by $\rho_v$, add the principal point, and insert $x=fX/Z$, $y=fY/Z$:</p>
+<p class="zh">把 $u'$ 除以 $\rho_u$、$v'$ 除以 $\rho_v$，加上主點，再代入 $x=fX/Z$、$y=fY/Z$：</p>
+<div class="eq">$$K=\begin{bmatrix}\dfrac{f}{\rho_u}&amp;-\dfrac{f\cot\theta}{\rho_u}&amp;u_0\\[1.1em]0&amp;\dfrac{f}{\rho_v\sin\theta}&amp;v_0\\[1.1em]0&amp;0&amp;1\end{bmatrix}.$$</div>
+<p class="en">For $\theta=90°$ the cotangent is 0 and the sine is 1, and the simple form returns. Both entries in the first row are divided by $\rho_u$, because both describe a shift along $u$.</p>
+<p class="zh">當 $\theta=90°$ 時，餘切為 0、正弦為 1，就回到簡單形式。第一列的兩項都除以 $\rho_u$，因為它們描述的都是沿 $u$ 方向的位移。</p>
+</div>
+<p class="en">$K$ is upper triangular and has five free entries. For modern sensors skew is zero, and the pixels are usually square, which leaves three: $f$, $u_0$ and $v_0$.</p>
+<p class="zh">$K$ 是上三角矩陣，有五個可調的元素。現代感測器的歪斜為零，像素通常是正方形，因此只剩三個：$f$、$u_0$ 與 $v_0$。</p>
+<h3><span class="en">What happens to K when you edit the image?</span><span class="zh">編輯影像時，K 會如何改變？</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Operation</span><span class="zh">操作</span></th><th scope="col"><span class="en">Effect on K</span><span class="zh">對 K 的影響</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Resize to half the width and height</span><span class="zh">寬與高縮為一半</span></th><td><span class="en">$f_u,f_v,u_0,v_0$ are halved</span><span class="zh">$f_u,f_v,u_0,v_0$ 都減半</span></td></tr>
+<tr><th scope="row"><span class="en">Crop away $a$ columns on the left and $b$ rows at the top</span><span class="zh">裁掉左側 $a$ 行與上方 $b$ 列</span></th><td data-bi>$u_0\to u_0-a$, $v_0\to v_0-b$</td></tr>
+<tr><th scope="row"><span class="en">Zoom in by a factor of 2</span><span class="zh">變焦放大 2 倍</span></th><td><span class="en">$f_u,f_v$ double, principal point may drift</span><span class="zh">$f_u,f_v$ 加倍，主點可能略有漂移</span></td></tr>
+<tr><th scope="row"><span class="en">Move or turn the camera</span><span class="zh">移動或轉動相機</span></th><td><span class="en">none, only $R$ and $t$ change</span><span class="zh">沒有影響，只有 $R$ 與 $t$ 改變</span></td></tr>
+</tbody>
+</table></div>
+<p class="en">The first row is a frequent source of errors. A network that receives images resized to 512 pixels needs the $K$ of the resized image, not the one from the calibration file. (With pixel centres at whole numbers, resizing also adds a constant shift of a fraction of a pixel.)</p>
+<p class="zh">第一項是常見的錯誤來源。網路若接收縮放為 512 像素的影像，就必須使用縮放後的 $K$，而不是校正檔中的那一個。（若以整數表示像素中心，縮放時還會多出不到一個像素的固定位移。）</p>
+</section>
+
+<section id="distortion" data-slides="70,71">
+<h2><span class="en">Lens distortion</span><span class="zh">鏡頭畸變</span></h2>
+<p class="en">Put the camera model aside for a moment and look at a photo of a brick wall. If the straight joints are curved, no choice of $K$, $R$ and $t$ can explain it, because a matrix maps lines to lines. The bending needs its own model.</p>
+<p class="zh">先把相機模型放在一旁，看一張磚牆的照片。如果筆直的磚縫變成彎的，任何 $K$、$R$、$t$ 都無法解釋，因為矩陣一定把直線映射成直線。彎曲需要另外的模型。</p>
+<p class="en">It is applied between the two steps you already know: after the division by depth and before the pixel matrix. Let $x_n=X_c/Z_c$ and $y_n=Y_c/Z_c$ be the normalised coordinates, and $r^2=x_n^2+y_n^2$. A lens is round, so the main effect depends on $r$ only:</p>
+<p class="zh">它作用在兩個已知步驟之間：除以深度之後、乘上像素矩陣之前。令正規化座標為 $x_n=X_c/Z_c$、$y_n=Y_c/Z_c$，並令 $r^2=x_n^2+y_n^2$。鏡頭是圓的，所以主要的效應只與 $r$ 有關：</p>
+<div class="eq">$$\begin{bmatrix}x_d\\y_d\end{bmatrix}=\left(1+k_1r^2+k_2r^4+k_3r^6\right)\begin{bmatrix}x_n\\y_n\end{bmatrix}.$$</div>
+<ul>
+<li><span class="en">$k_1&lt;0$: the factor falls below 1 towards the border, points move inwards, barrel distortion. Typical of wide-angle lenses.</span><span class="zh">$k_1&lt;0$：越靠近邊緣，倍率比 1 小得越多，點往內移，形成桶狀畸變，常見於廣角鏡頭。</span></li>
+<li><span class="en">$k_1&gt;0$: points move outwards, pincushion distortion. Common at the long end of zoom lenses.</span><span class="zh">$k_1&gt;0$：點往外移，形成枕狀畸變，常見於變焦鏡頭的長焦端。</span></li>
+<li><span class="en">Only even powers of $r$ appear, because the lens is smooth at its centre. An odd power of $r=\sqrt{x_n^2+y_n^2}$ would not be: the factor $1+kr$, for example, has a kink there.</span><span class="zh">只出現 $r$ 的偶次項，因為鏡頭在中心處是平滑的。$r=\sqrt{x_n^2+y_n^2}$ 的奇次項則不平滑，例如倍率 $1+kr$ 會在中心出現尖點。</span></li>
+</ul>
+<p class="en">If the lens elements are not perfectly centred or the sensor is slightly tilted, a second, smaller term is added, called tangential distortion:</p>
+<p class="zh">若鏡片沒有完全對準中心，或感測器略為傾斜，就要再加上較小的一項，稱為切向畸變（tangential distortion）：</p>
+<div class="eq">$$\Delta x=2p_1x_ny_n+p_2(r^2+2x_n^2),\qquad \Delta y=p_1(r^2+2y_n^2)+2p_2x_ny_n .$$</div>
+<figure class="fig" id="fig-distortion-field"><div class="fig-row" style="--min:13rem"><div>
+<svg viewBox="0 0 220 180" role="img" aria-label="Arrows pointing to the centre, longer near the border" data-zh-aria-label="指向中心的箭頭，越靠近邊緣越長">
+<path class="ln-dim" d="M15 90L205 90"/><path class="ln-dim" d="M110 10L110 170"/><circle class="f-dim" cx="26" cy="22.8" r="2"/><path class="ln-2" d="M26 22.8L48 40.4M42.7 39.1L48 40.4L45.5 35.6"/><circle class="f-dim" cx="26" cy="56.4" r="2"/><path class="ln-2" d="M26 56.4L41.6 62.6M36.1 62.9L41.6 62.6L37.8 58.7"/><circle class="f-dim" cx="26" cy="90" r="2"/><path class="ln-2" d="M26 90L39.4 90M34.4 92.3L39.4 90L34.4 87.8"/><circle class="f-dim" cx="26" cy="123.6" r="2"/><path class="ln-2" d="M26 123.6L41.6 117.4M37.8 121.3L41.6 117.4L36.1 117.1"/><circle class="f-dim" cx="26" cy="157.2" r="2"/><path class="ln-2" d="M26 157.2L48 139.6M45.5 144.4L48 139.6L42.7 140.9"/><circle class="f-dim" cx="54" cy="22.8" r="2"/><path class="ln-2" d="M54 22.8L63.7 34.5M58.8 32.1L63.7 34.5L62.2 29.2"/><circle class="f-dim" cx="54" cy="56.4" r="2"/><path class="ln-2" d="M54 56.4L59.4 59.6M54 59L59.4 59.6L56.3 55.1"/><circle class="f-dim" cx="54" cy="90" r="2"/><path class="ln-2" d="M54 90L58 90M53 92.3L58 90L53 87.8"/><circle class="f-dim" cx="54" cy="123.6" r="2"/><path class="ln-2" d="M54 123.6L59.4 120.4M56.3 124.9L59.4 120.4L54 121"/><circle class="f-dim" cx="54" cy="157.2" r="2"/><path class="ln-2" d="M54 157.2L63.7 145.5M62.2 150.8L63.7 145.5L58.8 147.9"/><circle class="f-dim" cx="82" cy="22.8" r="2"/><path class="ln-2" d="M82 22.8L85.4 30.9M81.4 27.1L85.4 30.9L85.5 25.4"/><circle class="f-dim" cx="82" cy="56.4" r="2"/><circle class="f-dim" cx="82" cy="90" r="2"/><circle class="f-dim" cx="82" cy="123.6" r="2"/><circle class="f-dim" cx="82" cy="157.2" r="2"/><path class="ln-2" d="M82 157.2L85.4 149.1M85.5 154.6L85.4 149.1L81.4 152.9"/><circle class="f-dim" cx="110" cy="22.8" r="2"/><path class="ln-2" d="M110 22.8L110 29.7M107.8 24.7L110 29.7L112.3 24.7"/><circle class="f-dim" cx="110" cy="56.4" r="2"/><circle class="f-dim" cx="110" cy="90" r="2"/><circle class="f-dim" cx="110" cy="123.6" r="2"/><circle class="f-dim" cx="110" cy="157.2" r="2"/><path class="ln-2" d="M110 157.2L110 150.3M112.3 155.3L110 150.3L107.8 155.3"/><circle class="f-dim" cx="138" cy="22.8" r="2"/><path class="ln-2" d="M138 22.8L134.6 30.9M134.5 25.4L134.6 30.9L138.6 27.1"/><circle class="f-dim" cx="138" cy="56.4" r="2"/><circle class="f-dim" cx="138" cy="90" r="2"/><circle class="f-dim" cx="138" cy="123.6" r="2"/><circle class="f-dim" cx="138" cy="157.2" r="2"/><path class="ln-2" d="M138 157.2L134.6 149.1M138.6 152.9L134.6 149.1L134.5 154.6"/><circle class="f-dim" cx="166" cy="22.8" r="2"/><path class="ln-2" d="M166 22.8L156.3 34.5M157.8 29.2L156.3 34.5L161.2 32.1"/><circle class="f-dim" cx="166" cy="56.4" r="2"/><path class="ln-2" d="M166 56.4L160.6 59.6M163.7 55.1L160.6 59.6L166 59"/><circle class="f-dim" cx="166" cy="90" r="2"/><path class="ln-2" d="M166 90L162 90M167 87.8L162 90L167 92.3"/><circle class="f-dim" cx="166" cy="123.6" r="2"/><path class="ln-2" d="M166 123.6L160.6 120.4M166 121L160.6 120.4L163.7 124.9"/><circle class="f-dim" cx="166" cy="157.2" r="2"/><path class="ln-2" d="M166 157.2L156.3 145.5M161.2 147.9L156.3 145.5L157.8 150.8"/><circle class="f-dim" cx="194" cy="22.8" r="2"/><path class="ln-2" d="M194 22.8L172 40.4M174.5 35.6L172 40.4L177.3 39.1"/><circle class="f-dim" cx="194" cy="56.4" r="2"/><path class="ln-2" d="M194 56.4L178.4 62.6M182.2 58.7L178.4 62.6L183.9 62.9"/><circle class="f-dim" cx="194" cy="90" r="2"/><path class="ln-2" d="M194 90L180.6 90M185.6 87.8L180.6 90L185.6 92.3"/><circle class="f-dim" cx="194" cy="123.6" r="2"/><path class="ln-2" d="M194 123.6L178.4 117.4M183.9 117.1L178.4 117.4L182.2 121.3"/><circle class="f-dim" cx="194" cy="157.2" r="2"/><path class="ln-2" d="M194 157.2L172 139.6M177.3 140.9L172 139.6L174.5 144.4"/>
+</svg>
+<p class="en"><b>Radial,</b> $k_1=-0.25$. Every point moves along its radius.</p>
+<p class="zh"><b>徑向，</b>$k_1=-0.25$。每個點沿著半徑移動。</p>
+</div><div>
+<svg viewBox="0 0 220 180" role="img" aria-label="Arrows mostly pointing down, also off the radial direction" data-zh-aria-label="大多朝下的箭頭，方向偏離半徑">
+<path class="ln-dim" d="M15 90L205 90"/><path class="ln-dim" d="M110 10L110 170"/><circle class="f-dim" cx="26" cy="22.8" r="2"/><path class="ln-2" d="M26 22.8L35.7 40.5M31.3 37.2L35.7 40.5L35.2 35"/><circle class="f-dim" cx="26" cy="56.4" r="2"/><path class="ln-2" d="M26 56.4L30.8 65.4M26.5 62L30.8 65.4L30.4 59.9"/><circle class="f-dim" cx="26" cy="90" r="2"/><path class="ln-2" d="M26 90L26 96M23.8 91L26 96L28.3 91"/><circle class="f-dim" cx="26" cy="123.6" r="2"/><path class="ln-2" d="M26 123.6L21.2 132.6M21.6 127.1L21.2 132.6L25.5 129.2"/><circle class="f-dim" cx="26" cy="157.2" r="2"/><path class="ln-2" d="M26 157.2L16.3 174.9M16.8 169.4L16.3 174.9L20.7 171.6"/><circle class="f-dim" cx="54" cy="22.8" r="2"/><path class="ln-2" d="M54 22.8L60.5 37.1M56.3 33.5L60.5 37.1L60.4 31.6"/><circle class="f-dim" cx="54" cy="56.4" r="2"/><path class="ln-2" d="M54 56.4L57.2 62M52.8 58.8L57.2 62L56.7 56.5"/><circle class="f-dim" cx="54" cy="90" r="2"/><path class="ln-2" d="M54 90L54 92.7M51.7 87.7L54 92.7L56.2 87.7"/><circle class="f-dim" cx="54" cy="123.6" r="2"/><path class="ln-2" d="M54 123.6L50.8 129.2M51.3 123.7L50.8 129.2L55.2 126"/><circle class="f-dim" cx="54" cy="157.2" r="2"/><path class="ln-2" d="M54 157.2L47.5 171.5M47.6 166L47.5 171.5L51.7 167.9"/><circle class="f-dim" cx="82" cy="22.8" r="2"/><path class="ln-2" d="M82 22.8L85.2 35.1M81.8 30.8L85.2 35.1L86.1 29.7"/><circle class="f-dim" cx="82" cy="56.4" r="2"/><path class="ln-2" d="M82 56.4L83.6 60M79.5 56.3L83.6 60L83.6 54.5"/><circle class="f-dim" cx="82" cy="90" r="2"/><circle class="f-dim" cx="82" cy="123.6" r="2"/><path class="ln-2" d="M82 123.6L80.4 127.2M80.4 121.7L80.4 127.2L84.5 123.5"/><circle class="f-dim" cx="82" cy="157.2" r="2"/><path class="ln-2" d="M82 157.2L78.8 169.5M77.9 164.1L78.8 169.5L82.2 165.2"/><circle class="f-dim" cx="110" cy="22.8" r="2"/><path class="ln-2" d="M110 22.8L110 34.4M107.8 29.4L110 34.4L112.3 29.4"/><circle class="f-dim" cx="110" cy="56.4" r="2"/><path class="ln-2" d="M110 56.4L110 59.3M107.8 54.3L110 59.3L112.3 54.3"/><circle class="f-dim" cx="110" cy="90" r="2"/><circle class="f-dim" cx="110" cy="123.6" r="2"/><path class="ln-2" d="M110 123.6L110 126.5M107.8 121.5L110 126.5L112.3 121.5"/><circle class="f-dim" cx="110" cy="157.2" r="2"/><path class="ln-2" d="M110 157.2L110 168.8M107.8 163.8L110 168.8L112.3 163.8"/><circle class="f-dim" cx="138" cy="22.8" r="2"/><path class="ln-2" d="M138 22.8L134.8 35.1M133.9 29.7L134.8 35.1L138.2 30.8"/><circle class="f-dim" cx="138" cy="56.4" r="2"/><path class="ln-2" d="M138 56.4L136.4 60M136.4 54.5L136.4 60L140.5 56.3"/><circle class="f-dim" cx="138" cy="90" r="2"/><circle class="f-dim" cx="138" cy="123.6" r="2"/><path class="ln-2" d="M138 123.6L139.6 127.2M135.5 123.5L139.6 127.2L139.6 121.7"/><circle class="f-dim" cx="138" cy="157.2" r="2"/><path class="ln-2" d="M138 157.2L141.2 169.5M137.8 165.2L141.2 169.5L142.1 164.1"/><circle class="f-dim" cx="166" cy="22.8" r="2"/><path class="ln-2" d="M166 22.8L159.5 37.1M159.6 31.6L159.5 37.1L163.7 33.5"/><circle class="f-dim" cx="166" cy="56.4" r="2"/><path class="ln-2" d="M166 56.4L162.8 62M163.3 56.5L162.8 62L167.2 58.8"/><circle class="f-dim" cx="166" cy="90" r="2"/><path class="ln-2" d="M166 90L166 92.7M163.8 87.7L166 92.7L168.3 87.7"/><circle class="f-dim" cx="166" cy="123.6" r="2"/><path class="ln-2" d="M166 123.6L169.2 129.2M164.8 126L169.2 129.2L168.7 123.7"/><circle class="f-dim" cx="166" cy="157.2" r="2"/><path class="ln-2" d="M166 157.2L172.5 171.5M168.3 167.9L172.5 171.5L172.4 166"/><circle class="f-dim" cx="194" cy="22.8" r="2"/><path class="ln-2" d="M194 22.8L184.3 40.5M184.8 35L184.3 40.5L188.7 37.2"/><circle class="f-dim" cx="194" cy="56.4" r="2"/><path class="ln-2" d="M194 56.4L189.2 65.4M189.6 59.9L189.2 65.4L193.5 62"/><circle class="f-dim" cx="194" cy="90" r="2"/><path class="ln-2" d="M194 90L194 96M191.8 91L194 96L196.3 91"/><circle class="f-dim" cx="194" cy="123.6" r="2"/><path class="ln-2" d="M194 123.6L198.8 132.6M194.5 129.2L198.8 132.6L198.4 127.1"/><circle class="f-dim" cx="194" cy="157.2" r="2"/><path class="ln-2" d="M194 157.2L203.7 174.9M199.3 171.6L203.7 174.9L203.2 169.4"/>
+</svg>
+<p class="en"><b>Tangential,</b> $p_1=0.09$ (exaggerated). Points also leave their radius.</p>
+<p class="zh"><b>切向，</b>$p_1=0.09$（經過誇大）。點也會偏離自己的半徑。</p>
+</div></div><figcaption><span class="en">Displacement from the ideal position (grey dot) to the recorded one (arrow head), computed from the model.</span><span class="zh">由理想位置（灰點）到記錄位置（箭頭尖端）的位移，依模型計算。</span></figcaption></figure>
+<p class="en">This is the Brown–Conrady model. The recorded pixel is finally $u=f_ux_d+u_0$, $v=f_vy_d+v_0$.</p>
+<p class="zh">這就是 Brown–Conrady 模型。最後記錄下來的像素是 $u=f_ux_d+u_0$、$v=f_vy_d+v_0$。</p>
+<div class="warn">
+<h4><span class="en">Which way does the polynomial go?</span><span class="zh">這個多項式是哪個方向？</span></h4>
+<p class="en">As written here, and in common libraries, it takes the ideal point and returns the distorted one. The way back has no simple formula and is found by iteration. Undistorting a whole image does not need the way back: for every pixel of the clean output, compute where it lies in the distorted photo and sample there. This is backward warping. Some texts fit the opposite direction. Their coefficients differ, in the simplest case roughly by a sign.</p>
+<p class="zh">依照這裡與常見函式庫的寫法，它輸入理想的點，輸出畸變後的點。反方向沒有簡單的公式，要用迭代求得。但校正整張影像並不需要反方向：對乾淨輸出影像的每個像素，計算它在畸變照片中的位置，再到那裡取樣，這稱為反向映射（backward warping）。有些文獻擬合的是相反方向，係數因此不同，在最簡單的情況下大約相差一個負號。</p>
+</div>
+<div class="demo" data-demo="calib-distortion">
+<p class="demo-fallback en">An interactive figure appears here when JavaScript is available. It distorts a picture with chosen coefficients and corrects it with none, one or all of them.</p>
+<p class="demo-fallback zh">啟用 JavaScript 後，此處會顯示互動圖。它以選定的係數使影像畸變，再以零個、一個或全部係數加以校正。</p>
+</div>
+</section>
+
+<section id="whole-model" data-slides="73-75">
+<h2><span class="en">The whole camera in one line</span><span class="zh">用一行寫出整部相機</span></h2>
+<p class="en">Put the pieces in order. A lens without distortion, or an image that has been corrected, obeys</p>
+<p class="zh">把各部分依序組合。沒有畸變的鏡頭，或已經校正過的影像，滿足</p>
+<div class="eq">$$\begin{bmatrix}u\\v\\1\end{bmatrix}\simeq P\,\begin{bmatrix}X_w\\1\end{bmatrix},\qquad \boxed{\,P=K\,[\,R\mid t\,]\,}$$</div>
+<p class="en">$P$ is a $3\times4$ matrix. Its twelve entries matter only up to a common factor, so it has eleven degrees of freedom. Count from the other side: five in $K$, three in $R$, three in $t$. Also eleven. Nothing is lost by working with $P$.</p>
+<p class="zh">$P$ 是 $3\times4$ 矩陣，十二個元素只在相差共同倍數的意義下有效，所以有十一個自由度。從另一邊計算：$K$ 有五個，$R$ 有三個，$t$ 有三個，同樣是十一個。直接使用 $P$ 不會損失任何資訊。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Part</span><span class="zh">部分</span></th><th scope="col"><span class="en">Question it answers</span><span class="zh">回答的問題</span></th><th scope="col"><span class="en">Free numbers</span><span class="zh">自由度</span></th><th scope="col"><span class="en">With square pixels, no skew</span><span class="zh">正方形像素且無歪斜</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>$K$</th><td><span class="en">What camera?</span><span class="zh">什麼相機？</span></td><td data-bi>5</td><td data-bi>3</td></tr>
+<tr><th scope="row" data-bi>$R$</th><td><span class="en">Which direction?</span><span class="zh">朝向哪裡？</span></td><td data-bi>3</td><td data-bi>3</td></tr>
+<tr><th scope="row" data-bi>$t$</th><td><span class="en">Where?</span><span class="zh">位於何處？</span></td><td data-bi>3</td><td data-bi>3</td></tr>
+<tr><th scope="row" data-bi>$P$</th><td><span class="en">All together</span><span class="zh">合計</span></td><td data-bi>11</td><td data-bi>9</td></tr>
+</tbody>
+</table></div>
+<div class="derive">
+<h4><span class="en">What can be read from P directly</span><span class="zh">可以直接從 P 讀出什麼</span></h4>
+<p class="en">Write $P=[\,A\mid b\,]$ with a $3\times3$ block $A$. The camera centre is the only point without an image, because no ray leads from the centre to itself. It satisfies $P\,(C,1)\T=0$, so $C=-A^{-1}b$. The columns have a meaning too: the fourth is the image of the world origin, and the first three are the vanishing points of the world’s $X$, $Y$ and $Z$ directions.</p>
+<p class="zh">把 $P$ 寫成 $[\,A\mid b\,]$，其中 $A$ 是 $3\times3$ 的區塊。相機中心是唯一沒有影像的點，因為沒有視線從中心通往它自己。它滿足 $P\,(C,1)\T=0$，所以 $C=-A^{-1}b$。各行（column）也有意義：第四行是世界原點的影像，前三行則是世界 $X$、$Y$、$Z$ 方向的消失點。</p>
+</div>
+<p class="en">Now change every parameter yourself. Predict the effect first, then move the slider.</p>
+<p class="zh">現在親手改變每一個參數。先預測效果，再移動滑桿。</p>
+<div class="demo" data-demo="calib-camera">
+<p class="demo-fallback en">An interactive figure appears here when JavaScript is available. It shows a house, a movable camera, the image it takes, and the matrices K, R, t and P.</p>
+<p class="demo-fallback zh">啟用 JavaScript 後，此處會顯示互動圖，包含房子、可移動的相機、它拍到的影像，以及矩陣 K、R、t 與 P。</p>
+</div>
+</section>
+
+<section id="dlt" data-slides="77-83">
+<h2><span class="en">Estimating P from known points</span><span class="zh">由已知點估計 P</span></h2>
+<p class="en">So far the camera was given and the pixels were computed. Calibration goes the other way. Build an object whose measurements you know, photograph it, and find the matrix that explains the picture.</p>
+<p class="zh">到目前為止，都是已知相機、計算像素。校正則反過來：製作一個尺寸已知的物體，拍下照片，再找出能解釋這張照片的矩陣。</p>
+<figure class="fig" id="fig-target"><div class="fig-row" style="--min:16rem"><div>
+<svg viewBox="0 0 320 215" role="img" aria-label="Folded checkerboard target with three marked corners" data-zh-aria-label="摺成兩面的棋盤格校正物，標出三個角點">
+<path class="s-1" d="M150 163L107.7 114.7L104.1 16.8L150 51.6Z"/><path class="f-dim" d="M150 163L140.4 152L140.2 131.9L150 142.4Z"/><path class="f-dim" d="M150 121L140.1 111.1L139.9 89.5L150 98.8Z"/><path class="f-dim" d="M150 75.6L139.7 67L139.5 43.6L150 51.6Z"/><path class="f-dim" d="M140.2 131.9L131.1 122.2L130.8 101.8L140.1 111.1Z"/><path class="f-dim" d="M139.9 89.5L130.4 80.8L130.1 58.9L139.7 67Z"/><path class="f-dim" d="M131.5 141.8L123.1 132.2L122.6 113L131.1 122.2Z"/><path class="f-dim" d="M130.8 101.8L122.1 93.2L121.6 72.6L130.4 80.8Z"/><path class="f-dim" d="M130.1 58.9L121.1 51.4L120.6 29.3L129.7 36.2Z"/><path class="f-dim" d="M122.6 113L114.6 104.4L114 85.1L122.1 93.2Z"/><path class="f-dim" d="M121.6 72.6L113.4 65L112.7 44.3L121.1 51.4Z"/><path class="f-dim" d="M115.2 123.2L107.7 114.7L107 96.4L114.6 104.4Z"/><path class="f-dim" d="M114 85.1L106.3 77.5L105.6 57.9L113.4 65Z"/><path class="f-dim" d="M112.7 44.3L104.9 37.7L104.1 16.8L112 22.8Z"/><path class="s-3" d="M150 163L249.4 138.8L258.9 34L150 51.6Z"/><path class="f-dim" d="M150 163L171.1 157.8L171.5 137.5L150 142.4Z"/><path class="f-dim" d="M150 121L171.9 116.3L172.4 94.4L150 98.8Z"/><path class="f-dim" d="M150 75.6L172.8 71.6L173.3 47.8L150 51.6Z"/><path class="f-dim" d="M171.5 137.5L192.4 132.7L193.2 111.8L171.9 116.3Z"/><path class="f-dim" d="M172.4 94.4L194 90.1L194.9 67.6L172.8 71.6Z"/><path class="f-dim" d="M191.6 152.9L211.5 148L212.6 128.1L192.4 132.7Z"/><path class="f-dim" d="M193.2 111.8L213.7 107.5L214.9 86L194 90.1Z"/><path class="f-dim" d="M194.9 67.6L216.2 63.8L217.5 40.7L195.8 44.2Z"/><path class="f-dim" d="M212.6 128.1L232.2 123.6L233.7 103.2L213.7 107.5Z"/><path class="f-dim" d="M214.9 86L235.2 82.1L236.8 60.1L216.2 63.8Z"/><path class="f-dim" d="M230.7 143.3L249.4 138.8L251.2 119.3L232.2 123.6Z"/><path class="f-dim" d="M233.7 103.2L253 99.1L254.9 78.2L235.2 82.1Z"/><path class="f-dim" d="M236.8 60.1L256.8 56.5L258.9 34L238.5 37.3Z"/><circle class="f-2" cx="233.7" cy="103.2" r="5.5"/><text x="241.7" y="97.2" class="t-2 t-b t-halo" data-bi>x₁</text><circle class="f-2" cx="121.1" cy="51.4" r="5.5"/><text x="129.1" y="45.4" class="t-2 t-b t-halo" data-bi>x₂</text><circle class="f-2" cx="173.3" cy="47.8" r="5.5"/><text x="181.3" y="41.8" class="t-2 t-b t-halo" data-bi>x₃</text><circle class="f-ink" cx="150" cy="163" r="4"/><text x="150" y="181" class="en t-mid t-sm">world origin</text><text x="150" y="181" class="zh t-mid t-sm">世界原點</text>
+</svg>
+<p class="en">A target with two faces and a known pattern.</p>
+<p class="zh">具有兩個面、圖案已知的校正物。</p>
+</div><div>
+<svg viewBox="0 0 320 215" role="img" aria-label="Pairs of three-dimensional and image coordinates" data-zh-aria-label="三維座標與影像座標的配對">
+<text x="90" y="40" class="en t-mid t-b">measured on the target</text><text x="90" y="40" class="zh t-mid t-b">在校正物上量測</text><text x="250" y="40" class="en t-mid t-b">measured in the image</text><text x="250" y="40" class="zh t-mid t-b">在影像上量測</text><text x="24" y="74" class="t-3 t-b" data-bi>X₁</text><text x="50" y="74" class="" data-bi>(5.7, 5.7, 4) cm</text><path class="ln-dim" d="M165 70L190 70M183 73.2L190 70L183 66.8"/><text x="202" y="74" class="t-2 t-b" data-bi>x₁</text><text x="226" y="74" class="" data-bi>(u₁, v₁)</text><text x="24" y="106" class="t-3 t-b" data-bi>X₂</text><text x="50" y="106" class="" data-bi>(−4.2, 4.2, 8) cm</text><path class="ln-dim" d="M165 102L190 102M183 105.2L190 102L183 98.8"/><text x="202" y="106" class="t-2 t-b" data-bi>x₂</text><text x="226" y="106" class="" data-bi>(u₂, v₂)</text><text x="24" y="138" class="t-3 t-b" data-bi>X₃</text><text x="50" y="138" class="" data-bi>(1.4, 1.4, 10) cm</text><path class="ln-dim" d="M165 134L190 134M183 137.2L190 134L183 130.8"/><text x="202" y="138" class="t-2 t-b" data-bi>x₃</text><text x="226" y="138" class="" data-bi>(u₃, v₃)</text><text x="160" y="186" class="en t-mid t-dim">find P so that x ≅ P X for all pairs</text><text x="160" y="186" class="zh t-mid t-dim">求 P，使每一組都滿足 x ≅ P X</text>
+</svg>
+<p class="en">Each marked corner gives one pair.</p>
+<p class="zh">每個標出的角點提供一組對應。</p>
+</div></div><figcaption><span class="en">Calibration from known points. The target was made to measure, so its 3D coordinates are known; the corners are detected in the image.</span><span class="zh">由已知點進行校正。校正物依尺寸製作，因此三維座標已知；角點則在影像中偵測。</span></figcaption></figure>
+<h3><span class="en">Each point gives two equations</span><span class="zh">每個點提供兩個方程式</span></h3>
+<p class="en">Let $p_1\T,p_2\T,p_3\T$ be the three rows of $P$ and $\tilde X=(X,Y,Z,1)\T$ a world point. The model says</p>
+<p class="zh">令 $p_1\T,p_2\T,p_3\T$ 為 $P$ 的三列，$\tilde X=(X,Y,Z,1)\T$ 為一個世界點。模型告訴我們</p>
+<div class="eq">$$u=\frac{p_1\T\tilde X}{p_3\T\tilde X},\qquad v=\frac{p_2\T\tilde X}{p_3\T\tilde X}.$$</div>
+<p class="en">The unknowns sit in a fraction, which looks nonlinear. Multiply by the denominator:</p>
+<p class="zh">未知數出現在分數裡，看起來是非線性的。兩邊乘上分母：</p>
+<div class="eq">$$\boxed{\,p_1\T\tilde X-u\,p_3\T\tilde X=0,\qquad p_2\T\tilde X-v\,p_3\T\tilde X=0\,}$$</div>
+<p class="en">For measured $u,v$ and known $\tilde X$, both equations are linear in the twelve entries of $P$. Collect the entries in a vector $p$ and the equations of all $N$ points in a matrix $A$ of size $2N\times12$. The task becomes $A\,p=0$. This is the direct linear transform, DLT.</p>
+<p class="zh">在 $u,v$ 已量測、$\tilde X$ 已知的情況下，這兩個方程式對 $P$ 的十二個元素都是線性的。把這些元素排成向量 $p$，把 $N$ 個點的所有方程式排成 $2N\times12$ 的矩陣 $A$，問題就變成 $A\,p=0$，稱為直接線性轉換（direct linear transform，DLT）。</p>
+<h3><span class="en">Avoiding the empty answer</span><span class="zh">避開沒有意義的答案</span></h3>
+<p class="en">The vector $p=0$ always solves $A\,p=0$ and says nothing. Since the scale of $P$ is free anyway, it can be fixed by a rule. There are two common ones.</p>
+<p class="zh">$p=0$ 永遠滿足 $A\,p=0$，卻沒有任何意義。既然 $P$ 的尺度本來就可以任意選取，不妨用一條規則把它固定。常見的規則有兩種。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Rule</span><span class="zh">規則</span></th><th scope="col"><span class="en">Problem to solve</span><span class="zh">要解的問題</span></th><th scope="col"><span class="en">Remark</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Last entry equals 1</span><span class="zh">最後一個元素等於 1</span></th><td><span class="en">ordinary least squares with 11 unknowns, via the normal equations</span><span class="zh">11 個未知數的一般最小平方問題，以正規方程式求解</span></td><td><span class="en">fails if the true entry is near zero, which means that the world origin lies at zero depth</span><span class="zh">若真實值接近零就會失敗，也就是世界原點的深度為零時</span></td></tr>
+<tr><th scope="row" data-bi>$\norm{p}=1$</th><td><span class="en">minimise $\norm{A\,p}^2$ on the unit sphere</span><span class="zh">在單位球面上最小化 $\norm{A\,p}^2$</span></td><td><span class="en">no entry is special; the answer is the singular vector of $A$ with the smallest singular value</span><span class="zh">不偏好任何元素；解為 $A$ 的最小奇異值所對應的奇異向量</span></td></tr>
+</tbody>
+</table></div>
+<div class="derive">
+<h4><span class="en">Why the smallest singular vector?</span><span class="zh">為什麼是最小奇異值的向量？</span></h4>
+<p class="en">Minimise $p\T A\T A\,p$ under the condition $p\T p=1$. With a Lagrange multiplier $\lambda$ the derivative is zero when $A\T A\,p=\lambda p$. So $p$ must be an eigenvector of $A\T A$, and the value reached is $p\T A\T A\,p=\lambda$. The best choice is the smallest eigenvalue. It is the square of the smallest singular value of $A$, and the vector is the same.</p>
+<p class="zh">在 $p\T p=1$ 的條件下最小化 $p\T A\T A\,p$。使用拉格朗日乘數 $\lambda$，導數為零的條件是 $A\T A\,p=\lambda p$。因此 $p$ 必須是 $A\T A$ 的特徵向量，達到的值為 $p\T A\T A\,p=\lambda$。最佳選擇就是最小的特徵值，它等於 $A$ 最小奇異值的平方，而且對應的向量相同。</p>
+</div>
+<h3><span class="en">How many points, and which?</span><span class="zh">需要幾個點？哪些點？</span></h3>
+<p class="en">Eleven unknowns and two equations per point: at least six points. They must not all lie in one plane. If they do, say in the plane $Z=0$, the third column of $P$ is multiplied by zero in every equation. It can be anything, and no amount of data will determine it. More points, spread over depth and over the whole image, reduce the influence of noise.</p>
+<p class="zh">十一個未知數，每個點兩個方程式，因此至少需要六個點。這些點不能全部位於同一平面。如果都在平面 $Z=0$ 上，$P$ 的第三行在每個方程式中都乘以零，可以是任意值，再多的資料也無法決定它。點的數量越多，並分布在不同深度與整個畫面，就越能降低雜訊的影響。</p>
+<div class="note">
+<h4><span class="en">Normalise the points first</span><span class="zh">先將點座標正規化</span></h4>
+<p class="en">Entries of $A$ range from 1 to products such as pixel times centimetre. Hartley’s advice is to shift the points to zero mean and scale them to an average distance of $\sqrt2$ (image) and $\sqrt3$ (space) before solving, and to undo this in $P$ afterwards. How much accuracy this gains depends on the problem. In the experiment below it is little. What it always gives is an answer that no longer depends on where you put the origin or which unit you chose.</p>
+<p class="zh">$A$ 的元素大小從 1 到像素與公分的乘積都有。Hartley 建議在求解前，先把點平移到平均值為零，並縮放到平均距離為 $\sqrt2$（影像）與 $\sqrt3$（空間），求解後再於 $P$ 中還原。這能提高多少準確度，視問題而定；在下方的實驗中差別很小。但它一定能保證結果不受原點位置與單位選擇的影響。</p>
+</div>
+<div class="demo" data-demo="calib-dlt">
+<p class="demo-fallback en">An interactive figure appears here when JavaScript is available. It calibrates a synthetic camera 40 times from noisy points and shows how far the estimates scatter.</p>
+<p class="demo-fallback zh">啟用 JavaScript 後，此處會顯示互動圖。它以含雜訊的點對一部合成相機校正 40 次，並顯示估計結果的分散程度。</p>
+</div>
+<p class="en">The scene in this demo is synthetic, so the true camera is known. The 27 “other points” are not used for the estimate. They play the role of a test set.</p>
+<p class="zh">這個互動圖的場景是合成的，因此真實相機已知。另外 27 個點沒有用於估計，扮演測試集的角色。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Strengths of the DLT</span><span class="zh">DLT 的優點</span></th><th scope="col"><span class="en">Weaknesses</span><span class="zh">缺點</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">One linear step, no start value needed</span><span class="zh">只需一個線性步驟，不必提供起始值</span></th><td><span class="en">Gives $P$, not $K$, $R$ and $t$ separately; once the camera moves, this $P$ is no longer valid</span><span class="zh">得到的是 $P$，而不是分開的 $K$、$R$、$t$；相機一移動，這個 $P$ 就不再適用</span></td></tr>
+<tr><th scope="row"><span class="en">Easy to program and to check</span><span class="zh">容易撰寫與檢查</span></th><td><span class="en">Cannot model lens distortion</span><span class="zh">無法描述鏡頭畸變</span></td></tr>
+<tr><th scope="row"><span class="en">A good start for refinement</span><span class="zh">適合作為精修的起始值</span></th><td><span class="en">Cannot use what you know, such as zero skew or square pixels</span><span class="zh">無法利用已知條件，例如歪斜為零或像素為正方形</span></td></tr>
+<tr><th scope="row" data-bi></th><td><span class="en">Minimises $\norm{A\,p}$, which is not a distance in the image</span><span class="zh">最小化的 $\norm{A\,p}$ 並不是影像中的距離</span></td></tr>
+</tbody>
+</table></div>
+<p class="en">The third weakness deserves a closer look. With a general $K$, the eleven free numbers in $P$ match the eleven true degrees of freedom. If you know that the skew is zero and the pixels are square, only nine are left. The DLT then estimates two numbers too many, and noise goes into them.</p>
+<p class="zh">第三個缺點值得細看。若 $K$ 為一般形式，$P$ 的十一個自由度與真正的自由度相符。但如果已知歪斜為零且像素為正方形，就只剩九個。此時 DLT 多估計了兩個數字，雜訊便會流進其中。</p>
+</section>
+
+<section id="least-squares" data-slides="84-93">
+<h2><span class="en">What should be minimised?</span><span class="zh">應該最小化什麼？</span></h2>
+<p class="en">The two boxed equations never hold exactly for real measurements. The rest $p_1\T\tilde X-u\,p_3\T\tilde X$ is an algebraic error. Divide it by $p_3\T\tilde X$ and it becomes a distance in pixels. Points with a large $p_3\T\tilde X$, the distant ones, therefore count more in the DLT than near ones. A better question is: how far is the predicted point from the measured one?</p>
+<p class="zh">對真實的量測值，方框中的兩個方程式不會完全成立。剩餘的 $p_1\T\tilde X-u\,p_3\T\tilde X$ 稱為代數誤差。除以 $p_3\T\tilde X$ 之後，才是以像素計的距離。因此在 DLT 中，$p_3\T\tilde X$ 較大的點，也就是較遠的點，權重比近處的點高。更好的問題是：預測的點距離量測的點有多遠？</p>
+<figure class="fig" id="fig-reprojection"><div class="fig-scroll" style="--min:17rem;max-width:26rem">
+<svg viewBox="0 0 270 190" role="img" aria-label="Measured dots, predicted crosses and residual lines" data-zh-aria-label="量測的圓點、預測的十字與殘差線段">
+<circle class="s-1" cx="60" cy="50" r="18"/><circle class="ln-dim" cx="60" cy="50" r="18"/><circle class="ln-dim" cx="60" cy="50" r="9"/><path class="ln-2" d="M60 50L62 36.4"/><path class="ln-1" d="M55 50L65 50"/><path class="ln-1" d="M60 45L60 55"/><circle class="f-2" cx="62" cy="36.4" r="4"/><circle class="s-1" cx="130" cy="44" r="18"/><circle class="ln-dim" cx="130" cy="44" r="18"/><circle class="ln-dim" cx="130" cy="44" r="9"/><path class="ln-2" d="M130 44L125.5 39.6"/><path class="ln-1" d="M125 44L135 44"/><path class="ln-1" d="M130 39L130 49"/><circle class="f-2" cx="125.5" cy="39.6" r="4"/><circle class="s-1" cx="204" cy="40" r="18"/><circle class="ln-dim" cx="204" cy="40" r="18"/><circle class="ln-dim" cx="204" cy="40" r="9"/><path class="ln-2" d="M204 40L200.8 37.9"/><path class="ln-1" d="M199 40L209 40"/><path class="ln-1" d="M204 35L204 45"/><circle class="f-2" cx="200.8" cy="37.9" r="4"/><circle class="s-1" cx="66" cy="110" r="18"/><circle class="ln-dim" cx="66" cy="110" r="18"/><circle class="ln-dim" cx="66" cy="110" r="9"/><path class="ln-2" d="M66 110L52.1 113.7"/><path class="ln-1" d="M61 110L71 110"/><path class="ln-1" d="M66 105L66 115"/><circle class="f-2" cx="52.1" cy="113.7" r="4"/><circle class="s-1" cx="136" cy="106" r="18"/><circle class="ln-dim" cx="136" cy="106" r="18"/><circle class="ln-dim" cx="136" cy="106" r="9"/><path class="ln-2" d="M136 106L138.5 125.4"/><path class="ln-1" d="M131 106L141 106"/><path class="ln-1" d="M136 101L136 111"/><circle class="f-2" cx="138.5" cy="125.4" r="4"/><circle class="s-1" cx="208" cy="102" r="18"/><circle class="ln-dim" cx="208" cy="102" r="18"/><circle class="ln-dim" cx="208" cy="102" r="9"/><path class="ln-2" d="M208 102L207.1 86.4"/><path class="ln-1" d="M203 102L213 102"/><path class="ln-1" d="M208 97L208 107"/><circle class="f-2" cx="207.1" cy="86.4" r="4"/><circle class="s-1" cx="72" cy="160" r="18"/><circle class="ln-dim" cx="72" cy="160" r="18"/><circle class="ln-dim" cx="72" cy="160" r="9"/><path class="ln-2" d="M72 160L85.2 161.1"/><path class="ln-1" d="M67 160L77 160"/><path class="ln-1" d="M72 155L72 165"/><circle class="f-2" cx="85.2" cy="161.1" r="4"/><circle class="s-1" cx="140" cy="158" r="18"/><circle class="ln-dim" cx="140" cy="158" r="18"/><circle class="ln-dim" cx="140" cy="158" r="9"/><path class="ln-2" d="M140 158L136.9 167.6"/><path class="ln-1" d="M135 158L145 158"/><path class="ln-1" d="M140 153L140 163"/><circle class="f-2" cx="136.9" cy="167.6" r="4"/><circle class="s-1" cx="210" cy="156" r="18"/><circle class="ln-dim" cx="210" cy="156" r="18"/><circle class="ln-dim" cx="210" cy="156" r="9"/><path class="ln-2" d="M210 156L205.5 174.6"/><path class="ln-1" d="M205 156L215 156"/><path class="ln-1" d="M210 151L210 161"/><circle class="f-2" cx="205.5" cy="174.6" r="4"/>
+</svg>
+</div><figcaption><span class="en">Crosses: where the current camera predicts the points. Dots: where they were measured. The pale rings mark one and two standard deviations of the assumed noise.</span><span class="zh">十字：目前相機預測的位置。圓點：量測到的位置。淡色圓環為假設雜訊的一倍與兩倍標準差。</span></figcaption></figure>
+<h3><span class="en">From noise to squares</span><span class="zh">從雜訊到平方和</span></h3>
+<p class="en">Why add up squared distances and not, for example, plain distances? The answer comes from an assumption about noise. Let $\hat x_i(P)=(\hat u_i,\hat v_i)$ be the prediction for point $i$, and let each measured coordinate deviate from it by independent Gaussian noise $\mathcal N(0,\sigma^2)$. The probability density of the measurements, given the camera, is</p>
+<p class="zh">為什麼要把距離的平方相加，而不是直接把距離相加？答案來自對雜訊的假設。令 $\hat x_i(P)=(\hat u_i,\hat v_i)$ 為第 $i$ 點的預測位置，並假設每個量測座標與它相差獨立的高斯雜訊 $\mathcal N(0,\sigma^2)$。在相機給定時，量測值的機率密度為</p>
+<div class="eq en">$$p(\text{data}\mid P)=\prod_{i=1}^{N}\frac{1}{2\pi\sigma^2}\exp\!\left(-\frac{(u_i-\hat u_i)^2+(v_i-\hat v_i)^2}{2\sigma^2}\right).$$</div>
+<div class="eq zh">$$p(\text{資料}\mid P)=\prod_{i=1}^{N}\frac{1}{2\pi\sigma^2}\exp\!\left(-\frac{(u_i-\hat u_i)^2+(v_i-\hat v_i)^2}{2\sigma^2}\right).$$</div>
+<p class="en">Look for the camera that makes the observed data most probable. The logarithm turns the product into a sum, and the minus sign turns the maximum into a minimum:</p>
+<p class="zh">我們要找的，是讓觀測資料機率最大的相機。取對數把連乘變成總和，加上負號則把求最大值變成求最小值：</p>
+<div class="eq en">$$-\log p=\frac{1}{2\sigma^2}\sum_{i=1}^{N}\left[(u_i-\hat u_i)^2+(v_i-\hat v_i)^2\right]+\text{const}.$$</div>
+<div class="eq zh">$$-\log p=\frac{1}{2\sigma^2}\sum_{i=1}^{N}\left[(u_i-\hat u_i)^2+(v_i-\hat v_i)^2\right]+\text{常數}.$$</div>
+<p class="en">Neither $\sigma$ nor the constant changes the position of the minimum. What remains is the sum of squared reprojection errors:</p>
+<p class="zh">$\sigma$ 與常數都不影響最小值的位置，剩下的就是重投影誤差（reprojection error）的平方和：</p>
+<div class="eq">$$\boxed{\,\min_{P}\;\sum_{i=1}^{N}\left\lVert x_i-\hat x_i(P)\right\rVert^2\,}$$</div>
+<div class="warn">
+<h4><span class="en">The assumption matters</span><span class="zh">這個假設很重要</span></h4>
+<p class="en">Gaussian noise makes large errors extremely unlikely. One wrongly matched corner violates this, and its square dominates the sum. Remove such points first, for example with RANSAC from <a href="06-line-detection.html">Chapter 6</a>.</p>
+<p class="zh">在高斯雜訊的假設下，大誤差極不可能發生。只要有一個角點配對錯誤，就違反了這個假設，它的平方會主導整個總和。應先剔除這類點，例如使用<a href="06-line-detection.html">第 6 章</a>的 RANSAC。</p>
+</div>
+<h3><span class="en">Linear or nonlinear in the parameters</span><span class="zh">對參數為線性或非線性</span></h3>
+<p class="en">Least squares is a pattern that returns throughout this course: data points, a model with parameters, and residuals $f_i=y_i-\text{model}(t_i)$ whose squares are summed.</p>
+<p class="zh">最小平方法是本課程中一再出現的模式：資料點、帶有參數的模型，以及殘差 $f_i=y_i-\text{model}(t_i)$ 的平方和。</p>
+<figure class="fig" id="fig-fits"><div class="fig-row" style="--min:12rem"><div>
+<svg viewBox="0 0 220 190" role="img" aria-label="Points with a fitted straight line and vertical residuals" data-zh-aria-label="資料點、擬合直線與垂直殘差">
+<path class="ln-dim" d="M30 165L212 165M205 168.2L212 165L205 161.8"/><path class="ln-dim" d="M30 165L30 12M33.1 19L30 12L26.9 19"/><path class="ln-1" d="M30 126.1L202.8 33.8"/><path class="ln-2" d="M30 118.7L30 126.1"/><circle class="f-2" cx="30" cy="118.7" r="4"/><path class="ln-2" d="M48 120L48 116.5"/><circle class="f-2" cx="48" cy="120" r="4"/><path class="ln-2" d="M66 102.7L66 106.9"/><circle class="f-2" cx="66" cy="102.7" r="4"/><path class="ln-2" d="M84 96.7L84 97.3"/><circle class="f-2" cx="84" cy="96.7" r="4"/><path class="ln-2" d="M102 108.7L102 87.6"/><circle class="f-2" cx="102" cy="108.7" r="4"/><path class="ln-2" d="M120 77.9L120 78"/><circle class="f-2" cx="120" cy="77.9" r="4"/><path class="ln-2" d="M138 62.6L138 68.4"/><circle class="f-2" cx="138" cy="62.6" r="4"/><path class="ln-2" d="M156 47.7L156 58.8"/><circle class="f-2" cx="156" cy="47.7" r="4"/><path class="ln-2" d="M174 54.8L174 49.2"/><circle class="f-2" cx="174" cy="54.8" r="4"/><path class="ln-2" d="M192 38.7L192 39.6"/><circle class="f-2" cx="192" cy="38.7" r="4"/><text x="206" y="182" class="t-i " data-bi>t</text><text x="12" y="20" class="t-i " data-bi>y</text>
+</svg>
+<p class="en"><b>Linear in the parameters.</b> One system of linear equations gives the answer.</p>
+<p class="zh"><b>對參數為線性。</b>解一個線性方程組即得答案。</p>
+</div><div>
+<svg viewBox="0 0 220 190" role="img" aria-label="Points that rise and decay with a fitted curve and residuals" data-zh-aria-label="先升後降的資料點、擬合曲線與殘差">
+<path class="ln-dim" d="M30 165L212 165M205 168.2L212 165L205 161.8"/><path class="ln-dim" d="M30 165L30 12M33.1 19L30 12L26.9 19"/><path class="ln-1" d="M30 160.8L32.9 126.1L35.9 101.6L38.8 84.5L41.7 73.2L44.7 66L47.6 62L50.5 60.2L53.5 60.2L56.4 61.3L59.3 63.3L62.3 66L65.2 69L68.1 72.3L71.1 75.7L74 79.2L76.9 82.7L79.9 86.2L82.8 89.6L85.7 93L88.7 96.2L91.6 99.3L94.5 102.3L97.5 105.2L100.4 108L103.3 110.7L106.3 113.2L109.2 115.6L112.1 117.9L115.1 120.2L118 122.3L120.9 124.3L123.9 126.2L126.8 128L129.7 129.8L132.7 131.5L135.6 133L138.5 134.6L141.5 136L144.4 137.4L147.3 138.7L150.3 139.9L153.2 141.1L156.1 142.2L159.1 143.3L162 144.4L164.9 145.3L167.9 146.3L170.8 147.2L173.7 148L176.7 148.8L179.6 149.6L182.5 150.3L185.5 151L188.4 151.7L191.3 152.3L194.3 152.9L197.2 153.5L200.1 154L203.1 154.5L206 155"/><path class="ln-2" d="M30 161.2L30 160.8"/><circle class="f-2" cx="30" cy="161.2" r="3.4"/><path class="ln-2" d="M38.8 81L38.8 84.5"/><circle class="f-2" cx="38.8" cy="81" r="3.4"/><path class="ln-2" d="M47.6 70.3L47.6 62"/><circle class="f-2" cx="47.6" cy="70.3" r="3.4"/><path class="ln-2" d="M56.4 58.1L56.4 61.3"/><circle class="f-2" cx="56.4" cy="58.1" r="3.4"/><path class="ln-2" d="M65.2 59L65.2 69"/><circle class="f-2" cx="65.2" cy="59" r="3.4"/><path class="ln-2" d="M74 85.9L74 79.2"/><circle class="f-2" cx="74" cy="85.9" r="3.4"/><path class="ln-2" d="M82.8 90.3L82.8 89.6"/><circle class="f-2" cx="82.8" cy="90.3" r="3.4"/><path class="ln-2" d="M91.6 103.3L91.6 99.3"/><circle class="f-2" cx="91.6" cy="103.3" r="3.4"/><path class="ln-2" d="M100.4 109L100.4 108"/><circle class="f-2" cx="100.4" cy="109" r="3.4"/><path class="ln-2" d="M109.2 118.8L109.2 115.6"/><circle class="f-2" cx="109.2" cy="118.8" r="3.4"/><path class="ln-2" d="M118 116.7L118 122.3"/><circle class="f-2" cx="118" cy="116.7" r="3.4"/><path class="ln-2" d="M126.8 133.5L126.8 128"/><circle class="f-2" cx="126.8" cy="133.5" r="3.4"/><path class="ln-2" d="M135.6 123.3L135.6 133"/><circle class="f-2" cx="135.6" cy="123.3" r="3.4"/><path class="ln-2" d="M144.4 135.2L144.4 137.4"/><circle class="f-2" cx="144.4" cy="135.2" r="3.4"/><path class="ln-2" d="M153.2 144.7L153.2 141.1"/><circle class="f-2" cx="153.2" cy="144.7" r="3.4"/><path class="ln-2" d="M162 130.4L162 144.4"/><circle class="f-2" cx="162" cy="130.4" r="3.4"/><path class="ln-2" d="M170.8 144L170.8 147.2"/><circle class="f-2" cx="170.8" cy="144" r="3.4"/><path class="ln-2" d="M179.6 163.7L179.6 149.6"/><circle class="f-2" cx="179.6" cy="163.7" r="3.4"/><path class="ln-2" d="M188.4 152L188.4 151.7"/><circle class="f-2" cx="188.4" cy="152" r="3.4"/><path class="ln-2" d="M197.2 159.1L197.2 153.5"/><circle class="f-2" cx="197.2" cy="159.1" r="3.4"/><path class="ln-2" d="M206 156.6L206 155"/><circle class="f-2" cx="206" cy="156.6" r="3.4"/><text x="206" y="182" class="t-i " data-bi>t</text><text x="12" y="20" class="t-i " data-bi>y</text>
+</svg>
+<p class="en"><b>Nonlinear.</b> $y=x_3e^{x_1t}+x_4e^{x_2t}$ needs a start value and iterations.</p>
+<p class="zh"><b>非線性。</b>$y=x_3e^{x_1t}+x_4e^{x_2t}$ 需要起始值與迭代。</p>
+</div></div><figcaption><span class="en">Least squares makes the sum of the squared orange lengths as small as possible. Both fits were computed from the drawn points.</span><span class="zh">最小平方法讓橘色線段長度的平方和最小。兩條擬合曲線都由圖中的點計算得到。</span></figcaption></figure>
+<p class="en">What counts is how the <em>parameters</em> enter. The model $y=x_0+x_1t+x_2t^3$ is a curve in $t$, yet linear in $x_0,x_1,x_2$, so one linear system solves it. In $y=x_3e^{x_1t}+x_4e^{x_2t}$ the parameters $x_1,x_2$ sit in an exponent. No linear system will do. The reprojection error belongs to the second group, because of the division by $p_3\T\tilde X$.</p>
+<p class="zh">關鍵在於<em>參數</em>如何出現。模型 $y=x_0+x_1t+x_2t^3$ 對 $t$ 是曲線，對 $x_0,x_1,x_2$ 卻是線性的，解一個線性方程組即可。在 $y=x_3e^{x_1t}+x_4e^{x_2t}$ 中，參數 $x_1,x_2$ 位於指數，就無法用線性方程組求解。重投影誤差因為要除以 $p_3\T\tilde X$，屬於後者。</p>
+<h3><span class="en">How small should the error be?</span><span class="zh">誤差應該多小？</span></h3>
+<p class="en">The usual report is the root mean square error, RMSE $=\sqrt{\tfrac1N\sum_i\lVert x_i-\hat x_i\rVert^2}$. Suppose the noise has standard deviation $\sigma$ per coordinate. An estimate with 11 free parameters absorbs part of it, and to first order</p>
+<p class="zh">常用的指標是均方根誤差，RMSE $=\sqrt{\tfrac1N\sum_i\lVert x_i-\hat x_i\rVert^2}$。假設每個座標的雜訊標準差為 $\sigma$。含有 11 個自由參數的估計會吸收其中一部分，在一階近似下</p>
+<div class="eq">$$E\!\left[\mathrm{RMSE}^2\right]\approx2\sigma^2\left(1-\frac{11}{2N}\right).$$</div>
+<p class="en">For $N=24$ this gives $1.24\,\sigma$. For $N=6$ only $0.41\,\sigma$, although the camera is much worse. A small error on the points that were used is not a proof of quality. Keep some points aside and test on them.</p>
+<p class="zh">$N=24$ 時約為 $1.24\,\sigma$；$N=6$ 時只有 $0.41\,\sigma$，但相機其實差得多。用來估計的點誤差很小，並不能證明品質良好。請保留一些點不用，再拿它們來測試。</p>
+</section>
+
+<section id="optimisation" data-slides="94-101">
+<h2><span class="en">Walking downhill</span><span class="zh">往下坡走</span></h2>
+<p class="en">The reprojection error has no closed solution. One starts from a guess, usually the DLT result, and improves it step by step. Which direction, and how far?</p>
+<p class="zh">重投影誤差沒有封閉解。通常從一個猜測開始，多半是 DLT 的結果，再一步一步改進。該往哪個方向走？走多遠？</p>
+<p class="en">Let $F(x)$ be the function to minimise and $h$ a small step. Taylor’s formula gives a local picture:</p>
+<p class="zh">令 $F(x)$ 為要最小化的函數，$h$ 為一小步。泰勒展開給出局部的樣貌：</p>
+<div class="eq">$$F(x+h)\approx F(x)+g\T h+\tfrac12h\T H\,h,\qquad g=\nabla F(x),\quad H_{jk}=\frac{\partial^2F}{\partial x_j\,\partial x_k}.$$</div>
+<p class="en">The gradient $g$ points uphill. The Hessian $H$ describes the curvature. At a stationary point $g=0$, and only the curvature decides what kind of point it is.</p>
+<p class="zh">梯度 $g$ 指向上坡；Hessian 矩陣 $H$ 描述曲率。在駐點處 $g=0$，只能由曲率判斷它屬於哪一類。</p>
+<figure class="fig" id="fig-stationary"><div class="fig-row" style="--min:10rem"><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="Elliptical contours, arrows point inwards" data-zh-aria-label="橢圓等高線，箭頭向內">
+<ellipse class="ln-dim" cx="100" cy="85" rx="15" ry="10.1" transform="rotate(-25 100 85)"/><ellipse class="ln-dim" cx="100" cy="85" rx="30" ry="20.2" transform="rotate(-25 100 85)"/><ellipse class="ln-dim" cx="100" cy="85" rx="45" ry="30.3" transform="rotate(-25 100 85)"/><ellipse class="ln-dim" cx="100" cy="85" rx="60" ry="40.5" transform="rotate(-25 100 85)"/><ellipse class="ln-dim" cx="100" cy="85" rx="75" ry="50.6" transform="rotate(-25 100 85)"/><path class="ln-2" d="M145.6 88.6L120.5 86.6M127.7 84L120.5 86.6L127.3 90.3"/><path class="ln-2" d="M81 123.4L91.5 102.3M91.2 110L91.5 102.3L85.5 107.2"/><path class="ln-2" d="M54.4 81.4L79.5 83.4M72.3 86L79.5 83.4L72.7 79.7"/><path class="ln-2" d="M119 46.6L108.5 67.7M108.8 60L108.5 67.7L114.5 62.8"/><circle class="f-1" cx="100" cy="85" r="4.5"/>
+</svg>
+<p class="en"><b>Minimum.</b> All eigenvalues of $H$ positive.</p>
+<p class="zh"><b>極小值。</b>$H$ 的特徵值全為正。</p>
+</div><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="Elliptical contours, arrows point outwards" data-zh-aria-label="橢圓等高線，箭頭向外">
+<ellipse class="ln-dim" cx="100" cy="85" rx="15" ry="10.1" transform="rotate(-25 100 85)"/><ellipse class="ln-dim" cx="100" cy="85" rx="30" ry="20.2" transform="rotate(-25 100 85)"/><ellipse class="ln-dim" cx="100" cy="85" rx="45" ry="30.3" transform="rotate(-25 100 85)"/><ellipse class="ln-dim" cx="100" cy="85" rx="60" ry="40.5" transform="rotate(-25 100 85)"/><ellipse class="ln-dim" cx="100" cy="85" rx="75" ry="50.6" transform="rotate(-25 100 85)"/><path class="ln-2" d="M120.5 86.6L145.6 88.6M138.4 91.2L145.6 88.6L138.9 84.9"/><path class="ln-2" d="M91.5 102.3L81 123.4M81.3 115.8L81 123.4L87 118.5"/><path class="ln-2" d="M79.5 83.4L54.4 81.4M61.6 78.8L54.4 81.4L61.1 85.1"/><path class="ln-2" d="M108.5 67.7L119 46.6M118.7 54.2L119 46.6L113 51.5"/><circle class="f-1" cx="100" cy="85" r="4.5"/>
+</svg>
+<p class="en"><b>Maximum.</b> All eigenvalues negative.</p>
+<p class="zh"><b>極大值。</b>特徵值全為負。</p>
+</div><div>
+<svg viewBox="0 0 200 170" role="img" aria-label="Hyperbolic contours, arrows in and out" data-zh-aria-label="雙曲線等高線，箭頭有進有出">
+<path class="ln-dim" d="M150.4 37.6L146.4 41.8L142.8 45.7L139.5 49.3L136.6 52.6L133.9 55.7L131.4 58.6L129.2 61.2L127.3 63.7L125.5 66L123.9 68.2L122.5 70.2L121.3 72.1L120.3 73.9L119.4 75.7L118.7 77.3L118.1 78.9L117.6 80.5L117.3 82L117.1 83.5L117 85L117.1 86.5L117.3 88L117.6 89.5L118.1 91.1L118.7 92.7L119.4 94.3L120.3 96.1L121.3 97.9L122.5 99.8L123.9 101.8L125.5 104L127.3 106.3L129.2 108.8L131.4 111.4L133.9 114.3L136.6 117.4L139.5 120.7L142.8 124.3L146.4 128.2L150.4 132.4"/><path class="ln-dim" d="M52.6 135.4L56.8 131.4L60.7 127.8L64.3 124.5L67.6 121.6L70.7 118.9L73.6 116.4L76.2 114.2L78.7 112.3L81 110.5L83.2 108.9L85.2 107.5L87.1 106.3L88.9 105.3L90.7 104.4L92.3 103.7L93.9 103.1L95.5 102.6L97 102.3L98.5 102.1L100 102L101.5 102.1L103 102.3L104.5 102.6L106.1 103.1L107.7 103.7L109.3 104.4L111.1 105.3L112.9 106.3L114.8 107.5L116.8 108.9L119 110.5L121.3 112.3L123.8 114.2L126.4 116.4L129.3 118.9L132.4 121.6L135.7 124.5L139.3 127.8L143.2 131.4L147.4 135.4"/><path class="ln-dim" d="M49.6 37.6L53.6 41.8L57.2 45.7L60.5 49.3L63.4 52.6L66.1 55.7L68.6 58.6L70.8 61.2L72.7 63.7L74.5 66L76.1 68.2L77.5 70.2L78.7 72.1L79.7 73.9L80.6 75.7L81.3 77.3L81.9 78.9L82.4 80.5L82.7 82L82.9 83.5L83 85L82.9 86.5L82.7 88L82.4 89.5L81.9 91.1L81.3 92.7L80.6 94.3L79.7 96.1L78.7 97.9L77.5 99.8L76.1 101.8L74.5 104L72.7 106.3L70.8 108.8L68.6 111.4L66.1 114.3L63.4 117.4L60.5 120.7L57.2 124.3L53.6 128.2L49.6 132.4"/><path class="ln-dim" d="M52.6 34.6L56.8 38.6L60.7 42.2L64.3 45.5L67.6 48.4L70.7 51.1L73.6 53.6L76.2 55.8L78.7 57.7L81 59.5L83.2 61.1L85.2 62.5L87.1 63.7L88.9 64.7L90.7 65.6L92.3 66.3L93.9 66.9L95.5 67.4L97 67.7L98.5 67.9L100 68L101.5 67.9L103 67.7L104.5 67.4L106.1 66.9L107.7 66.3L109.3 65.6L111.1 64.7L112.9 63.7L114.8 62.5L116.8 61.1L119 59.5L121.3 57.7L123.8 55.8L126.4 53.6L129.3 51.1L132.4 48.4L135.7 45.5L139.3 42.2L143.2 38.6L147.4 34.6"/><path class="ln-dim" d="M173.1 20.3L167.7 26.4L162.9 32.1L158.5 37.4L154.5 42.4L151 47L147.9 51.3L145.1 55.4L142.7 59.2L140.6 62.8L138.8 66.3L137.3 69.6L136.1 72.9L135.2 76L134.5 79L134.1 82L134 85L134.1 88L134.5 91L135.2 94L136.1 97.1L137.3 100.4L138.8 103.7L140.6 107.2L142.7 110.8L145.1 114.6L147.9 118.7L151 123L154.5 127.6L158.5 132.6L162.9 137.9L167.7 143.6L173.1 149.7"/><path class="ln-dim" d="M35.3 158.1L41.4 152.7L47.1 147.9L52.4 143.5L57.4 139.5L62 136L66.3 132.9L70.4 130.1L74.2 127.7L77.8 125.6L81.3 123.8L84.6 122.3L87.9 121.1L91 120.2L94 119.5L97 119.1L100 119L103 119.1L106 119.5L109 120.2L112.1 121.1L115.4 122.3L118.7 123.8L122.2 125.6L125.8 127.7L129.6 130.1L133.7 132.9L138 136L142.6 139.5L147.6 143.5L152.9 147.9L158.6 152.7L164.7 158.1"/><path class="ln-dim" d="M26.9 20.3L32.3 26.4L37.1 32.1L41.5 37.4L45.5 42.4L49 47L52.1 51.3L54.9 55.4L57.3 59.2L59.4 62.8L61.2 66.3L62.7 69.6L63.9 72.9L64.8 76L65.5 79L65.9 82L66 85L65.9 88L65.5 91L64.8 94L63.9 97.1L62.7 100.4L61.2 103.7L59.4 107.2L57.3 110.8L54.9 114.6L52.1 118.7L49 123L45.5 127.6L41.5 132.6L37.1 137.9L32.3 143.6L26.9 149.7"/><path class="ln-dim" d="M35.3 11.9L41.4 17.3L47.1 22.1L52.4 26.5L57.4 30.5L62 34L66.3 37.1L70.4 39.9L74.2 42.3L77.8 44.4L81.3 46.2L84.6 47.7L87.9 48.9L91 49.8L94 50.5L97 50.9L100 51L103 50.9L106 50.5L109 49.8L112.1 48.9L115.4 47.7L118.7 46.2L122.2 44.4L125.8 42.3L129.6 39.9L133.7 37.1L138 34L142.6 30.5L147.6 26.5L152.9 22.1L158.6 17.3L164.7 11.9"/><path class="ln-dim" d="M175.6 28.6L171 35L166.9 41.1L163.3 46.7L160.2 52.1L157.5 57.3L155.3 62.2L153.6 67L152.2 71.6L151.2 76.1L150.6 80.6L150.4 85L150.6 89.4L151.2 93.9L152.2 98.4L153.6 103L155.3 107.8L157.5 112.7L160.2 117.9L163.3 123.3L166.9 128.9L171 135L175.6 141.4"/><path class="ln-dim" d="M43.6 160.6L50 156L56.1 151.9L61.7 148.3L67.1 145.2L72.3 142.5L77.2 140.3L82 138.6L86.6 137.2L91.1 136.2L95.6 135.6L100 135.4L104.4 135.6L108.9 136.2L113.4 137.2L118 138.6L122.8 140.3L127.7 142.5L132.9 145.2L138.3 148.3L143.9 151.9L150 156L156.4 160.6"/><path class="ln-dim" d="M24.4 28.6L29 35L33.1 41.1L36.7 46.7L39.8 52.1L42.5 57.3L44.7 62.2L46.4 67L47.8 71.6L48.8 76.1L49.4 80.6L49.6 85L49.4 89.4L48.8 93.9L47.8 98.4L46.4 103L44.7 107.8L42.5 112.7L39.8 117.9L36.7 123.3L33.1 128.9L29 135L24.4 141.4"/><path class="ln-dim" d="M43.6 9.4L50 14L56.1 18.1L61.7 21.7L67.1 24.8L72.3 27.5L77.2 29.7L82 31.4L86.6 32.8L91.1 33.8L95.6 34.4L100 34.6L104.4 34.4L108.9 33.8L113.4 32.8L118 31.4L122.8 29.7L127.7 27.5L132.9 24.8L138.3 21.7L143.9 18.1L150 14L156.4 9.4"/><path class="ln-dim" d="M175.6 48.6L172.7 55.1L170.4 61.3L168.6 67.4L167.3 73.3L166.5 79.2L166.3 85L166.5 90.8L167.3 96.7L168.6 102.6L170.4 108.7L172.7 114.9L175.6 121.4"/><path class="ln-dim" d="M63.6 160.6L70.1 157.7L76.3 155.4L82.4 153.6L88.3 152.3L94.2 151.5L100 151.3L105.8 151.5L111.7 152.3L117.6 153.6L123.7 155.4L129.9 157.7L136.4 160.6"/><path class="ln-dim" d="M24.4 48.6L27.3 55.1L29.6 61.3L31.4 67.4L32.7 73.3L33.5 79.2L33.7 85L33.5 90.8L32.7 96.7L31.4 102.6L29.6 108.7L27.3 114.9L24.4 121.4"/><path class="ln-dim" d="M63.6 9.4L70.1 12.3L76.3 14.6L82.4 16.4L88.3 17.7L94.2 18.5L100 18.7L105.8 18.5L111.7 17.7L117.6 16.4L123.7 14.6L129.9 12.3L136.4 9.4"/><path class="ln-dim" d="M25 10L175 160"/><path class="ln-dim" d="M175 10L25 160"/><path class="ln-2" d="M100 30L100 64M96.8 57L100 64L103.2 57"/><path class="ln-2" d="M100 140L100 106M103.2 113L100 106L96.8 113"/><path class="ln-2" d="M120 85L155 85M148 88.2L155 85L148 81.8"/><path class="ln-2" d="M80 85L45 85M52 81.8L45 85L52 88.2"/><circle class="f-1" cx="100" cy="85" r="4.5"/>
+</svg>
+<p class="en"><b>Saddle.</b> Eigenvalues of both signs.</p>
+<p class="zh"><b>鞍點。</b>特徵值有正有負。</p>
+</div></div><figcaption><span class="en">Contour lines near a stationary point. Orange arrows point downhill.</span><span class="zh">駐點附近的等高線。橘色箭頭指向下坡方向。</span></figcaption></figure>
+<p class="en">Such a point is a local minimum if nothing nearby is lower. A global minimum is the lowest of all. The methods below look only at their surroundings, so they find a local one. This is why a good start value matters.</p>
+<p class="zh">若附近沒有更低的點，它就是局部極小值；全域極小值則是所有點中最低的。以下方法只看周圍，因此找到的是局部極小值，這也是起始值很重要的原因。</p>
+<h3><span class="en">Steepest descent</span><span class="zh">最陡下降法</span></h3>
+<p class="en">Go against the gradient: $h=-\alpha\,g$. For a quadratic $F(x)=\tfrac12x\T Ax-b\T x$ with positive definite $A$, the gradient is $g=Ax-b$ and the best step length can be computed. Set the derivative of $F(x-\alpha g)$ with respect to $\alpha$ to zero:</p>
+<p class="zh">沿著梯度的反方向走：$h=-\alpha\,g$。對於 $A$ 為正定的二次函數 $F(x)=\tfrac12x\T Ax-b\T x$，梯度為 $g=Ax-b$，而且可以算出最佳步長。令 $F(x-\alpha g)$ 對 $\alpha$ 的導數為零：</p>
+<div class="eq">$$-g\T g+\alpha\,g\T A\,g=0\qquad\Longrightarrow\qquad \alpha=\frac{g\T g}{g\T A\,g}.$$</div>
+<p class="en">Take the example $A=\begin{bmatrix}3&amp;2\\2&amp;6\end{bmatrix}$, $b=\begin{bmatrix}2\\-8\end{bmatrix}$. The minimum solves $Ax=b$, so $x^*=(2,-2)$ with $F(x^*)=-10$. Start at $(-2,-2)$, where $F=14$. The gradient is $(-12,-8)$, the step length $\alpha=208/1200=0.173$, and the new point $(0.08,-0.61)$ has $F=-4.03$. The distance to the minimum value fell from 24 to 5.97 in one step.</p>
+<p class="zh">以 $A=\begin{bmatrix}3&amp;2\\2&amp;6\end{bmatrix}$、$b=\begin{bmatrix}2\\-8\end{bmatrix}$ 為例。極小點滿足 $Ax=b$，因此 $x^*=(2,-2)$，$F(x^*)=-10$。從 $(-2,-2)$ 出發，此處 $F=14$。梯度為 $(-12,-8)$，步長 $\alpha=208/1200=0.173$，新位置 $(0.08,-0.61)$ 的 $F=-4.03$。只走一步，與最小值的差距就從 24 降到 5.97。</p>
+<p class="en">Each step is perpendicular to the one before, so in a long narrow valley the path zigzags. With $\kappa$ the ratio of the largest to the smallest eigenvalue of $A$, the gap to the minimum value after an exact step is at most the old gap times</p>
+<p class="zh">每一步都與前一步垂直，因此在狹長的山谷中，路徑會來回折返。令 $\kappa$ 為 $A$ 的最大與最小特徵值之比，則以精確步長每走一步，與最小值的差距最多只剩原來的下列倍率：</p>
+<div class="eq">$$\left(\frac{\kappa-1}{\kappa+1}\right)^2 .$$</div>
+<p class="en">Here the eigenvalues are 7 and 2, $\kappa=3.5$, and the factor is 0.31. For $\kappa=100$ it is 0.96.</p>
+<p class="zh">在這個例子中，特徵值為 7 與 2，$\kappa=3.5$，倍率為 0.31。若 $\kappa=100$，倍率則為 0.96。</p>
+<h3><span class="en">Newton’s method</span><span class="zh">牛頓法</span></h3>
+<p class="en">Why not jump to the lowest point of the local model at once? Its derivative with respect to $h$ is $g+Hh$. Set it to zero:</p>
+<p class="zh">何不直接跳到局部模型的最低點？模型對 $h$ 的導數為 $g+Hh$，令它為零：</p>
+<div class="eq">$$\boxed{\,H\,h=-g\quad\Longrightarrow\quad h=-H^{-1}g\,}$$</div>
+<figure class="fig" id="fig-newton"><div class="fig-scroll" style="--min:19rem;max-width:28rem">
+<svg viewBox="0 0 300 185" role="img" aria-label="A curve, its local quadratic model and the minimum of the model" data-zh-aria-label="曲線、局部二次模型與模型的最小值">
+<path class="ln-dim" d="M15 165L290 165M283 168.2L290 165L283 161.8"/><path class="ln-1" d="M32.2 35.9L36.3 53.8L40.5 69.2L44.6 82.4L48.7 93.4L52.9 102.5L57 109.8L61.1 115.5L65.3 119.8L69.4 122.9L73.5 124.8L77.7 125.8L81.8 125.9L85.9 125.2L90.1 124L94.2 122.3L98.3 120.2L102.5 117.7L106.6 115.1L110.7 112.3L114.9 109.5L119 106.7L123.1 103.9L127.3 101.3L131.4 98.8L135.5 96.6L139.7 94.5L143.8 92.8L147.9 91.3L152.1 90L156.2 89L160.3 88.3L164.5 87.9L168.6 87.7L172.7 87.7L176.9 87.8L181 88.1L185.1 88.4L189.3 88.8L193.4 89L197.5 89.2L201.7 89.2L205.8 88.8L209.9 88.1L214.1 86.8L218.2 85L222.3 82.4L226.5 79L230.6 74.5L234.7 69L238.9 62.2L243 54L247.1 44.2L251.3 32.6L255.4 19.1"/><path class="ln-2 dash" d="M28.9 20.5L31.2 31.5L33.4 41.8L35.7 51.4L38 60.3L40.3 68.5L42.5 76.1L44.8 82.9L47.1 89.1L49.4 94.6L51.6 99.5L53.9 103.6L56.2 107.1L58.4 109.8L60.7 111.9L63 113.3L65.3 114.1L67.5 114.1L69.8 113.5L72.1 112.2L74.4 110.2L76.6 107.5L78.9 104.1L81.2 100.1L83.5 95.3L85.7 89.9L88 83.8L90.3 77.1L92.5 69.6L94.8 61.5L97.1 52.6L99.4 43.1L101.6 32.9L103.9 22.1"/><path class="ln-dim dash" d="M41.5 72.7L41.5 165"/><path class="ln-dim dash" d="M66.6 114.2L66.6 165"/><circle class="f-1" cx="41.5" cy="72.7" r="5"/><circle class="f-2" cx="66.6" cy="114.2" r="5"/><circle class="f-1" cx="66.6" cy="120.9" r="4"/><text x="39.5" y="181" class="t-mid t-i" data-bi>x</text><text x="66.6" y="181" class="t-mid t-i" data-bi>x + h</text><text x="215.1" y="56.5" class="t-1 t-i" data-bi>F</text><text x="111.6" y="56.5" class="en t-2">model</text><text x="111.6" y="56.5" class="zh t-2">模型</text>
+</svg>
+</div><figcaption><span class="en">Newton’s method replaces the curve by the parabola with the same value, slope and curvature, and jumps to its lowest point. Computed for $F(x)=x^4/4-x^2/2+0.3x+1.2$ from $x=-1.75$.</span><span class="zh">牛頓法以具有相同函數值、斜率與曲率的拋物線取代原曲線，再跳到拋物線的最低點。此圖以 $F(x)=x^4/4-x^2/2+0.3x+1.2$、從 $x=-1.75$ 計算。</span></figcaption></figure>
+<p class="en">On a quadratic the model is exact, so one step suffices. Close to the minimum of a general function the number of correct digits roughly doubles with every step. Far away there is no such promise: where $H$ is not positive definite, the step can lead to a saddle or a maximum.</p>
+<p class="zh">對二次函數而言，模型是精確的，一步就到。對一般函數，在極小值附近，每一步大約會讓正確的位數加倍。離得很遠時則沒有這種保證：若 $H$ 不是正定，這一步可能走向鞍點或極大值。</p>
+<div class="demo" data-demo="calib-descent">
+<p class="demo-fallback en">An interactive figure appears here when JavaScript is available. It compares the path of steepest descent with the single step of Newton’s method on a quadratic.</p>
+<p class="demo-fallback zh">啟用 JavaScript 後，此處會顯示互動圖，在二次函數上比較最陡下降法的路徑與牛頓法的一步。</p>
+</div>
+<h3><span class="en">What makes least squares special</span><span class="zh">最小平方法的特別之處</span></h3>
+<p class="en">For a sum of squares $F=\tfrac12\sum_i f_i^2$ with Jacobian $J_{ij}=\partial f_i/\partial x_j$, differentiate twice:</p>
+<p class="zh">對平方和 $F=\tfrac12\sum_i f_i^2$，令 Jacobian 為 $J_{ij}=\partial f_i/\partial x_j$，微分兩次：</p>
+<div class="eq">$$g=J\T f,\qquad H=J\T J+\sum_i f_i\,\nabla^2f_i\;\approx\;J\T J .$$</div>
+<p class="en">The second term is dropped when the residuals $f_i$ are small, or when the $f_i$ are nearly linear. Both are true near a good calibration. The result is the Gauss–Newton method, which needs first derivatives only. Levenberg and Marquardt added a safety device:</p>
+<p class="zh">當殘差 $f_i$ 很小，或 $f_i$ 接近線性時，可以省略第二項；在良好的校正結果附近，兩者都成立。這就是只需要一階導數的 Gauss–Newton 法。Levenberg 與 Marquardt 又加上一道保險：</p>
+<div class="eq">$$(J\T J+\mu I)\,h=-J\T f .$$</div>
+<p class="en">Large $\mu$ gives a short, careful step along $-g$. Small $\mu$ gives the fast Gauss–Newton step. The method raises $\mu$ when a step fails and lowers it when a step succeeds. Most calibration programs finish with it, refining $K$, all poses and the distortion coefficients together.</p>
+<p class="zh">$\mu$ 大時，會沿 $-g$ 謹慎地走一小步；$\mu$ 小時，則是快速的 Gauss–Newton 步。若某一步失敗就提高 $\mu$，成功則降低。大多數校正程式都以它收尾，同時精修 $K$、所有姿態與畸變係數。</p>
+</section>
+
+<section id="in-practice" data-slides="103-114">
+<h2><span class="en">From two photos to two cameras</span><span class="zh">從兩張照片到兩部相機</span></h2>
+<p class="en">The lecture closes with a complete calibration, and Homework 3 asks you to build one. This section describes the stages and what to check at each of them. The programming is left to you, see the <a href="../assignments/hw3.html">assignment page</a>.</p>
+<p class="zh">課程以一次完整的校正作結，作業 3 則請你自行實作。本節說明各個階段，以及每個階段該檢查什麼。程式由你完成，請見<a href="../assignments/hw3.html">作業頁面</a>。</p>
+<ol class="algo">
+<li><p class="en"><b>Collect pairs.</b> Choose a world origin and axes on the object, measure 3D points, and find the same points in each photo, in the same order. Draw them on the photo with their numbers. Swapped points or swapped $u$ and $v$ are common faults.</p>
+<p class="zh"><b>收集對應點。</b>在物體上選定世界原點與座標軸，量測三維點，並以相同順序在每張照片中找出同樣的點。把點連同編號畫在照片上。點的順序錯誤，或 $u$ 與 $v$ 對調，都是常見的問題。</p></li>
+<li><p class="en"><b>Estimate $P$ for each photo.</b> The photos are independent at this stage. Reproject the points and look at the errors one by one, not only at the mean.</p>
+<p class="zh"><b>為每張照片估計 $P$。</b>在這個階段，各張照片互相獨立。把點重新投影，逐點檢查誤差，不要只看平均值。</p></li>
+<li><p class="en"><b>Split $P$ into $K$, $R$ and $t$.</b> The left $3\times3$ block is the product $K\,R$, an upper triangular matrix times a rotation. If the block is invertible and the sign of $P$ is chosen so that its determinant is positive, such a factorisation exists. It is unique once the diagonal of $K$ is required to be positive.</p>
+<p class="zh"><b>把 $P$ 拆成 $K$、$R$、$t$。</b>左邊的 $3\times3$ 區塊是乘積 $K\,R$，也就是上三角矩陣乘以旋轉矩陣。若這個區塊可逆，並選擇 $P$ 的正負號使其行列式為正，這種分解就存在；再要求 $K$ 的對角線為正，分解便是唯一的。</p></li>
+<li><p class="en"><b>Check the parts.</b> Is $R\,R\T=I$? Is the last entry of $K$ equal to 1 after scaling? Does $K\,[R\mid t]$ reproduce $P$ up to one factor? Are all depths positive?</p>
+<p class="zh"><b>檢查各部分。</b>$R\,R\T=I$ 是否成立？縮放後 $K$ 的最後一個元素是否為 1？$K\,[R\mid t]$ 是否能還原 $P$（相差一個倍數）？所有深度是否為正？</p></li>
+<li><p class="en"><b>Draw the cameras.</b> Plot the centres $C$ and viewing directions together with the object. Do they stand where you stood? Two photos from one camera at one zoom and focus setting share one true $K$, but the two estimates can differ noticeably. With few points on a small target, a longer focal length and a larger distance give almost the same picture, so noise can trade one for the other. A difference alone does not prove an error in the program.</p>
+<p class="zh"><b>畫出相機。</b>把相機中心 $C$、觀看方向與物體畫在一起。它們是否就在你當時站的位置？同一部相機以相同的變焦與對焦拍攝兩張照片時，真正的 $K$ 只有一個，但兩個估計值可能明顯不同。校正物小、點數又少時，焦距較長與距離較遠會得到幾乎相同的影像，雜訊便可能使兩者互相消長。單憑兩個 $K$ 不同，不能斷定程式有錯。</p></li>
+</ol>
+<div class="warn">
+<h4><span class="en">Signs</span><span class="zh">正負號</span></h4>
+<p class="en">$P$ and $-P$ describe the same camera, so signs need attention. Keep the diagonal of $K$ positive. In a right-handed world frame, choose the sign that gives $\det R=+1$. The visible points then have positive depth. If the axes on your object form a left-handed frame, no rotation can connect it to the camera. With positive depths, a matrix with $\det R=-1$ then appears. Swapping $u$ and $v$ has the same effect. Check the axes with your right hand, and the order of $u$ and $v$, before you search for an error in the program.</p>
+<p class="zh">$P$ 與 $-P$ 描述同一部相機，因此必須留意正負號。請讓 $K$ 的對角線保持為正。世界座標系為右手系時，應選擇使 $\det R=+1$ 的符號，此時看得到的點深度為正。若你在物體上設定的座標軸是左手系，任何旋轉都無法把它與相機連結；此時若深度為正，就會出現 $\det R=-1$ 的矩陣。$u$ 與 $v$ 對調也會有同樣的結果。在檢查程式之前，先用右手確認座標軸，並確認 $u$、$v$ 的順序。</p>
+</div>
+<h3><span class="en">Zhang’s method: a flat target, several views</span><span class="zh">Zhang 的方法：平面校正物、多個視角</span></h3>
+<p class="en">An accurate three-dimensional target is hard to make. A flat checkerboard comes out of a printer. One view of a plane is not enough, as you saw. Zhang’s idea is to use several.</p>
+<p class="zh">精確的立體校正物不容易製作，平面棋盤格卻只要印表機就能產生。如你所見，平面只有一個視角並不夠；Zhang 的想法是使用好幾個。</p>
+<p class="en">Put the world plane at $Z=0$. The third column of $R$ then drops out, and the map from the board to the image is a $3\times3$ matrix, a homography, with 8 degrees of freedom. The pose of the board uses 6. The remaining 2 are conditions on $K$. Three views therefore determine all five intrinsic numbers, and two views are enough if the skew is taken as zero. The board must be tilted differently each time: views that are only shifted add nothing. The linear result is then refined with Levenberg–Marquardt, including distortion.</p>
+<p class="zh">令世界平面為 $Z=0$，$R$ 的第三行便會消失，由棋盤到影像的映射成為 $3\times3$ 矩陣，也就是具有 8 個自由度的單應性矩陣（homography）。棋盤的姿態用掉 6 個，剩下的 2 個就是對 $K$ 的條件。因此三個視角可以決定全部五個內部參數；若假設歪斜為零，兩個視角就夠了。每次都必須以不同角度傾斜棋盤，單純平移的視角不會增加資訊。線性解接著以 Levenberg–Marquardt 精修，並納入畸變。</p>
+<ul>
+<li><span class="en">Use 10 to 20 pictures, tilted in different directions, and let the board reach the corners of the image, where distortion is strongest.</span><span class="zh">拍攝 10 到 20 張照片，朝不同方向傾斜，並讓棋盤涵蓋影像的角落，因為那裡的畸變最強。</span></li>
+<li><span class="en">Keep the board flat, keep zoom and focus fixed, and avoid motion blur.</span><span class="zh">保持棋盤平整，固定變焦與對焦，並避免動態模糊。</span></li>
+<li><span class="en">Judge the result by straight lines and by pictures you did not use, not by the RMSE alone.</span><span class="zh">用直線以及未參與校正的照片來判斷結果，不要只看 RMSE。</span></li>
+</ul>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: one point, two cameras</span><span class="zh">計算範例：一個點，兩部相機</span></h2>
+<p class="en">A camera has $f=24$ mm, square pixels of 0.006 mm, no skew and its principal point at $(3000,2000)$. It stands at $C=(1,-4,1.5)$ m and looks horizontally along the world’s $Y$ axis. $Z$ is up. Where does $X_w=(1.5,6,2.5)$ m appear?</p>
+<p class="zh">某相機的 $f=24$ 公釐，像素為邊長 0.006 公釐的正方形，沒有歪斜，主點位於 $(3000,2000)$。它位在 $C=(1,-4,1.5)$ 公尺處，沿世界座標的 $Y$ 軸水平觀看，$Z$ 軸朝上。點 $X_w=(1.5,6,2.5)$ 公尺會出現在哪裡？</p>
+<ol class="algo">
+<li><p class="en"><b>Rotation.</b> The camera’s $x$ axis is the world’s $X$. Its $y$ axis points down, $-Z$. Its $z$ axis is the world’s $Y$. These are the rows of $R$.</p>
+<p class="zh"><b>旋轉。</b>相機的 $x$ 軸就是世界的 $X$ 軸，$y$ 軸朝下，即 $-Z$，$z$ 軸則是世界的 $Y$ 軸。它們就是 $R$ 的各列。</p>
+<div class="eq">$$R=\begin{bmatrix}1&amp;0&amp;0\\0&amp;0&amp;-1\\0&amp;1&amp;0\end{bmatrix},\qquad t=-R\,C=\begin{bmatrix}-1\\1.5\\4\end{bmatrix}.$$</div></li>
+<li><p class="en"><b>Camera coordinates.</b> $X_w-C=(0.5,10,1)$, so $X_c=R\,(X_w-C)=(0.5,-1,10)$ m: half a metre to the right, one metre up, ten metres ahead.</p>
+<p class="zh"><b>相機座標。</b>$X_w-C=(0.5,10,1)$，因此 $X_c=R\,(X_w-C)=(0.5,-1,10)$ 公尺：右方半公尺、上方一公尺、前方十公尺。</p></li>
+<li><p class="en"><b>Image plane.</b> $x=24\times0.5/10=1.2$ mm and $y=24\times(-1)/10=-2.4$ mm.</p>
+<p class="zh"><b>影像平面。</b>$x=24\times0.5/10=1.2$ 公釐，$y=24\times(-1)/10=-2.4$ 公釐。</p></li>
+<li><p class="en"><b>Pixels.</b> $u=1.2/0.006+3000=3200$ and $v=-2.4/0.006+2000=1600$.</p>
+<p class="zh"><b>像素。</b>$u=1.2/0.006+3000=3200$，$v=-2.4/0.006+2000=1600$。</p></li>
+</ol>
+<p class="en">Now the same in one product. With $f_u=f_v=24/0.006=4000$,</p>
+<p class="zh">現在用一次矩陣乘法得到同樣的結果。由 $f_u=f_v=24/0.006=4000$，</p>
+<div class="eq">$$P=K\,[R\mid t]=\begin{bmatrix}4000&amp;3000&amp;0&amp;8000\\0&amp;2000&amp;-4000&amp;14000\\0&amp;1&amp;0&amp;4\end{bmatrix},\qquad P\begin{bmatrix}1.5\\6\\2.5\\1\end{bmatrix}=\begin{bmatrix}32000\\16000\\10\end{bmatrix}\simeq\begin{bmatrix}3200\\1600\\1\end{bmatrix}.$$</div>
+<p class="en">The third component is 10, the depth in metres. This holds because the third row of $P$ is $(r_3\T,t_3)$ with $\norm{r_3}=1$.</p>
+<p class="zh">第三個分量是 10，也就是以公尺計的深度。這是因為 $P$ 的第三列為 $(r_3\T,t_3)$，且 $\norm{r_3}=1$。</p>
+<p class="en"><b>A second camera</b> of the same type stands 0.25 m to the right, with the same orientation. It sees the point at $(3100,1600)$. The disparity is 100 pixels, and the depth comes back:</p>
+<p class="zh"><b>第二部相機</b>型號與方向都相同，位於右側 0.25 公尺處，看到該點在 $(3100,1600)$。視差為 100 像素，深度便能求回：</p>
+<div class="eq">$$Z=\frac{f_uB}{d}=\frac{4000\times0.25}{100}=10\ \mathrm{m},\qquad \Delta Z\approx\frac{Z^2}{f_uB}\,\Delta d=\frac{100}{1000}\times0.5=0.05\ \mathrm{m}$$</div>
+<p class="en">for a matching error of half a pixel. At 20 m the disparity is 50 pixels and the same matching error costs 0.2 m, four times as much.</p>
+<p class="zh">這是比對誤差為半個像素時的結果。在 20 公尺處，視差為 50 像素，同樣的比對誤差會造成 0.2 公尺的誤差，是原來的四倍。</p>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">Which triple describes the same image point as $(4,-2,2)$?</p>
+<p class="zh">哪一組數字與 $(4,-2,2)$ 描述同一個影像點？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">$(4,-2,1)$</span><span class="zh">$(4,-2,1)$</span></div><div class="why"><span class="en">This is the point $(4,-2)$. The given triple is $(2,-1)$.</span><span class="zh">這是點 $(4,-2)$，而題目中的是 $(2,-1)$。</span></div></li>
+<li><div class="opt"><span class="en">$(2,-1,2)$</span><span class="zh">$(2,-1,2)$</span></div><div class="why"><span class="en">All three numbers must be multiplied by the same factor. Here the last one was left alone.</span><span class="zh">三個數字必須乘上相同的倍數，這裡卻沒有改變最後一個。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$(-6,3,-3)$</span><span class="zh">$(-6,3,-3)$</span></div><div class="why"><span class="en">The factor is $-1.5$. Dividing by the last entry gives $(2,-1)$ in both cases.</span><span class="zh">倍數為 $-1.5$。除以最後一個元素後，兩者都得到 $(2,-1)$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">A data set gives $R=\begin{bmatrix}0&amp;1&amp;0\\0&amp;0&amp;-1\\-1&amp;0&amp;0\end{bmatrix}$ and $t=(1,2,5)\T$ for $X_c=RX_w+t$. Where is the camera?</p>
+<p class="zh">某資料集給出 $R=\begin{bmatrix}0&amp;1&amp;0\\0&amp;0&amp;-1\\-1&amp;0&amp;0\end{bmatrix}$ 與 $t=(1,2,5)\T$，且 $X_c=RX_w+t$。相機在哪裡？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">At $(5,-1,2)$</span><span class="zh">在 $(5,-1,2)$</span></div><div class="why"><span class="en">$C=-R\T t$. Test it: $R\,C=(-1,-2,-5)$, and adding $t$ gives zero.</span><span class="zh">$C=-R\T t$。驗算：$R\,C=(-1,-2,-5)$，加上 $t$ 正好為零。</span></div></li>
+<li><div class="opt"><span class="en">At $(1,2,5)$</span><span class="zh">在 $(1,2,5)$</span></div><div class="why"><span class="en">That is $t$, the position of the world origin seen from the camera.</span><span class="zh">這是 $t$，也就是從相機看到的世界原點位置。</span></div></li>
+<li><div class="opt"><span class="en">At $(-1,-2,-5)$</span><span class="zh">在 $(-1,-2,-5)$</span></div><div class="why"><span class="en">Changing the sign is not enough. The vector must also be turned into world directions.</span><span class="zh">只改變正負號並不夠，還必須把向量轉回世界座標的方向。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">You resize an image to half its width and height. What is the new $K$?</p>
+<p class="zh">你把影像的寬與高都縮為一半，新的 $K$ 是什麼？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The same, because the lens has not changed</span><span class="zh">不變，因為鏡頭沒有改變</span></div><div class="why"><span class="en">$K$ is measured in pixels, and the pixels are now twice as large.</span><span class="zh">$K$ 以像素為單位，而現在的像素變成兩倍大。</span></div></li>
+<li><div class="opt"><span class="en">Only $f_u$ and $f_v$ are halved</span><span class="zh">只有 $f_u$ 與 $f_v$ 減半</span></div><div class="why"><span class="en">The principal point is a pixel position as well. It would now lie at the lower right corner.</span><span class="zh">主點同樣是像素位置。若不修改，它會落在影像右下角。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$f_u,f_v,u_0,v_0$ are halved</span><span class="zh">$f_u,f_v,u_0,v_0$ 都減半</span></div><div class="why"><span class="en">Every pixel coordinate is divided by two, so the first two rows of $K$ are too.</span><span class="zh">每個像素座標都除以二，因此 $K$ 的前兩列也除以二。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q"><p class="en">The camera moves one metre to the left without turning. Which numbers change?</p>
+<p class="zh">相機向左移動一公尺，沒有轉動。哪些數字會改變？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">$K$ and $t$</span><span class="zh">$K$ 與 $t$</span></div><div class="why"><span class="en">$K$ describes the camera itself. Walking does not change it.</span><span class="zh">$K$ 描述相機本身，走動不會改變它。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$t$ and $C$ only</span><span class="zh">只有 $t$ 與 $C$</span></div><div class="why"><span class="en">$R$ and $K$ stay. In the image, near points shift more than distant ones.</span><span class="zh">$R$ 與 $K$ 不變。在影像中，近處的點移動得比遠處多。</span></div></li>
+<li><div class="opt"><span class="en">$R$ and $t$</span><span class="zh">$R$ 與 $t$</span></div><div class="why"><span class="en">$R$ holds the directions of the camera axes. These have not changed.</span><span class="zh">$R$ 記錄相機各軸的方向，而這些方向並未改變。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">You calibrate with 200 very precise corners of one checkerboard photo, using the DLT for $P$. What happens?</p>
+<p class="zh">你用一張棋盤格照片中 200 個非常精確的角點，以 DLT 估計 $P$。會發生什麼事？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The result is excellent, since 200 is far more than 6</span><span class="zh">結果非常好，因為 200 遠多於 6</span></div><div class="why"><span class="en">The count is not the only condition. All points lie in one plane.</span><span class="zh">數量不是唯一的條件。所有點都在同一平面上。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$P$ is not determined, because all points lie in one plane</span><span class="zh">無法決定 $P$，因為所有點都在同一平面上</span></div><div class="why"><span class="en">One direction of space is never tested. A plane can be used only with several views, as in Zhang’s method.</span><span class="zh">空間中有一個方向完全沒有被測試到。要使用平面，就必須像 Zhang 的方法一樣使用多個視角。</span></div></li>
+<li><div class="opt"><span class="en">The result is good only after normalisation</span><span class="zh">正規化之後結果才會好</span></div><div class="why"><span class="en">Normalisation improves the numbers, but it cannot add missing information.</span><span class="zh">正規化能改善數值，卻無法補上缺少的資訊。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">A stereo camera measures a wall at 4 m with an error of 2 cm. What error do you expect at 12 m?</p>
+<p class="zh">某立體相機量測 4 公尺處的牆面，誤差為 2 公分。在 12 公尺處，預期誤差是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">2 cm</span><span class="zh">2 公分</span></div><div class="why"><span class="en">The pixel error stays the same, but each pixel covers much more depth.</span><span class="zh">像素誤差相同，但每個像素涵蓋的深度範圍大得多。</span></div></li>
+<li><div class="opt"><span class="en">6 cm</span><span class="zh">6 公分</span></div><div class="why"><span class="en">That would be linear growth. $\Delta Z$ contains $Z^2$.</span><span class="zh">那是線性成長，但 $\Delta Z$ 含有 $Z^2$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">18 cm</span><span class="zh">18 公分</span></div><div class="why"><span class="en">Three times the distance gives nine times the error.</span><span class="zh">距離變為三倍，誤差變為九倍。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">Why is lens distortion not part of $K$?</p>
+<p class="zh">為什麼鏡頭畸變不屬於 $K$？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Because it is always negligible</span><span class="zh">因為它一定可以忽略</span></div><div class="why"><span class="en">In wide-angle photos it can reach many pixels.</span><span class="zh">在廣角照片中，它可以達到許多像素。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Because it bends lines, and no matrix can do that</span><span class="zh">因為它會讓直線彎曲，而矩陣做不到</span></div><div class="why"><span class="en">In homogeneous coordinates an invertible $3\times3$ matrix maps every line to a line. The distortion polynomial does not.</span><span class="zh">在齊次座標中，可逆的 $3\times3$ 矩陣會把每條直線映射成直線，畸變多項式則不會。</span></div></li>
+<li><div class="opt"><span class="en">Because it depends on the position of the camera</span><span class="zh">因為它取決於相機的位置</span></div><div class="why"><span class="en">It belongs to the lens and stays the same when the camera moves.</span><span class="zh">它屬於鏡頭，相機移動時並不會改變。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">Newton’s method starts far from the minimum of $F(x)=\tfrac12x\T Ax-b\T x$, with $A$ positive definite and eigenvalues 1 and 1000. How many steps does it need?</p>
+<p class="zh">令 $F(x)=\tfrac12x\T Ax-b\T x$，$A$ 為正定，特徵值為 1 與 1000。牛頓法從離極小值很遠的地方出發，需要幾步？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">One</span><span class="zh">一步</span></div><div class="why"><span class="en">The local model of a quadratic is the function itself, so the first jump lands on the minimum.</span><span class="zh">二次函數的局部模型就是函數本身，因此第一次跳躍就落在極小值。</span></div></li>
+<li><div class="opt"><span class="en">About a thousand</span><span class="zh">大約一千步</span></div><div class="why"><span class="en">The eigenvalue ratio slows steepest descent. Newton divides by the curvature in each direction.</span><span class="zh">特徵值的比值會拖慢最陡下降法；牛頓法則在每個方向除以各自的曲率。</span></div></li>
+<li><div class="opt"><span class="en">It may diverge</span><span class="zh">可能會發散</span></div><div class="why"><span class="en">That can happen for functions that are not quadratic.</span><span class="zh">這可能發生在非二次函數上。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q9" data-multi>
+<div class="quiz-q"><p class="en">Which statements about a very small RMSE on the calibration points are true?</p>
+<p class="zh">關於校正點上非常小的 RMSE，哪些敘述正確？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">With 6 points it is expected, whatever the quality of the camera estimate</span><span class="zh">只有 6 個點時，這是預期中的結果，與相機估計的品質無關</span></div><div class="why"><span class="en">Twelve equations and eleven unknowns leave almost nothing over, so noise is absorbed by the parameters.</span><span class="zh">十二個方程式對十一個未知數，幾乎沒有剩餘，雜訊因此被參數吸收。</span></div></li>
+<li><div class="opt"><span class="en">It proves that $K$ is correct</span><span class="zh">它證明 $K$ 是正確的</span></div><div class="why"><span class="en">Different combinations of $K$, $R$ and $t$ can fit the same few points almost equally well.</span><span class="zh">不同的 $K$、$R$、$t$ 組合，可能與同樣的少數幾個點吻合得幾乎一樣好。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Points that were not used for the estimate are a better test</span><span class="zh">沒有用於估計的點是更好的測試</span></div><div class="why"><span class="en">They show how the camera behaves where nothing was adjusted to fit.</span><span class="zh">它們顯示相機在未經調整的位置表現如何。</span></div></li>
+<li><div class="opt"><span class="en">It means that the picture has no distortion</span><span class="zh">它表示影像沒有畸變</span></div><div class="why"><span class="en">If all points lie near the image centre, distortion stays unnoticed.</span><span class="zh">若所有點都靠近影像中心，畸變就不會被察覺。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q10">
+<div class="quiz-q"><p class="en">How many degrees of freedom does $P=K[R\mid t]$ have if the skew is zero and the pixels are square?</p>
+<p class="zh">若歪斜為零且像素為正方形，$P=K[R\mid t]$ 有幾個自由度？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">12</span><span class="zh">12</span></div><div class="why"><span class="en">That is the number of entries. A common factor does not matter, and $K$ is restricted.</span><span class="zh">那是元素的個數。共同倍數沒有影響，而且 $K$ 受到限制。</span></div></li>
+<li><div class="opt"><span class="en">11</span><span class="zh">11</span></div><div class="why"><span class="en">This holds for a general $K$ with five free numbers.</span><span class="zh">這適用於具有五個可調數字的一般 $K$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">9</span><span class="zh">9</span></div><div class="why"><span class="en">Three for $K$, three for $R$ and three for $t$.</span><span class="zh">$K$ 三個、$R$ 三個、$t$ 三個。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">A camera maps a world point to a pixel by $x\simeq P\,X$ with $P=K\,[R\mid t]$. $K$ says what camera it is, $R$ and $t$ say where it is.</span><span class="zh">相機以 $x\simeq P\,X$ 把世界點映射到像素，其中 $P=K\,[R\mid t]$。$K$ 說明是什麼相機，$R$ 與 $t$ 說明相機在哪裡。</span></li>
+<li><span class="en">Homogeneous coordinates turn translation and the division by depth into matrix products. Vectors that differ by a factor are equal.</span><span class="zh">齊次座標把平移與除以深度都變成矩陣乘法。只相差一個倍數的向量視為相等。</span></li>
+<li><span class="en">The camera centre is $C=-R\T t$, not $t$.</span><span class="zh">相機中心是 $C=-R\T t$，不是 $t$。</span></li>
+<li><span class="en">One pixel fixes a ray, not a point. A second camera gives $Z=fB/d$, with an error that grows with $Z^2$.</span><span class="zh">一個像素只決定一條視線，而不是一個點。第二部相機給出 $Z=fB/d$，誤差隨 $Z^2$ 增加。</span></li>
+<li><span class="en">Lens distortion bends lines and needs its own polynomial, applied before $K$.</span><span class="zh">鏡頭畸變會讓直線彎曲，需要另外的多項式，並在乘上 $K$ 之前套用。</span></li>
+<li><span class="en">The DLT finds $P$ from at least six points that do not lie in one plane. It is linear but minimises an algebraic error.</span><span class="zh">DLT 由至少六個不共面的點求出 $P$。它是線性的，但最小化的是代數誤差。</span></li>
+<li><span class="en">Gaussian noise leads to the sum of squared reprojection errors. It is minimised iteratively, starting from the linear result.</span><span class="zh">高斯雜訊的假設導出重投影誤差的平方和，並從線性解出發，以迭代方式最小化。</span></li>
+<li><span class="en">Test a calibration with points that were not used to compute it.</span><span class="zh">請用沒有參與計算的點來測試校正結果。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Camera calibration</th><td data-bi lang="zh-Hant">相機校正</td><td><span class="en">Finding the parameters that map world points to pixels.</span><span class="zh">求出把世界點映射到像素的各項參數。</span></td></tr>
+<tr><th scope="row" data-bi>Intrinsic parameters</th><td data-bi lang="zh-Hant">內部參數</td><td><span class="en">Focal length, principal point, skew and pixel shape, collected in $K$.</span><span class="zh">焦距、主點、歪斜與像素形狀，集中在 $K$ 中。</span></td></tr>
+<tr><th scope="row" data-bi>Extrinsic parameters</th><td data-bi lang="zh-Hant">外部參數</td><td><span class="en">Rotation $R$ and translation $t$ from world to camera.</span><span class="zh">由世界座標到相機座標的旋轉 $R$ 與平移 $t$。</span></td></tr>
+<tr><th scope="row" data-bi>Projection matrix</th><td data-bi lang="zh-Hant">投影矩陣</td><td><span class="en">$P=K[R\mid t]$, size $3\times4$, 11 degrees of freedom.</span><span class="zh">$P=K[R\mid t]$，大小 $3\times4$，11 個自由度。</span></td></tr>
+<tr><th scope="row" data-bi>Homogeneous coordinates</th><td data-bi lang="zh-Hant">齊次座標</td><td><span class="en">Coordinates with one extra entry, equal up to a common factor.</span><span class="zh">多加一個元素的座標，相差共同倍數時視為相等。</span></td></tr>
+<tr><th scope="row" data-bi>Principal point</th><td data-bi lang="zh-Hant">主點</td><td><span class="en">Where the principal axis meets the image plane.</span><span class="zh">主軸與影像平面的交點。</span></td></tr>
+<tr><th scope="row" data-bi>Skew</th><td data-bi lang="zh-Hant">歪斜</td><td><span class="en">Deviation of the pixel axes from a right angle.</span><span class="zh">像素軸偏離直角的程度。</span></td></tr>
+<tr><th scope="row" data-bi>Degrees of freedom</th><td data-bi lang="zh-Hant">自由度</td><td><span class="en">Number of values that can be chosen independently.</span><span class="zh">可以獨立選取的數值個數。</span></td></tr>
+<tr><th scope="row" data-bi>Baseline</th><td data-bi lang="zh-Hant">基線</td><td><span class="en">Distance between the two camera centres.</span><span class="zh">兩個相機中心之間的距離。</span></td></tr>
+<tr><th scope="row" data-bi>Disparity</th><td data-bi lang="zh-Hant">視差</td><td><span class="en">Difference of the image positions of one point in two views.</span><span class="zh">同一點在兩個視角中影像位置的差。</span></td></tr>
+<tr><th scope="row" data-bi>Triangulation</th><td data-bi lang="zh-Hant">三角測量</td><td><span class="en">Finding a point from two or more viewing rays.</span><span class="zh">由兩條以上的視線求出點的位置。</span></td></tr>
+<tr><th scope="row" data-bi>Radial distortion</th><td data-bi lang="zh-Hant">徑向畸變</td><td><span class="en">Displacement along the radius: barrel or pincushion.</span><span class="zh">沿半徑方向的位移，分為桶狀與枕狀。</span></td></tr>
+<tr><th scope="row" data-bi>Tangential distortion</th><td data-bi lang="zh-Hant">切向畸變</td><td><span class="en">Smaller effect of lens elements that are not centred.</span><span class="zh">鏡片未對準中心所造成的較小效應。</span></td></tr>
+<tr><th scope="row" data-bi>Vignetting</th><td data-bi lang="zh-Hant">暗角</td><td><span class="en">Loss of brightness towards the image corners.</span><span class="zh">亮度往影像角落遞減。</span></td></tr>
+<tr><th scope="row" data-bi>Direct linear transform (DLT)</th><td data-bi lang="zh-Hant">直接線性轉換</td><td><span class="en">Linear estimation of $P$ from point pairs.</span><span class="zh">由對應點以線性方法估計 $P$。</span></td></tr>
+<tr><th scope="row" data-bi>Reprojection error</th><td data-bi lang="zh-Hant">重投影誤差</td><td><span class="en">Distance between a measured and a predicted image point.</span><span class="zh">量測影像點與預測影像點之間的距離。</span></td></tr>
+<tr><th scope="row" data-bi>Homography</th><td data-bi lang="zh-Hant">單應性</td><td><span class="en">Invertible $3\times3$ map between two planes.</span><span class="zh">兩個平面之間可逆的 $3\times3$ 映射。</span></td></tr>
+<tr><th scope="row" data-bi>Steepest descent</th><td data-bi lang="zh-Hant">最陡下降法</td><td><span class="en">Steps against the gradient.</span><span class="zh">沿梯度反方向前進。</span></td></tr>
+<tr><th scope="row" data-bi>Newton’s method</th><td data-bi lang="zh-Hant">牛頓法</td><td><span class="en">Jump to the minimum of the local quadratic model.</span><span class="zh">跳到局部二次模型的最小值。</span></td></tr>
+</tbody>
+</table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>C. Wheatstone. Contributions to the Physiology of Vision. Part the First. Philosophical Transactions of the Royal Society 128:371–394, 1838. <a href="https://doi.org/10.1098/rstl.1838.0019">doi:10.1098/rstl.1838.0019</a></li>
+<li>A. E. Conrady. Decentred Lens-Systems. Monthly Notices of the Royal Astronomical Society 79(5):384–390, 1919. <a href="https://doi.org/10.1093/mnras/79.5.384">doi:10.1093/mnras/79.5.384</a></li>
+<li>D. C. Brown. Close-Range Camera Calibration. Photogrammetric Engineering 37(8), 1971.</li>
+<li>Y. I. Abdel-Aziz and H. M. Karara. Direct Linear Transformation from Comparator Coordinates into Object Space Coordinates in Close-Range Photogrammetry. 1971, reprinted in Photogrammetric Engineering &amp; Remote Sensing 81(2):103–107, 2015. <a href="https://doi.org/10.14358/PERS.81.2.103">doi:10.14358/PERS.81.2.103</a></li>
+<li>R. Y. Tsai. A Versatile Camera Calibration Technique for High-Accuracy 3D Machine Vision Metrology Using Off-the-Shelf TV Cameras and Lenses. IEEE Journal on Robotics and Automation 3(4):323–344, 1987. <a href="https://doi.org/10.1109/JRA.1987.1087109">doi:10.1109/JRA.1987.1087109</a></li>
+<li>R. I. Hartley. In Defense of the Eight-Point Algorithm. IEEE TPAMI 19(6):580–593, 1997. <a href="https://doi.org/10.1109/34.601246">doi:10.1109/34.601246</a></li>
+<li>Z. Zhang. A Flexible New Technique for Camera Calibration. IEEE TPAMI 22(11):1330–1334, 2000. <a href="https://doi.org/10.1109/34.888718">doi:10.1109/34.888718</a></li>
+<li>R. Hartley and A. Zisserman. Multiple View Geometry in Computer Vision, 2nd edition. Cambridge University Press, 2004. <a href="https://doi.org/10.1017/CBO9780511811685">doi:10.1017/CBO9780511811685</a></li>
+<li>K. Levenberg. A Method for the Solution of Certain Non-Linear Problems in Least Squares. Quarterly of Applied Mathematics 2(2):164–168, 1944. <a href="https://doi.org/10.1090/qam/10666">doi:10.1090/qam/10666</a></li>
+<li>D. W. Marquardt. An Algorithm for Least-Squares Estimation of Nonlinear Parameters. Journal of the Society for Industrial and Applied Mathematics 11(2):431–441, 1963. <a href="https://doi.org/10.1137/0111030">doi:10.1137/0111030</a></li>
+<li>K. Madsen, H. B. Nielsen and O. Tingleff. Methods for Non-Linear Least Squares Problems, 2nd edition. Technical University of Denmark, 2004. <a href="https://www2.imm.dtu.dk/pubdb/edoc/imm3215.pdf">imm3215.pdf</a></li>
+<li>J. R. Shewchuk. An Introduction to the Conjugate Gradient Method Without the Agonizing Pain. Carnegie Mellon University, 1994 (source of the quadratic example).</li>
+<li>B. Timney and K. Keil. Local and global stereopsis in the horse. Vision Research 39(10):1861–1867, 1999. <a href="https://doi.org/10.1016/S0042-6989(98)00276-4">doi:10.1016/S0042-6989(98)00276-4</a></li>
+<li>J. L. Schönberger and J.-M. Frahm. Structure-from-Motion Revisited. CVPR, 2016. <a href="https://doi.org/10.1109/CVPR.2016.445">doi:10.1109/CVPR.2016.445</a></li>
+<li>B. Mildenhall et al. NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis. ECCV, 2020. <a href="https://arxiv.org/abs/2003.08934">arXiv:2003.08934</a></li>
+</ul>
+<p class="en">This page follows lecture 07, Camera Calibration. All figures were drawn for this site, and all data in the interactive figures are synthetic.</p>
+<p class="zh">本頁依講義 07「Camera Calibration」編寫，所有圖片皆為本網站重新繪製，互動圖中的資料均為合成。</p>
+</section>
+
+</main>
+</body>
+</html>
