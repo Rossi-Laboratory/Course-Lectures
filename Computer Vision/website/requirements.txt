@@ -1,0 +1,28 @@
+# Python packages for the code in the chapters and for homework 1-4.
+# The website itself needs none of them: it runs in any modern browser.
+#
+#   python -m venv .venv
+#   .venv\Scripts\activate          (Windows)
+#   source .venv/bin/activate       (macOS / Linux)
+#   pip install -r requirements.txt
+#
+# Python 3.11 or newer.
+
+# Chapters and all homework
+numpy>=2.0,<3
+scipy>=1.13,<2
+matplotlib>=3.9
+opencv-python>=4.10
+scikit-image>=0.24
+
+# Homework 1: image sensing pipeline
+colour-science>=0.4.6
+colour-demosaicing>=0.2.6
+
+# Homework 4: semantic segmentation.
+# For an NVIDIA GPU, install these two first with the command from https://pytorch.org/get-started/locally/
+torch>=2.4
+torchvision>=0.19
+
+# Notebooks (.ipynb)
+jupyter>=1.1
