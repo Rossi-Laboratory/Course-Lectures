@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="GAN 的原理｜生成式人工智慧">GANs: Principles | Generative AI</title>
+<meta name="description" content="The two-player game and its optimal discriminator, why GAN training fails, f-GAN, LSGAN, EBGAN, WGAN and other variants, with six interactive figures and a tiny GAN trained in the browser." data-zh-content="雙人賽局與最佳判別器、GAN 訓練為何失敗，以及 f-GAN、LSGAN、EBGAN、WGAN 等變體，附六個互動圖與在瀏覽器中訓練的小型 GAN。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/04-gan-principles.js"></script>
+</head>
+<body data-page="04-gan-principles">
+<main id="main" style="--ch:4">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 4</span><span class="zh">第 4 章</span></p>
+<h1><span class="en">GANs: Principles</span><span class="zh">GAN 的原理</span></h1>
+<p class="en lead">Instead of writing down a probability for every image, let a second network judge whether an image looks real, and train the first one to pass. This chapter derives what that game optimises, shows with a small GAN in your browser why it often fails, and places the well-known variants by the one thing each of them changes.</p>
+<p class="zh lead">與其替每張影像寫出機率，不如讓第二個網路判斷影像像不像真的，再訓練第一個網路通過考驗。本章推導這場賽局究竟在最佳化什麼，用瀏覽器裡的小型 GAN 展示它為什麼常常失敗，並以「各自改了哪一件事」來定位幾個著名的變體。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Derive the optimal discriminator and show that the generator then minimises the Jensen–Shannon divergence.</span><span class="zh">推導最佳判別器，並證明此時生成器最小化的是 Jensen–Shannon 散度。</span></li>
+<li><span class="en">Explain why generators are trained to raise $\log D(G(z))$ and what this changes.</span><span class="zh">說明訓練生成器時為什麼改為提高 $\log D(G(z))$，以及這樣做改變了什麼。</span></li>
+<li><span class="en">Tell apart vanishing gradients, non-convergence and mode collapse, and name a remedy for each.</span><span class="zh">分辨梯度消失、不收斂與模式崩塌，並各舉出一種對策。</span></li>
+<li><span class="en">Turn any f-divergence into a GAN objective with the Fenchel conjugate.</span><span class="zh">利用 Fenchel 共軛，把任何 f-散度變成 GAN 的目標函數。</span></li>
+<li><span class="en">Explain what the Wasserstein distance measures, why the critic must be 1-Lipschitz, and how clipping and the gradient penalty try to achieve it.</span><span class="zh">說明 Wasserstein 距離衡量什麼、評論器為什麼必須是 1-Lipschitz，以及權重裁剪與梯度懲罰如何達成這個限制。</span></li>
+<li><span class="en">Place EBGAN, LSGAN, InfoGAN, BiGAN, Triple-GAN and VAE-GAN by what each one changes.</span><span class="zh">依照改動之處，定位 EBGAN、LSGAN、InfoGAN、BiGAN、Triple-GAN 與 VAE-GAN。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Expectation, the chain rule, binary cross-entropy, and the <a href="03-autoencoder.html#kl-direction">two directions of the KL divergence</a> from Chapter 3.</p>
+<p class="zh"><b>先備知識</b>期望值、連鎖律、二元交叉熵，以及第 3 章的 <a href="03-autoencoder.html#kl-direction">KL 散度的兩個方向</a>。</p></div>
+<div><p class="en"><b>Used later</b>Image translation with GANs: <a href="05-gan-applications.html">Chapter 5</a>. Assignment: <a href="../assignments/hw2.html">HW2</a>.</p>
+<p class="zh"><b>後續應用</b>以 GAN 進行影像轉換：<a href="05-gan-applications.html">第 5 章</a>。作業：<a href="../assignments/hw2.html">HW2</a>。</p></div>
+</div>
+</section>
+
+<section id="two-networks" data-slides="3-7,9-13">
+<h2><span class="en">Two networks with opposite goals</span><span class="zh">目標相反的兩個網路</span></h2>
+<p class="en">A generative model learns the distribution from which the training data was drawn, so that it can produce new examples. The VAE of <a href="03-autoencoder.html">Chapter 3</a> does this by building a probability model and maximising a bound on the likelihood. The price was blurred images, because the loss compares pixels. Can we ask directly for images that <i>look real</i>?</p>
+<p class="zh">生成模型學習訓練資料背後的分布，以便產生新的例子。<a href="03-autoencoder.html">第 3 章</a>的 VAE 為此建立機率模型，並最大化概似的下界，代價是影像模糊，因為它的損失是在比較像素。我們能不能直接要求影像「看起來像真的」？</p>
+<p class="en">Nobody can write “looks real” as a formula. The idea of Goodfellow and others (2014) is to learn that judgement as well. The name says it all:</p>
+<p class="zh">沒有人能把「看起來像真的」寫成公式。Goodfellow 等人（2014）的想法是：連這個判斷也用學的。名稱本身就說明了一切：</p>
+<ul>
+<li><span class="en"><b>Generative:</b> the goal is to produce new data.</span><span class="zh"><b>生成式</b>（generative）：目標是產生新的資料。</span></li>
+<li><span class="en"><b>Adversarial:</b> two players are trained against each other.</span><span class="zh"><b>對抗</b>（adversarial）：兩位玩家在互相競爭中訓練。</span></li>
+<li><span class="en"><b>Networks:</b> both players are neural networks, trained by gradients.</span><span class="zh"><b>網路</b>（networks）：兩位玩家都是神經網路，以梯度訓練。</span></li>
+</ul>
+<p class="en">The <b>generator</b> $G$ turns a random vector $z$, drawn from a simple prior $p(z)$, into a data point $G(z)$. The <b>discriminator</b> $D$ receives a data point and returns the probability that it is <b>real</b>, a number between 0 and 1.</p>
+<p class="zh"><b>生成器</b>（generator）$G$ 把取自簡單先驗 $p(z)$ 的隨機向量 $z$ 變成一筆資料 $G(z)$。<b>判別器</b>（discriminator）$D$ 接收一筆資料，輸出它是<b>真實</b>資料的機率，介於 0 與 1 之間。</p>
+<figure class="fig" id="fig-game"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 730 232" role="img" aria-label="A GAN: noise enters the generator, the discriminator sees fake and real data and returns a probability" data-zh-aria-label="GAN：雜訊進入生成器，判別器看到假資料與真實資料並輸出機率">
+<rect class="s-a box" x="20" y="44" width="70" height="44" rx="3"/><text x="55" y="71" class="t-i t-mid t-lg" data-bi>z</text><text x="55" y="108" class="en t-mid t-dim t-sm">random noise</text><text x="55" y="108" class="zh t-mid t-dim t-sm">隨機雜訊</text><path class="ln" d="M94 66L146 66M140.1 63.3L146 66L140.1 68.7"/><rect class="s-2 box" x="150" y="40" width="130" height="52" rx="3"/><text x="215" y="71" class="en t-mid t-b">Generator G</text><text x="215" y="71" class="zh t-mid t-b">生成器 G</text><path class="ln" d="M284 66L346 66M340.1 63.3L346 66L340.1 68.7"/><rect class="s-2 box" x="350" y="44" width="90" height="44" rx="3"/><text x="395" y="71" class="t-i t-mid t-lg" data-bi>G(z)</text><text x="395" y="108" class="en t-mid t-2 t-sm">fake data</text><text x="395" y="108" class="zh t-mid t-2 t-sm">假資料</text><rect class="s-1 box" x="350" y="156" width="90" height="44" rx="3"/><text x="395" y="183" class="t-i t-mid t-lg" data-bi>x</text><text x="395" y="220" class="en t-mid t-1 t-sm">real data</text><text x="395" y="220" class="zh t-mid t-1 t-sm">真實資料</text><path class="ln" d="M444 72L506 112M502.4 106.6L506 112L499.6 111"/><path class="ln" d="M444 174L506 140M499.5 140.5L506 140L502.1 145.2"/><rect class="s-3 box" x="510" y="98" width="130" height="56" rx="3"/><text x="575" y="131" class="en t-mid t-b">Discriminator D</text><text x="575" y="131" class="zh t-mid t-b">判別器 D</text><path class="ln" d="M644 126L690 126M684.1 123.3L690 126L684.1 128.7"/><text x="706" y="122" class="t-i t-mid t-lg" data-bi>D</text><text x="706" y="140" class="t-mid t-sm" data-bi>0…1</text><path class="ln-2 dash" d="M575 94V18H215V36M212.3 30L215 36L217.7 30"/><text x="395" y="12" class="en t-mid t-2 t-sm">to G: how to raise D(G(z))</text><text x="395" y="12" class="zh t-mid t-2 t-sm">給 G：如何提高 D(G(z))</text><path class="ln-3 dash" d="M706 148V206H575V158M572.3 164L575 158L577.7 164"/><text x="640" y="224" class="en t-mid t-3 t-sm">to D: real or fake?</text><text x="640" y="224" class="zh t-mid t-3 t-sm">給 D：是真是假？</text>
+</svg>
+</div><figcaption><span class="en">A GAN during training. Dashed: the two learning signals. The generator never sees a real example; everything it knows about the data arrives through D.</span><span class="zh">訓練中的 GAN。虛線是兩個學習訊號。生成器從未看過真實資料，它對資料的一切認識都來自 D。</span></figcaption></figure>
+<h3><span class="en">Which one is trained first?</span><span class="zh">先訓練哪一個？</span></h3>
+<p class="en">The discriminator. It is an ordinary binary classifier, and its training set costs nothing: the class “real” is the training data, and the class “fake” comes from the generator as it is now. Until $D$ can tell the two apart, its advice to $G$ is worthless.</p>
+<p class="zh">先訓練判別器。它就是普通的二元分類器，而且訓練集不需額外成本：「真」類別是訓練資料，「假」類別由目前的生成器產生。在 $D$ 能分辨兩者之前，它給 $G$ 的建議毫無價值。</p>
+<p class="en">Then comes the generator. Its goal is to produce samples that $D$ classifies wrongly. The gradient flows from the output of $D$ back through $D$ into $G$, while the weights of $D$ stay fixed. After this step the fakes have changed, so $D$ is out of date and must be trained again. The two steps alternate for the whole training.</p>
+<p class="zh">接著輪到生成器，它的目標是讓 $D$ 把樣本分錯。梯度從 $D$ 的輸出穿過 $D$ 傳回 $G$，過程中 $D$ 的權重固定不動。這一步之後，假資料改變了，$D$ 也就過時，必須再訓練。整個訓練過程就是這兩步輪流進行。</p>
+</section>
+
+<section id="minimax" data-slides="14-17">
+<h2><span class="en">The minimax objective</span><span class="zh">極小極大目標函數</span></h2>
+<p class="en">How do we write both goals in one formula? Label real data 1 and generated data 0. The log-likelihood of a classifier that outputs the probability of label 1 is $\log D(x)$ for a real example and $\log(1-D(G(z)))$ for a generated one. Averaged over both sources:</p>
+<p class="zh">如何用一個公式寫出兩個目標？把真實資料標為 1，生成資料標為 0。分類器輸出「標籤為 1」的機率，因此真實資料的對數概似是 $\log D(x)$，生成資料則是 $\log(1-D(G(z)))$。對兩種來源各取平均：</p>
+<div class="eq">$\min_{G}\max_{D}\;V(D,G)=\E_{x\sim p_d}\bigl[\log D(x)\bigr]+\E_{z\sim p(z)}\bigl[\log\bigl(1-D(G(z))\bigr)\bigr]$</div>
+<p class="en">Here $p_d$ is the distribution of the data. Both terms are at most 0.</p>
+<p class="zh">其中 $p_d$ 是資料的分布。兩項的最大值都是 0。</p>
+<ul>
+<li><span class="en">$D$ <b>maximises</b> $V$. It wants $D(x)$ near 1 and $D(G(z))$ near 0; then both logarithms approach 0. This is exactly the minimisation of the binary cross-entropy.</span><span class="zh">$D$ 要<b>最大化</b> $V$。它希望 $D(x)$ 接近 1、$D(G(z))$ 接近 0，這時兩個對數都接近 0。這正是在最小化二元交叉熵。</span></li>
+<li><span class="en">$G$ <b>minimises</b> $V$. It appears only in the second term, and it wants $D(G(z))$ near 1; then $\log(1-D(G(z)))$ goes to $-\infty$.</span><span class="zh">$G$ 要<b>最小化</b> $V$。它只出現在第二項，希望 $D(G(z))$ 接近 1，此時 $\log(1-D(G(z)))$ 趨向 $-\infty$。</span></li>
+</ul>
+<p class="en">The order matters. $\min_G\max_D$ means: for each candidate generator, first find the best discriminator, then compare generators by the value they reach against it. The next section does this calculation.</p>
+<p class="zh">順序很重要。$\min_G\max_D$ 的意思是：對每個候選的生成器，先找出最佳的判別器，再比較各生成器面對它時的數值。下一節就來做這個計算。</p>
+</section>
+
+<section id="optimal-d" data-slides="17">
+<h2><span class="en">What the game optimises</span><span class="zh">這場賽局在最佳化什麼</span></h2>
+<h3><span class="en">The best discriminator</span><span class="zh">最佳判別器</span></h3>
+<p class="en">Fix $G$. The samples $G(z)$ have some distribution $p_g$. What is the best value of $D$ at one particular point $x$? Write the two expectations as one integral:</p>
+<p class="zh">固定 $G$，樣本 $G(z)$ 服從某個分布 $p_g$。在某個特定的 $x$，$D$ 的最佳數值是多少？先把兩個期望值寫成一個積分：</p>
+<div class="eq">$V(D,G)=\int\Bigl[p_d(x)\log D(x)+p_g(x)\log\bigl(1-D(x)\bigr)\Bigr]dx$</div>
+<p class="en">If $D$ may be any function, its values at different $x$ are independent, and we can maximise the bracket separately at every $x$.</p>
+<p class="zh">如果 $D$ 可以是任意函數，它在不同 $x$ 的數值互不相關，因此可以在每個 $x$ 分別最大化括號內的式子。</p>
+<div class="derive">
+<h4><span class="en">Derivation</span><span class="zh">推導</span></h4>
+<p class="en">Let $a=p_d(x)$, $b=p_g(x)$ and $y=D(x)$. Maximise $h(y)=a\log y+b\log(1-y)$ on $(0,1)$:</p>
+<p class="zh">令 $a=p_d(x)$、$b=p_g(x)$、$y=D(x)$，在 $(0,1)$ 上最大化 $h(y)=a\log y+b\log(1-y)$：</p>
+<div class="eq">$h'(y)=\frac ay-\frac b{1-y}=0\;\Longrightarrow\;a(1-y)=by\;\Longrightarrow\;y=\frac a{a+b}$</div>
+<p class="en">The second derivative $-a/y^2-b/(1-y)^2$ is negative, so this is the maximum.</p>
+<p class="zh">二階導數 $-a/y^2-b/(1-y)^2$ 為負，所以這是最大值。</p>
+</div>
+<div class="eq">$\boxed{D^*(x)=\frac{p_d(x)}{p_d(x)+p_g(x)}}$</div>
+<p class="en">The result is Bayes’ rule for a sample that is real or fake with equal chance. Where data is twice as dense as fakes, $D^*=2/3$. Where the generator puts samples and there is no data, $D^*=0$.</p>
+<p class="zh">這就是貝氏定理的結果：一個樣本是真是假的機會各半時，它為真的機率。資料的密度是假樣本的兩倍時，$D^*=2/3$；生成器放了樣本但沒有資料的地方，$D^*=0$。</p>
+<h3><span class="en">What the generator then minimises</span><span class="zh">生成器此時最小化的量</span></h3>
+<p class="en">Put $D^*$ back into $V$ and let $m=\tfrac12(p_d+p_g)$ be the average of the two distributions. Then $D^*=p_d/2m$ and $1-D^*=p_g/2m$, and each logarithm contributes a $-\log2$:</p>
+<p class="zh">把 $D^*$ 代回 $V$，並令 $m=\tfrac12(p_d+p_g)$ 為兩個分布的平均。於是 $D^*=p_d/2m$、$1-D^*=p_g/2m$，每個對數各貢獻一個 $-\log2$：</p>
+<div class="eq">$\begin{aligned}\max_D V&amp;=\E_{p_d}\Bigl[\log\frac{p_d}{2m}\Bigr]\\&amp;\quad+\E_{p_g}\Bigl[\log\frac{p_g}{2m}\Bigr]\\&amp;=-2\log2\\&amp;\quad+\KL(p_d\Vert m)+\KL(p_g\Vert m)\end{aligned}$</div>
+<p class="en">The two KL terms are twice the <b>Jensen–Shannon divergence</b>, which is defined as $\mathrm{JS}(p,q)=\tfrac12\KL(p\Vert m)+\tfrac12\KL(q\Vert m)$:</p>
+<p class="zh">兩個 KL 項合起來，就是兩倍的 <b>Jensen–Shannon 散度</b>，其定義為 $\mathrm{JS}(p,q)=\tfrac12\KL(p\Vert m)+\tfrac12\KL(q\Vert m)$：</p>
+<div class="eq">$\boxed{\max_D V(D,G)=-\log4+2\,\mathrm{JS}(p_d,p_g)}$</div>
+<p class="en">JS is 0 only when the two distributions are equal, and never exceeds $\log2$. So against a perfect discriminator the best generator reproduces the data distribution exactly, $p_g=p_d$. The discriminator then answers $\tfrac12$ everywhere, and $V=-\log4\approx-1.386$.</p>
+<p class="zh">只有兩個分布相同時 JS 才等於 0，而且它永遠不超過 $\log2$。因此，面對完美的判別器時，最好的生成器會完全重現資料的分布，$p_g=p_d$。這時判別器處處回答 $\tfrac12$，而 $V=-\log4\approx-1.386$。</p>
+<div class="demo" data-demo="gan-optimal-d">
+<p class="demo-fallback en">Interactive figure: data and generator are two Gaussians; the optimal discriminator, the JS divergence and the Wasserstein distance are computed for every position. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：資料與生成器是兩個高斯分布，並計算每個位置的最佳判別器、JS 散度與 Wasserstein 距離。需要啟用 JavaScript。</p>
+</div>
+<div class="note">
+<h4><span class="en">What the proof assumes</span><span class="zh">證明的前提</span></h4>
+<p class="en">The argument treats $D$ and $p_g$ as arbitrary functions, and lets $D$ reach its optimum before every small change of $p_g$. Under these conditions the original paper also proves convergence. Real training moves the weights of two networks, a few steps at a time. Nothing in the proof covers that, and the section on <a href="#non-convergence">non-convergence</a> shows what can happen.</p>
+<p class="zh">這個論證把 $D$ 與 $p_g$ 當成任意函數，並假設每次微調 $p_g$ 之前，$D$ 都已達到最佳。在這些條件下，原論文也證明了收斂性。實際訓練調整的是兩個網路的權重，而且每次只走幾步。證明並未涵蓋這種情況；<a href="#non-convergence">不收斂</a>一節會說明可能發生什麼事。</p>
+</div>
+</section>
+
+<section id="non-saturating" data-slides="18-21">
+<h2><span class="en">Why the generator maximises log D</span><span class="zh">生成器為什麼要最大化 log D</span></h2>
+<p class="en">Training alternates between two steps. The discriminator climbs $V$, the generator descends its only term, $\E_z[\log(1-D(G(z)))]$. In practice the second step works badly. Why?</p>
+<p class="zh">訓練由兩個步驟輪流進行：判別器沿著 $V$ 往上爬，生成器沿著自己唯一的一項 $\E_z[\log(1-D(G(z)))]$ 往下走。實際上第二步的效果很差，為什麼？</p>
+<p class="en">At the beginning the fakes are bad, and $D$ rejects them with confidence: $D(G(z))\approx0$. Look at the gradient there. The last layer of $D$ is a sigmoid, $D=\sigma(a)$, where $a$ is called the <b>logit</b>. Using $\sigma'=\sigma(1-\sigma)$:</p>
+<p class="zh">訓練初期的假樣本很差，$D$ 很有把握地拒絕它們：$D(G(z))\approx0$。看看此時的梯度。$D$ 的最後一層是 sigmoid，$D=\sigma(a)$，其中 $a$ 稱為 <b>logit</b>。利用 $\sigma'=\sigma(1-\sigma)$：</p>
+<div class="eq">$\frac{\partial}{\partial a}\log\bigl(1-\sigma(a)\bigr)=-\sigma(a)=-D,\qquad\frac{\partial}{\partial a}\bigl[-\log\sigma(a)\bigr]=-(1-\sigma(a))=-(1-D)$</div>
+<p class="en">Everything that reaches $G$ is multiplied by this factor. With the minimax loss the factor is $D$ itself, so a sample that is clearly fake teaches almost nothing, and the samples that are already good dominate. The loss <b>saturates</b>. The remedy is to keep the same goal and change the function:</p>
+<p class="zh">傳到 $G$ 的一切都要乘上這個因子。使用極小極大損失時，因子就是 $D$ 本身，因此明顯是假的樣本幾乎教不了什麼，反而由已經很好的樣本主導。這種損失會<b>飽和</b>（saturate）。對策是保持目標不變，但換一個函數：</p>
+<div class="eq en">$\boxed{\begin{aligned}\max_G\;&amp;\E_{z}\bigl[\log D(G(z))\bigr]\\\text{instead of}\quad\min_G\;&amp;\E_{z}\bigl[\log(1-D(G(z)))\bigr]\end{aligned}}$</div>
+<div class="eq zh">$\boxed{\begin{aligned}\max_G\;&amp;\E_{z}\bigl[\log D(G(z))\bigr]\\\text{取代}\quad\min_G\;&amp;\E_{z}\bigl[\log(1-D(G(z)))\bigr]\end{aligned}}$</div>
+<p class="en">Both ask for a higher $D(G(z))$. The new <b>non-saturating</b> loss $-\log D(G(z))$ has the factor $1-D$, which is close to 1 exactly when the sample is bad. In code, one trains $G$ with the ordinary cross-entropy and the label “real” for fake samples. This is the standard choice, also in the conditional GANs of <a href="05-gan-applications.html">Chapter 5</a>.</p>
+<p class="zh">兩者都要求 $D(G(z))$ 變大。新的<b>非飽和</b>（non-saturating）損失 $-\log D(G(z))$ 的因子是 $1-D$，恰好在樣本很差時接近 1。寫程式時，就是對假樣本使用「真」的標籤，以一般的交叉熵訓練 $G$。這是標準做法，<a href="05-gan-applications.html">第 5 章</a>的條件式 GAN 也是如此。</p>
+<div class="demo" data-demo="gan-generator-loss">
+<p class="demo-fallback en">Interactive figure: loss and gradient of one generated sample under three generator objectives. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：單一生成樣本在三種生成器目標函數下的損失與梯度。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The third curve is the <b>maximum likelihood cost</b> from Goodfellow’s tutorial (2016), $-e^{a}=-D/(1-D)$ up to a constant factor. With the optimal discriminator, its gradient is the one of $\KL(p_d\Vert p_g)$. It is of theoretical interest: it saturates for bad samples, and a few good samples dominate the gradient.</p>
+<p class="zh">第三條曲線是 Goodfellow 教學文章（2016）中的<b>最大概似代價</b>，除了常數倍之外就是 $-e^{a}=-D/(1-D)$。搭配最佳判別器時，它的梯度等於 $\KL(p_d\Vert p_g)$ 的梯度。它主要有理論上的意義：對差的樣本會飽和，而且少數好樣本會主導梯度。</p>
+<div class="note">
+<h4><span class="en">Same goal, different divergence</span><span class="zh">目標相同，散度不同</span></h4>
+<p class="en">The new loss has the same ideal solution, but on the way there it no longer follows the JS divergence. For $D=D^*$ held fixed, Arjovsky and Bottou (2017) show that the gradient of $\E[-\log D^*(G(z))]$ equals the gradient of $\KL(p_g\Vert p_d)-2\,\mathrm{JS}(p_g,p_d)$. The first term is the reverse KL. It punishes samples in empty regions severely and missing parts of the data hardly at all. Remember this when we come to <a href="#mode-collapse">mode collapse</a>.</p>
+<p class="zh">新損失的理想解相同，但途中不再沿著 JS 散度前進。Arjovsky 與 Bottou（2017）證明：固定 $D=D^*$ 時，$\E[-\log D^*(G(z))]$ 的梯度等於 $\KL(p_g\Vert p_d)-2\,\mathrm{JS}(p_g,p_d)$ 的梯度。第一項是反向 KL：對落在空白區域的樣本懲罰很重，對遺漏一部分資料卻幾乎不罰。談到<a href="#mode-collapse">模式崩塌</a>時，請記得這一點。</p>
+</div>
+</section>
+
+<section id="algorithm" data-slides="8,22">
+<h2><span class="en">The training loop</span><span class="zh">訓練迴圈</span></h2>
+<ol class="algo">
+<li><p class="en">Repeat $k$ times: draw $m$ noise vectors $z^{(i)}$ and $m$ real examples $x^{(i)}$, and move the weights $\theta_d$ of the discriminator <b>up</b> the gradient</p>
+<p class="zh">重複 $k$ 次：抽取 $m$ 個雜訊向量 $z^{(i)}$ 與 $m$ 筆真實資料 $x^{(i)}$，讓判別器的權重 $\theta_d$ 沿著以下梯度<b>往上</b>走</p>
+<div class="eq">$\nabla_{\theta_d}\frac1m\sum_{i=1}^{m}\Bigl[\log D(x^{(i)})+\log\bigl(1-D(G(z^{(i)}))\bigr)\Bigr]$</div>
+</li>
+<li><p class="en">Draw $m$ new noise vectors, and move the weights $\theta_g$ of the generator up the gradient</p>
+<p class="zh">重新抽取 $m$ 個雜訊向量，讓生成器的權重 $\theta_g$ 沿著以下梯度往上走</p>
+<div class="eq">$\nabla_{\theta_g}\frac1m\sum_{i=1}^{m}\log D(G(z^{(i)}))$</div>
+</li>
+<li><p class="en">Go back to step 1.</p>
+<p class="zh">回到第 1 步。</p></li>
+</ol>
+<p class="en">How large should $k$ be? The theory wants an optimal $D$, which means many steps. The original paper used $k=1$, the cheapest choice, and many implementations still do. There is no general rule for the standard loss. The Wasserstein GAN at the end of this chapter was designed so that a better-trained $D$ helps and does not hurt.</p>
+<p class="zh">$k$ 該取多大？理論上需要最佳的 $D$，也就是要多走幾步。原論文使用成本最低的 $k=1$，許多實作至今仍是如此。對標準損失而言並沒有通則。本章最後的 Wasserstein GAN 就是為了讓訓練得更好的 $D$ 帶來幫助而非妨礙而設計的。</p>
+<h3><span class="en">Reading the loss curves</span><span class="zh">如何解讀損失曲線</span></h3>
+<p class="en">In ordinary training a falling loss means progress. In a GAN each loss is measured against an opponent who also changes.</p>
+<p class="zh">一般訓練中，損失下降代表進步。但在 GAN 中，每個損失都是相對於一個同樣在改變的對手來衡量。</p>
+<figure class="fig" id="fig-loss"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 710 240" role="img" aria-label="Generator and discriminator loss of the toy GAN during training" data-zh-aria-label="玩具 GAN 訓練過程中生成器與判別器的損失">
+<path class="ln" d="M52 26V196H652"/><path class="ln-dim thin" d="M52 196v4"/><text x="52" y="214" class="t-mid t-sm" data-bi>0</text><path class="ln-dim thin" d="M202 196v4"/><text x="202" y="214" class="t-mid t-sm" data-bi>400</text><path class="ln-dim thin" d="M352 196v4"/><text x="352" y="214" class="t-mid t-sm" data-bi>800</text><path class="ln-dim thin" d="M502 196v4"/><text x="502" y="214" class="t-mid t-sm" data-bi>1200</text><path class="ln-dim thin" d="M652 196v4"/><text x="652" y="214" class="t-mid t-sm" data-bi>1600</text><path class="ln-dim thin" d="M52 196h-4"/><text x="45" y="200" class="t-end t-sm" data-bi>0</text><path class="ln-dim thin" d="M52 139.3h-4"/><text x="45" y="143.3" class="t-end t-sm" data-bi>0.5</text><path class="ln-dim thin" d="M52 82.7h-4"/><text x="45" y="86.7" class="t-end t-sm" data-bi>1</text><path class="ln-dim thin" d="M52 26h-4"/><text x="45" y="30" class="t-end t-sm" data-bi>1.5</text><text x="352" y="232" class="en t-mid t-sm">generator step</text><text x="352" y="232" class="zh t-mid t-sm">生成器步數</text><text x="50" y="18" class="en t-sm">loss</text><text x="50" y="18" class="zh t-sm">損失</text><path class="ln-dim dash" d="M52 117.4H652"/><text x="656" y="121.4" class="t-sm" data-bi>0.693</text><path class="ln-2" d="M53.9 117.5L57.6 113.6L61.4 121.1L65.1 110.5L68.9 108.2L72.6 98L76.4 105L80.1 108.5L83.9 114.6L87.6 119.7L91.4 120.6L95.1 118.5L98.9 117.9L102.6 115.2L106.4 117.6L110.1 106.5L113.9 113L117.6 120.9L121.4 118.6L125.1 110.9L128.9 115.5L132.6 116.9L136.4 114.1L140.1 110.2L143.9 113.8L147.6 115.4L151.4 112.8L155.1 110.5L158.9 110.3L162.6 111L166.4 107L170.1 107L173.9 107.2L177.6 103.8L181.4 104.5L185.1 99.4L188.9 98.4L192.6 96.1L196.4 94.5L200.1 90.9L203.9 87L207.6 80.1L211.4 83L215.1 78.4L218.9 76.8L222.6 70.3L226.4 68.5L230.1 66.1L233.9 65.2L237.6 62.1L241.4 58.7L245.1 56.5L248.9 54.2L252.6 58.7L256.4 54.9L260.1 62.6L263.9 58.7L267.6 66.4L271.4 58.4L275.1 61.5L278.9 67.9L282.6 69.9L286.4 72.6L290.1 64.7L293.9 71.4L297.6 64.7L301.4 63.9L305.1 62.1L308.9 64.7L312.6 64.6L316.4 59.9L320.1 62L323.9 62.8L327.6 62.5L331.4 68.2L335.1 64.8L338.9 64.2L342.6 73.3L346.4 70.8L350.1 64.6L353.9 67.2L357.6 66.2L361.4 75.3L365.1 71.8L368.9 69.5L372.6 69.2L376.4 69.9L380.1 75.6L383.9 65.1L387.6 72.7L391.4 66.6L395.1 68.9L398.9 77.5L402.6 65.8L406.4 56L410.1 64.3L413.9 71.8L417.6 63.6L421.4 65.3L425.1 67.8L428.9 64.8L432.6 69.9L436.4 75.6L440.1 70.1L443.9 72.3L447.6 60.6L451.4 64.5L455.1 64.8L458.9 62.9L462.6 60.8L466.4 59.3L470.1 64.1L473.9 66.2L477.6 67.5L481.4 69.9L485.1 61.9L488.9 68.6L492.6 63.8L496.4 70.7L500.1 64.4L503.9 67.3L507.6 68.4L511.4 68.4L515.1 71.9L518.9 62.3L522.6 64.3L526.4 67.2L530.1 64.7L533.9 66.2L537.6 62.2L541.4 64L545.1 69.2L548.9 65.6L552.6 67.2L556.4 73.5L560.1 69.9L563.9 67.8L567.6 59.3L571.4 71.5L575.1 65.9L578.9 67.5L582.6 60.9L586.4 67.2L590.1 70L593.9 71.2L597.6 77.9L601.4 67.5L605.1 70.2L608.9 73.6L612.6 75.3L616.4 71.8L620.1 67.7L623.9 67.3L627.6 73.9L631.4 69L635.1 77.1L638.9 69L642.6 79.8L646.4 74.2L650.1 77.1"/><path class="ln-3" d="M53.9 126.1L57.6 127.6L61.4 118L65.1 113.8L68.9 114L72.6 115.7L76.4 117.9L80.1 118.7L83.9 118.1L87.6 116.6L91.4 118.2L95.1 118L98.9 118.6L102.6 117.4L106.4 118.3L110.1 119.3L113.9 118.6L117.6 118.6L121.4 119.5L125.1 118.1L128.9 120.8L132.6 118.9L136.4 121.2L140.1 120.3L143.9 120.9L147.6 121.4L151.4 121.7L155.1 122.5L158.9 122.8L162.6 123.5L166.4 123.2L170.1 123.1L173.9 124.8L177.6 125.3L181.4 127.3L185.1 127.3L188.9 127.3L192.6 129.9L196.4 130.7L200.1 131.8L203.9 130.6L207.6 134.1L211.4 135.4L215.1 134.2L218.9 137.3L222.6 137.9L226.4 137.6L230.1 138.8L233.9 139.9L237.6 140.1L241.4 139.5L245.1 138.7L248.9 139.2L252.6 138.4L256.4 137.9L260.1 137.4L263.9 139.5L267.6 137.6L271.4 136.4L275.1 136.9L278.9 135.8L282.6 135.9L286.4 137.1L290.1 134.4L293.9 136.5L297.6 138.4L301.4 137.2L305.1 138.1L308.9 134.9L312.6 136.6L316.4 137.8L320.1 135.6L323.9 136.5L327.6 135.6L331.4 133.4L335.1 134.5L338.9 135.7L342.6 135.4L346.4 134.1L350.1 134.8L353.9 133.9L357.6 134L361.4 135.8L365.1 136.2L368.9 137.3L372.6 134.8L376.4 131.9L380.1 134.4L383.9 133.5L387.6 134.2L391.4 134.3L395.1 133L398.9 132.9L402.6 134L406.4 132.9L410.1 131.5L413.9 134.1L417.6 133.3L421.4 133.6L425.1 132.1L428.9 130.2L432.6 133.7L436.4 138.2L440.1 128.5L443.9 136.2L447.6 130.1L451.4 132.5L455.1 133.9L458.9 132L462.6 133.9L466.4 133.3L470.1 131.2L473.9 131.7L477.6 130.6L481.4 134L485.1 130.4L488.9 135.6L492.6 130.3L496.4 132.3L500.1 134.5L503.9 132.2L507.6 132.1L511.4 132.5L515.1 132.8L518.9 131.6L522.6 127.9L526.4 131.1L530.1 130.7L533.9 130.9L537.6 127.4L541.4 131.6L545.1 132.3L548.9 124.7L552.6 134.3L556.4 129.9L560.1 131.6L563.9 130.4L567.6 129.2L571.4 127.7L575.1 130.5L578.9 129.7L582.6 126.3L586.4 132.4L590.1 130.8L593.9 133.9L597.6 127.4L601.4 130.9L605.1 127.6L608.9 133.1L612.6 133.9L616.4 126.7L620.1 127.7L623.9 131.6L627.6 130.7L631.4 126.4L635.1 128.4L638.9 131.7L642.6 129L646.4 122.8L650.1 127.7"/><text x="150" y="94.5" class="en t-2 t-b t-halo">generator loss −log D(G(z))</text><text x="150" y="94.5" class="zh t-2 t-b t-halo">生成器損失 −log D(G(z))</text><text x="330" y="149.3" class="en t-3 t-b t-halo">discriminator loss</text><text x="330" y="149.3" class="zh t-3 t-b t-halo">判別器損失</text>
+</svg>
+</div><figcaption><span class="en">Losses of the toy GAN used later in this chapter (non-saturating loss, one discriminator step). The discriminator loss is averaged over its real and fake halves. Dashed: ln 2, the value both reach when D can only guess.</span><span class="zh">本章後面所用玩具 GAN 的損失（非飽和損失，判別器每次一步）。判別器損失是真、假兩半的平均。虛線：ln 2，也就是 D 只能亂猜時兩者的數值。</span></figcaption></figure>
+<ul>
+<li><span class="en">If $D$ can only guess, $D=\tfrac12$ and both curves sit at $\ln2=0.693$. Programs that add the two halves of the discriminator loss instead of averaging show $2\ln2=1.386$.</span><span class="zh">如果 $D$ 只能亂猜，則 $D=\tfrac12$，兩條曲線都在 $\ln2=0.693$。有些程式把判別器損失的兩半相加而不取平均，這時會看到 $2\ln2=1.386$。</span></li>
+<li><span class="en">A discriminator loss near 0 is a warning: $D$ separates the two sets perfectly, and the generator may get no useful gradient.</span><span class="zh">判別器損失接近 0 是警訊：$D$ 已能完美分開兩者，生成器可能得不到有用的梯度。</span></li>
+<li><span class="en">A rising generator loss does not mean worse samples. $D$ may simply have improved. Neither curve measures image quality, so look at samples from a fixed set of $z$ during training.</span><span class="zh">生成器損失上升不代表樣本變差，可能只是 $D$ 進步了。兩條曲線都不能衡量影像品質，因此訓練時要用一組固定的 $z$ 觀察生成結果。</span></li>
+</ul>
+</section>
+
+<section id="dcgan" data-slides="23-30,44">
+<h2><span class="en">Sampling, and convolutional GANs</span><span class="zh">取樣與卷積 GAN</span></h2>
+<p class="en">After training, the discriminator has done its job. To generate, draw $z$ and compute $G(z)$ once. No iteration is needed, which makes GANs fast.</p>
+<p class="zh">訓練完成後，判別器便功成身退。要生成時，只要抽取 $z$ 並計算一次 $G(z)$，不需要反覆疊代，因此 GAN 的生成速度很快。</p>
+<p class="en">Are the samples new, or copies of the training set? The original paper showed its samples on MNIST, faces and CIFAR-10 next to the <b>nearest training example</b>. If the two were identical, the network would have memorised. The digits were convincing, the CIFAR-10 pictures were not: the networks were small, and mostly fully connected.</p>
+<p class="zh">這些樣本是新的，還是訓練集的複製品？原論文在 MNIST、人臉與 CIFAR-10 上，把生成樣本與<b>最接近的訓練資料</b>並排展示。如果兩者完全相同，就表示網路只是背答案。手寫數字頗具說服力，CIFAR-10 的影像則不然：當時的網路很小，而且多半是全連接層。</p>
+<h3><span class="en">DCGAN: an architecture that trains</span><span class="zh">DCGAN：訓練得起來的架構</span></h3>
+<p class="en">Convolutions suit images, but early convolutional GANs were unstable. Radford, Metz and Chintala (2016) searched for a design that trains reliably. The generator is an upsampling network, the discriminator a mirrored downsampling one.</p>
+<p class="zh">卷積適合影像，但早期的卷積 GAN 並不穩定。Radford、Metz 與 Chintala（2016）找出了能穩定訓練的設計：生成器是逐步放大的網路，判別器則是與它對稱、逐步縮小的網路。</p>
+<figure class="fig" id="fig-dcgan"><div class="fig-scroll" style="--min:38rem">
+<svg viewBox="0 0 620 212" role="img" aria-label="DCGAN generator: from 100 numbers to a 64 by 64 colour image, doubling the size four times" data-zh-aria-label="DCGAN 生成器：由 100 個數字開始，四次把邊長加倍，得到 64×64 的彩色影像">
+<rect class="s-a box" x="16" y="86" width="40" height="28" rx="3"/><text x="36" y="105" class="t-i t-mid" data-bi>z</text><text x="36" y="132" class="t-mid t-sm" data-bi>100</text><path class="ln" d="M60 100L92 100M86.1 97.3L92 100L86.1 102.7"/><rect class="s-2 box" x="96" y="83.6" width="96.8" height="32.8" rx="3"/><text x="144.4" y="184" class="t-mid t-sm" data-bi>4 × 4</text><text x="144.4" y="202" class="t-mid t-sm t-b" data-bi>× 1024</text><path class="ln" d="M197.8 100L235.8 100M229.8 97.3L235.8 100L229.8 102.7"/><text x="216.8" y="90" class="t-mid t-sm t-dim" data-bi>×2</text><rect class="s-2 box" x="240.8" y="80.2" width="57.4" height="39.6" rx="3"/><text x="269.5" y="184" class="t-mid t-sm" data-bi>8 × 8</text><text x="269.5" y="202" class="t-mid t-sm t-b" data-bi>× 512</text><path class="ln" d="M303.2 100L341.2 100M335.2 97.3L341.2 100L335.2 102.7"/><text x="322.2" y="90" class="t-mid t-sm t-dim" data-bi>×2</text><rect class="s-2 box" x="346.2" y="73.4" width="37.7" height="53.2" rx="3"/><text x="365" y="184" class="t-mid t-sm" data-bi>16 × 16</text><text x="365" y="202" class="t-mid t-sm t-b" data-bi>× 256</text><path class="ln" d="M388.8 100L426.8 100M420.9 97.3L426.8 100L420.9 102.7"/><text x="407.8" y="90" class="t-mid t-sm t-dim" data-bi>×2</text><rect class="s-2 box" x="431.8" y="59.8" width="27.8" height="80.4" rx="3"/><text x="445.8" y="184" class="t-mid t-sm" data-bi>32 × 32</text><text x="445.8" y="202" class="t-mid t-sm t-b" data-bi>× 128</text><path class="ln" d="M464.7 100L502.7 100M496.8 97.3L502.7 100L496.8 102.7"/><text x="483.7" y="90" class="t-mid t-sm t-dim" data-bi>×2</text><rect class="s-1 box" x="507.7" y="32.6" width="14" height="134.8" rx="3"/><text x="514.7" y="184" class="t-mid t-sm" data-bi>64 × 64</text><text x="514.7" y="202" class="t-mid t-sm t-b" data-bi>× 3</text>
+</svg>
+</div><figcaption><span class="en">The DCGAN generator for 64 × 64 images (Radford et al., 2016). Each fractionally strided convolution doubles the side length, and all but the last halve the number of channels. Height follows the image size, width the number of channels.</span><span class="zh">產生 64 × 64 影像的 DCGAN 生成器（Radford 等人，2016）。每一層分數步幅卷積都把邊長加倍，除最後一層外也把通道數減半。方塊的高度對應影像大小，寬度對應通道數。</span></figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Guideline</span><span class="zh">準則</span></th><th scope="col"><span class="en">Reason</span><span class="zh">理由</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">No pooling. Strided convolutions in $D$, fractionally strided (transposed) convolutions in $G$.</span><span class="zh">不用池化。$D$ 用步幅卷積，$G$ 用分數步幅卷積（又稱轉置卷積）。</span></th><td><span class="en">The network learns its own way to shrink and enlarge.</span><span class="zh">讓網路自己學會如何縮小與放大。</span></td></tr>
+<tr><th scope="row"><span class="en">Batch normalisation in both networks, except at the output of $G$ and the input of $D$.</span><span class="zh">兩個網路都用批次正規化，但 $G$ 的輸出層與 $D$ 的輸入層除外。</span></th><td><span class="en">Keeps gradients alive in deep networks. Using it in every layer made the samples oscillate.</span><span class="zh">讓深層網路的梯度得以維持。若每一層都使用，樣本會振盪。</span></td></tr>
+<tr><th scope="row"><span class="en">No fully connected hidden layers.</span><span class="zh">不用全連接的隱藏層。</span></th><td><span class="en">Deeper networks with fewer weights.</span><span class="zh">網路更深，權重更少。</span></td></tr>
+<tr><th scope="row"><span class="en">ReLU in $G$, Tanh at its output.</span><span class="zh">$G$ 使用 ReLU，輸出層用 Tanh。</span></th><td><span class="en">Images are scaled to $[-1,1]$, the range of Tanh.</span><span class="zh">影像縮放到 $[-1,1]$，也就是 Tanh 的值域。</span></td></tr>
+<tr><th scope="row"><span class="en">LeakyReLU in $D$ (slope 0.2).</span><span class="zh">$D$ 使用 LeakyReLU（斜率 0.2）。</span></th><td><span class="en">Negative inputs still pass a gradient, which $G$ needs.</span><span class="zh">負的輸入仍能傳遞梯度，而 $G$ 需要這些梯度。</span></td></tr>
+</tbody></table></div>
+<p class="en">The authors trained with Adam, learning rate 0.0002 and $\beta_1=0.5$ instead of 0.9. These values became common defaults. They showed samples of bedrooms at 64 × 64. Later generators went deeper with batch normalisation, <b>residual blocks and skip connections</b>, for example SRGAN for super-resolution, whose discriminator keeps the DCGAN pattern of strided convolutions, batch normalisation and LeakyReLU, and ends in a sigmoid.</p>
+<p class="zh">作者使用 Adam，學習率 0.0002，並把 $\beta_1$ 從 0.9 降為 0.5。這些數值後來成為常見的預設值。他們展示了 64 × 64 的臥室生成影像。後來的生成器更深，除了批次正規化，還加入<b>殘差區塊與跳接</b>。例如用於超解析度的 SRGAN，其判別器仍沿用 DCGAN 的模式：步幅卷積、批次正規化與 LeakyReLU，最後接 sigmoid。</p>
+<h3><span class="en">Walking and calculating in latent space</span><span class="zh">在潛在空間中行走與計算</span></h3>
+<p class="en">Has the generator learned a smooth description, or only a list of pictures? DCGAN was tested in two ways.</p>
+<p class="zh">生成器學到的是平滑的描述，還是只有一張張圖片的清單？DCGAN 用兩種方式檢驗。</p>
+<figure class="fig" id="fig-latent"><div class="fig-row" style="--min:16rem">
+<div><svg viewBox="0 0 320 210" role="img" aria-label="Points on a straight line between two latent codes" data-zh-aria-label="兩個潛在編碼之間直線上的點">
+<path class="ln-2" d="M48 157L282 73M275.5 72.5L282 73L277.3 77.5"/><circle class="f-1" cx="40" cy="160" r="6"/><circle class="f-2" cx="81.7" cy="145" r="4"/><circle class="f-2" cx="123.3" cy="130" r="4"/><circle class="f-2" cx="165" cy="115" r="4"/><circle class="f-2" cx="206.7" cy="100" r="4"/><circle class="f-2" cx="248.3" cy="85" r="4"/><circle class="f-1" cx="290" cy="70" r="6"/><text x="40" y="186" class="t-i t-mid" data-bi>z₁</text><text x="290" y="54" class="t-i t-mid" data-bi>z₂</text><text x="150" y="152" class="en t-sm t-2">decode every point</text><text x="150" y="152" class="zh t-sm t-2">把每個點都解碼</text>
+</svg>
+<p class="en"><b>Interpolation.</b> Codes $(1-u)z_1+uz_2$ between two random ones give images that change gradually.</p>
+<p class="zh"><b>內插。</b>兩個隨機編碼之間的 $(1-u)z_1+uz_2$，解碼後會得到逐漸變化的影像。</p></div>
+<div><svg viewBox="0 0 320 210" role="img" aria-label="The step from neutral to smiling is added to another code" data-zh-aria-label="把由中性到微笑的位移加到另一個編碼上">
+<circle class="s-1 box" cx="61" cy="157" r="3.5"/><circle class="s-1 box" cx="85" cy="159" r="3.5"/><circle class="s-1 box" cx="76" cy="136" r="3.5"/><circle class="s-1 box" cx="115" cy="69" r="3.5"/><circle class="s-1 box" cx="139" cy="71" r="3.5"/><circle class="s-1 box" cx="130" cy="48" r="3.5"/><circle class="s-1 box" cx="201" cy="179" r="3.5"/><circle class="s-1 box" cx="225" cy="181" r="3.5"/><circle class="s-1 box" cx="216" cy="158" r="3.5"/><circle class="f-1" cx="74" cy="150" r="6"/><circle class="f-1" cx="128" cy="62" r="6"/><circle class="f-1" cx="214" cy="172" r="6"/><path class="ln-2" d="M77 143L124 70M118.6 73.6L124 70L123 76.4"/><path class="ln-2" d="M217 165L264 92M258.6 95.6L264 92L263 98.4"/><circle class="f-3" cx="268" cy="84" r="6"/><text x="74" y="180" class="en t-mid t-sm">neutral woman</text><text x="74" y="180" class="zh t-mid t-sm">中性表情的女性</text><text x="128" y="40" class="en t-mid t-sm">smiling woman</text><text x="128" y="40" class="zh t-mid t-sm">微笑的女性</text><text x="214" y="202" class="en t-mid t-sm">neutral man</text><text x="214" y="202" class="zh t-mid t-sm">中性表情的男性</text><text x="268" y="72" class="en t-mid t-sm t-3 t-b">smiling man</text><text x="268" y="72" class="zh t-mid t-sm t-3 t-b">微笑的男性</text>
+</svg>
+<p class="en"><b>Arithmetic.</b> Small circles: three examples of a concept. Dots: their mean. The same arrow is used twice.</p>
+<p class="zh"><b>算術。</b>小圓圈：同一概念的三個例子。圓點：它們的平均。兩個箭頭是同一個向量。</p></div>
+</div><figcaption><span class="en">Two experiments with the latent space of a trained DCGAN, drawn schematically in two dimensions.</span><span class="zh">對訓練好的 DCGAN 潛在空間所做的兩個實驗，以二維示意。</span></figcaption></figure>
+<p class="en">Interpolating between random codes gave a convincing bedroom at every step; in one row, a wall slowly turned into a large window. Sudden jumps would have been a sign of memorising. Arithmetic also worked: the code of <i>smiling woman − neutral woman + neutral man</i> decodes to a smiling man, and <i>man with glasses − man without glasses + woman without glasses</i> to a woman with glasses. With single examples the results were unstable, so each concept is the <b>mean of three codes</b>.</p>
+<p class="zh">在隨機編碼之間內插，每一步都得到像樣的臥室；其中一列的牆面慢慢變成一扇大窗。如果出現突然的跳躍，就是死背的跡象。算術也行得通：<i>微笑的女性 − 中性表情的女性 + 中性表情的男性</i>解碼後是微笑的男性；<i>戴眼鏡的男性 − 沒戴眼鏡的男性 + 沒戴眼鏡的女性</i>則得到戴眼鏡的女性。只用單一例子時結果不穩定，因此每個概念都取<b>三個編碼的平均</b>。</p>
+</section>
+
+<section id="compare" data-slides="31-32">
+<h2><span class="en">Strengths and weaknesses</span><span class="zh">優點與缺點</span></h2>
+<p class="en">A GAN never writes down a density. It is an <b>implicit</b> model: we can draw from $p_g$ but cannot evaluate it. Compare it with the two other families that were current at the time (more in <a href="02-generative-models.html">Chapter 2</a>):</p>
+<p class="zh">GAN 從未寫出機率密度。它是<b>隱式</b>（implicit）模型：我們可以從 $p_g$ 取樣，卻無法計算它的數值。與同時期的另外兩個家族比較如下（詳見<a href="02-generative-models.html">第 2 章</a>）：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"></th><th scope="col"><span class="en">Autoregressive (PixelRNN, PixelCNN)</span><span class="zh">自迴歸模型（PixelRNN、PixelCNN）</span></th><th scope="col"><span class="en">Variational autoencoder</span><span class="zh">變分自編碼器</span></th><th scope="col" data-bi>GAN</th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Density $p(x)$</span><span class="zh">密度 $p(x)$</span></th><td><span class="en">exact</span><span class="zh">精確</span></td><td><span class="en">lower bound</span><span class="zh">下界</span></td><td><span class="en">none</span><span class="zh">沒有</span></td></tr>
+<tr><th scope="row"><span class="en">Trained by</span><span class="zh">訓練方式</span></th><td><span class="en">maximum likelihood</span><span class="zh">最大概似</span></td><td><span class="en">maximising the ELBO</span><span class="zh">最大化 ELBO</span></td><td><span class="en">a two-player game</span><span class="zh">雙人賽局</span></td></tr>
+<tr><th scope="row"><span class="en">Sampling</span><span class="zh">取樣</span></th><td><span class="en">slow, pixel by pixel</span><span class="zh">慢，逐一產生像素</span></td><td><span class="en">one pass</span><span class="zh">一次前向計算</span></td><td><span class="en">one pass</span><span class="zh">一次前向計算</span></td></tr>
+<tr><th scope="row"><span class="en">Code $z$ for a given $x$</span><span class="zh">由 $x$ 求編碼 $z$</span></th><td><span class="en">no code</span><span class="zh">沒有編碼</span></td><td><span class="en">encoder</span><span class="zh">編碼器</span></td><td><span class="en">not available (see <a href="#bigan">BiGAN</a>)</span><span class="zh">無法取得（見 <a href="#bigan">BiGAN</a>）</span></td></tr>
+<tr><th scope="row"><span class="en">Typical weakness</span><span class="zh">典型弱點</span></th><td><span class="en">sampling time</span><span class="zh">取樣時間</span></td><td><span class="en">blur</span><span class="zh">模糊</span></td><td><span class="en">unstable training, missing modes</span><span class="zh">訓練不穩定、遺漏模式</span></td></tr>
+</tbody></table></div>
+<p class="en">For several years GANs set the standard for sharp images. In 2021 Dhariwal and Nichol reported better image quality and better coverage of the data on ImageNet with <a href="06-diffusion-models.html">diffusion models</a>. The attraction of a GAN remains that it generates in a single pass. The rest of this chapter is about the weak point, the training.</p>
+<p class="zh">有好幾年的時間，GAN 是清晰影像的標竿。2021 年 Dhariwal 與 Nichol 指出，在 ImageNet 上，<a href="06-diffusion-models.html">擴散模型</a>的影像品質更好，對資料的涵蓋也更完整。GAN 的吸引力仍在於只需一次計算就能生成。本章接下來要談的，就是它的弱點：訓練。</p>
+</section>
+
+<section id="vanishing" data-slides="34-36">
+<h2><span class="en">Problem 1: vanishing gradients</span><span class="zh">問題一：梯度消失</span></h2>
+<p class="en">Four things go wrong again and again:</p>
+<p class="zh">有四種狀況一再發生：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Problem</span><span class="zh">問題</span></th><th scope="col"><span class="en">What you see</span><span class="zh">觀察到的現象</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Vanishing gradients</span><span class="zh">梯度消失</span></th><td><span class="en">$D$ becomes too good and $G$ stops learning.</span><span class="zh">$D$ 變得太強，$G$ 停止學習。</span></td></tr>
+<tr><th scope="row"><span class="en">Non-convergence</span><span class="zh">不收斂</span></th><td><span class="en">The players oscillate and never settle.</span><span class="zh">兩位玩家不斷振盪，無法穩定。</span></td></tr>
+<tr><th scope="row"><span class="en">Mode collapse</span><span class="zh">模式崩塌</span></th><td><span class="en">$G$ produces only a few different outputs.</span><span class="zh">$G$ 只產生少數幾種輸出。</span></td></tr>
+<tr><th scope="row"><span class="en">Mode dropping</span><span class="zh">模式遺漏</span></th><td><span class="en">Samples are varied, but parts of the data never appear.</span><span class="zh">樣本有變化，但資料的某些部分從未出現。</span></td></tr>
+</tbody></table></div>
+<p class="en">We met the first one as a property of the loss. There is also a deeper reason. Suppose the two distributions do not overlap. Then a perfect discriminator exists: $D^*=1$ on the data, $D^*=0$ on the fakes, and it is flat around both. The JS divergence equals $\log2$ however near or far the fakes are, so its gradient is zero.</p>
+<p class="zh">第一種問題我們已經見過，它來自損失函數的性質。但還有更深一層的原因。假設兩個分布沒有重疊，那麼完美的判別器就存在：在資料上 $D^*=1$，在假樣本上 $D^*=0$，而且在兩者附近都是平的。不論假樣本離資料多近或多遠，JS 散度都等於 $\log2$，梯度因而為零。</p>
+<p class="en">For images this is the normal case. Images fill only a thin, curved subset of pixel space, and so do the outputs of a generator with 100 inputs. Two such thin sets almost never overlap in more than a negligible part.</p>
+<p class="zh">對影像而言，這反而是常態。影像只占像素空間中一個很薄的彎曲子集，只有 100 個輸入的生成器，輸出也是如此。兩個這樣的薄集合，重疊的部分幾乎總是微不足道。</p>
+<p class="en">Three remedies are in use:</p>
+<p class="zh">常用的對策有三種：</p>
+<ul>
+<li><span class="en"><b>Change the objective.</b> The non-saturating loss is the first step. Other divergences follow below.</span><span class="zh"><b>改變目標函數。</b>非飽和損失是第一步，下文還會介紹其他散度。</span></li>
+<li><span class="en"><b>Limit the discriminator.</b> Give it less capacity, noisy inputs or softer labels, so that it stays uncertain.</span><span class="zh"><b>限制判別器。</b>降低它的能力、在輸入加雜訊，或使用較軟的標籤，讓它保持不確定。</span></li>
+<li><span class="en"><b>Balance the schedule.</b> Choose the number of steps or the learning rates of $D$ and $G$ so that neither runs away.</span><span class="zh"><b>平衡訓練進度。</b>調整 $D$ 與 $G$ 的步數或學習率，讓任何一方都不會領先太多。</span></li>
+</ul>
+<p class="en">The last two weaken the player who is supposed to give accurate advice. Goodfellow’s tutorial therefore prefers the first one.</p>
+<p class="zh">後兩種做法削弱了本該提供準確建議的一方，因此 Goodfellow 的教學文章較推薦第一種。</p>
+</section>
+
+<section id="non-convergence" data-slides="37-39">
+<h2><span class="en">Problem 2: non-convergence</span><span class="zh">問題二：不收斂</span></h2>
+<p class="en">Gradient descent on one loss goes downhill. With two players there is no common hill: each step of one player changes the landscape of the other. The convergence proof worked with distributions, where the problem is convex in $p_g$. In terms of the weights $\theta_d$ and $\theta_g$ that property is lost.</p>
+<p class="zh">對單一損失做梯度下降，就是往低處走。有兩位玩家時，並沒有共同的山坡：一方每走一步，就改變了另一方眼中的地形。收斂性的證明以分布為對象，此時問題對 $p_g$ 是凸的；換成權重 $\theta_d$ 與 $\theta_g$ 之後，這個性質就不存在了。</p>
+<p class="en">The smallest example has two numbers and $V(x,y)=xy$. Player 1 chooses $x$ to minimise $V$, player 2 chooses $y$ to maximise it. The equilibrium is $(0,0)$. One simultaneous step with learning rate $\eta$ is</p>
+<p class="zh">最小的例子只有兩個數字，$V(x,y)=xy$。第一位玩家選擇 $x$ 來最小化 $V$，第二位玩家選擇 $y$ 來最大化它，均衡點是 $(0,0)$。學習率為 $\eta$ 時，同時更新一步為</p>
+<div class="eq">$x'=x-\eta y,\qquad y'=y+\eta x,\qquad x'^2+y'^2=(1+\eta^2)\,(x^2+y^2)$</div>
+<p class="en">The last equation follows by expanding the squares. Every step increases the distance to the equilibrium by the factor $\sqrt{1+\eta^2}$. A smaller learning rate only slows the escape.</p>
+<p class="zh">把平方展開就得到最後一式。每一步都讓與均衡點的距離增為 $\sqrt{1+\eta^2}$ 倍。把學習率調小，只會讓逃離的速度變慢。</p>
+<div class="demo" data-demo="gan-bilinear">
+<p class="demo-fallback en">Interactive figure: the paths of two players in the game V = xy under simultaneous, alternating and penalised updates. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在 V = xy 的賽局中，兩位玩家於同時更新、輪流更新與加上懲罰時的路徑。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The third option subtracts $\tfrac12y^2$ from the objective of the second player. This damping is a model for gradient penalties on the discriminator. Mescheder, Geiger and Nowozin (2018) prove in a similarly small setting that unregularised GAN training need not converge, and that certain gradient penalties restore local convergence.</p>
+<p class="zh">第三個選項在第二位玩家的目標中減去 $\tfrac12y^2$。這種阻尼可以視為「對判別器施加梯度懲罰」的簡化模型。Mescheder、Geiger 與 Nowozin（2018）在類似的小型例子中證明，未加正則化的 GAN 訓練不一定收斂，而某些梯度懲罰可以恢復局部收斂。</p>
+<h3><span class="en">Tricks that help</span><span class="zh">有幫助的技巧</span></h3>
+<p class="en">Much practical advice comes from experience and not from theory. The third column says where each trick comes from.</p>
+<p class="zh">許多實務建議來自經驗，而不是理論。第三欄說明每項技巧的來源。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Trick</span><span class="zh">技巧</span></th><th scope="col"><span class="en">What it does</span><span class="zh">作用</span></th><th scope="col"><span class="en">Basis</span><span class="zh">依據</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">One-sided label smoothing</span><span class="zh">單邊標籤平滑</span></th><td><span class="en">Use the target 0.9 for real data and keep 0 for fakes, so that $D$ does not become overconfident.</span><span class="zh">真實資料的目標改為 0.9，假資料仍為 0，避免 $D$ 過度自信。</span></td><td data-bi>Salimans et al., 2016</td></tr>
+<tr><th scope="row"><span class="en">Noisy labels</span><span class="zh">帶雜訊的標籤</span></th><td><span class="en">Occasionally swap the labels real and fake when training $D$.</span><span class="zh">訓練 $D$ 時，偶爾把真、假標籤對調。</span></td><td><span class="en">rule of thumb</span><span class="zh">經驗法則</span></td></tr>
+<tr><th scope="row"><span class="en">Replay</span><span class="zh">重播</span></th><td><span class="en">Show $D$ some fakes from earlier in the training, or play against old checkpoints, so that it does not forget.</span><span class="zh">讓 $D$ 偶爾看到先前產生的假樣本，或與舊的檢查點對戰，以免遺忘。</span></td><td><span class="en">rule of thumb, borrowed from reinforcement learning; Pfau and Vinyals (2016) describe the relation to actor–critic methods</span><span class="zh">經驗法則，借自強化學習；Pfau 與 Vinyals（2016）說明它與 actor–critic 方法的關係</span></td></tr>
+<tr><th scope="row"><span class="en">Adam with $\beta_1=0.5$</span><span class="zh">Adam，$\beta_1=0.5$</span></th><td><span class="en">Less momentum, because the direction that was right a moment ago may now be wrong. Some practitioners use plain SGD for $D$; DCGAN used Adam for both.</span><span class="zh">降低動量，因為剛才正確的方向現在可能已經錯了。有些人對 $D$ 使用一般的 SGD；DCGAN 則兩者都用 Adam。</span></td><td data-bi>Radford et al., 2016</td></tr>
+<tr><th scope="row"><span class="en">Two learning rates</span><span class="zh">兩種學習率</span></th><td><span class="en">Give $D$ and $G$ their own learning rates instead of several $D$ steps.</span><span class="zh">讓 $D$ 與 $G$ 各有自己的學習率，以取代 $D$ 的多次更新。</span></td><td data-bi>Heusel et al., 2017</td></tr>
+<tr><th scope="row"><span class="en">Known architecture, hybrid model</span><span class="zh">採用已知架構或混合模型</span></th><td><span class="en">Start from DCGAN. If nothing is stable, add a likelihood term, as in <a href="#vae-gan">VAE-GAN</a>.</span><span class="zh">從 DCGAN 出發；如果怎麼做都不穩定，就加入概似項，例如 <a href="#vae-gan">VAE-GAN</a>。</span></td><td><span class="en">rule of thumb</span><span class="zh">經驗法則</span></td></tr>
+</tbody></table></div>
+<div class="warn">
+<h4><span class="en">Why only one side is smoothed</span><span class="zh">為什麼只平滑一邊</span></h4>
+<p class="en">With target $\alpha$ for real and $\beta$ for fake data, the same derivation as before gives</p>
+<p class="zh">如果真實資料的目標是 $\alpha$，假資料的目標是 $\beta$，依照前面相同的推導可得</p>
+<div class="eq">$D^*(x)=\frac{\alpha\,p_d(x)+\beta\,p_g(x)}{p_d(x)+p_g(x)}$</div>
+<p class="en">With $\beta=0$ the shape of $D^*$ is unchanged and only its height falls to $\alpha$. With $\beta>0$ the generator’s own density enters the numerator. Where there are fakes but no data, $D^*=\beta$ and not 0, so wrong samples lose a reason to move. Targets above 1 make no sense for a probability: a sigmoid can never reach them.</p>
+<p class="zh">當 $\beta=0$ 時，$D^*$ 的形狀不變，只是高度降為 $\alpha$ 倍。當 $\beta>0$ 時，生成器自己的密度進入了分子：在只有假樣本而沒有資料的地方，$D^*=\beta$ 而不是 0，錯誤的樣本因此少了移動的理由。大於 1 的目標對機率沒有意義，sigmoid 永遠達不到。</p>
+</div>
+</section>
+
+<section id="mode-collapse" data-slides="40">
+<h2><span class="en">Problem 3: mode collapse</span><span class="zh">問題三：模式崩塌</span></h2>
+<p class="en">A <b>mode</b> is a peak of the data distribution, for example one kind of digit. When the generator covers only a few modes, each sample may look perfect while the variety is gone. One explanation concerns the order of the two players:</p>
+<p class="zh"><b>模式</b>（mode）是資料分布的一個高峰，例如某一種數字。當生成器只涵蓋少數幾個模式時，單看每個樣本都可能很完美，多樣性卻消失了。其中一種解釋與兩位玩家的順序有關：</p>
+<div class="eq en">$\begin{aligned}&amp;\min_G\max_D V(D,G)\\&amp;\text{is not the same as}\quad\max_D\min_G V(D,G)\end{aligned}$</div>
+<div class="eq zh">$\begin{aligned}&amp;\min_G\max_D V(D,G)\\&amp;\text{不等於}\quad\max_D\min_G V(D,G)\end{aligned}$</div>
+<p class="en">In the second line, the generator moves last, against a fixed discriminator. Its best answer is simple: send <b>every</b> $z$ to the single point that $D$ finds most convincing. Nothing in $V$ asks for variety, because $D$ judges one sample at a time. In the next round $D$ learns to reject this point, and the whole generator jumps to another one. Alternating gradient steps favour neither order, and in practice they often behave like the second.</p>
+<p class="zh">在第二行中，生成器最後行動，面對的是固定的判別器。它的最佳答案很簡單：把<b>所有</b>的 $z$ 都送到 $D$ 認為最像真的那一點。$V$ 裡沒有任何一項要求多樣性，因為 $D$ 每次只看一個樣本。下一輪 $D$ 學會拒絕這個點，整個生成器便跳到另一點。輪流的梯度更新並不偏向哪一種順序，實際上卻常常表現得像第二行。</p>
+<p class="en">Eight small Gaussians on a circle are a common test for this problem; Metz and others (2017) used them to show how a GAN hops from mode to mode. Below, two networks with 24 units in each hidden layer are trained on such data while you watch.</p>
+<p class="zh">把八個小高斯分布排成一圈，是檢驗這個問題的常用測試；Metz 等人（2017）就用它展示 GAN 如何在模式之間跳來跳去。下方的兩個網路，每個隱藏層各有 24 個單元，會在你眼前以這種資料進行訓練。</p>
+<div class="demo" data-demo="gan-tiny">
+<p class="demo-fallback en">Interactive figure: a small GAN is trained on eight groups of points with a choice of loss functions. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以不同的損失函數，在八群點上訓練一個小型 GAN。需要啟用 JavaScript。</p>
+</div>
+<p class="en">This is a toy, and its learning rates were chosen so that the difference is visible. With these settings the result does not depend on one lucky seed. After 1600 steps, one discriminator step covered all eight groups for 18 of 20 seeds, five steps with the same loss only two to five groups for each of 20 seeds, and the Wasserstein version with five steps (penalty weight 1) all eight for 10 of 10 seeds.</p>
+<p class="zh">這是玩具模型，學習率也刻意選成能看出差別。在這組設定下，結果並非某個種子的巧合。跑完 1600 步後，判別器每次一步時，20 個種子中有 18 個涵蓋全部八群；同樣的損失改為五步，20 個種子全都只剩下二到五群；每次五步的 Wasserstein 版本（懲罰權重為 1），10 個種子全部涵蓋八群。</p>
+<p class="en">It does depend on the settings. With a learning rate of 0.001 instead of 0.005 for the discriminator, five steps covered all eight groups for 16 of 20 seeds and seven for the other four. So “five steps cause collapse” is not a law, and neither is “Wasserstein never collapses”. What the toy shows is that the balance between the players can decide whether modes are lost. The collapse is in line with the note above, because a stronger discriminator brings the non-saturating loss closer to the case with the reverse KL, but the toy does not prove that this is the cause. The GAN in the <a href="02-generative-models.html">comparison of Chapter 2</a> uses other settings and loses no group on similar data.</p>
+<p class="zh">但結果取決於設定。把判別器的學習率從 0.005 降為 0.001，同樣是五步，20 個種子中就有 16 個涵蓋全部八群，其餘四個涵蓋七群。因此「五步就會崩塌」並不是定律，「Wasserstein 絕不崩塌」也不是。這個玩具模型顯示的是：兩位玩家之間的平衡，可能決定模式是否遺失。崩塌的現象與前面的說明相符，因為判別器越強，非飽和損失就越接近出現反向 KL 的情況；但玩具模型並不能證明這就是原因。<a href="02-generative-models.html">第 2 章的比較</a>中，GAN 採用另一組設定，在類似的資料上沒有遺漏任何一群。</p>
+<div class="note">
+<h4><span class="en">Is the divergence to blame?</span><span class="zh">該怪散度嗎？</span></h4>
+<p class="en">Only in part. Goodfellow’s tutorial points out that GANs trained with an objective for $\KL(p_d\Vert p_g)$, which punishes missing modes, still drop modes. The training procedure matters as much as the divergence. Other remedies therefore act on the procedure: let $D$ compare the samples of a whole batch (minibatch discrimination, Salimans et al., 2016), or let $G$ look several discriminator steps ahead (unrolled GAN, Metz et al., 2017).</p>
+<p class="zh">只能怪一部分。Goodfellow 的教學文章指出，即使採用會懲罰遺漏模式的 $\KL(p_d\Vert p_g)$ 目標來訓練，GAN 仍然會遺漏模式。訓練程序與散度同樣重要。因此有些對策直接從程序下手：讓 $D$ 比較整批樣本（minibatch discrimination，Salimans 等人，2016），或讓 $G$ 預先考慮判別器接下來的幾步（unrolled GAN，Metz 等人，2017）。</p>
+</div>
+</section>
+
+<section id="families" data-slides="41,43">
+<h2><span class="en">Two families of distances</span><span class="zh">兩大類距離</span></h2>
+<p class="en">The JS divergence came out of the original loss; we did not choose it. Which other measures of difference between $P$ and $Q$ could a discriminator estimate from samples? Two families cover most of the literature.</p>
+<p class="zh">JS 散度是原始損失推導出來的結果，並不是我們的選擇。判別器還能從樣本估計哪些衡量 $P$ 與 $Q$ 差異的量？文獻中的做法大多屬於兩大類。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"></th><th scope="col"><span class="en">f-divergences</span><span class="zh">f-散度</span></th><th scope="col"><span class="en">Integral probability metrics</span><span class="zh">積分機率度量</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Definition</span><span class="zh">定義</span></th><td data-bi>$D_f(P\Vert Q)=\int q(x)\,f\!\left(\frac{p(x)}{q(x)}\right)dx$</td><td data-bi>$\gamma_{\mathcal F}(P,Q)=\sup_{f\in\mathcal F}\left|\E_P[f]-\E_Q[f]\right|$</td></tr>
+<tr><th scope="row"><span class="en">Compares</span><span class="zh">比較的是</span></th><td><span class="en">the <b>ratio</b> of the densities at each point</span><span class="zh">每一點上兩個密度的<b>比值</b></span></td><td><span class="en">the <b>difference</b> of the averages of a test function</span><span class="zh">測試函數平均值的<b>差</b></span></td></tr>
+<tr><th scope="row"><span class="en">You choose</span><span class="zh">可以選擇</span></th><td><span class="en">a convex function $f$</span><span class="zh">凸函數 $f$</span></td><td><span class="en">a set $\mathcal F$ of test functions</span><span class="zh">測試函數的集合 $\mathcal F$</span></td></tr>
+<tr><th scope="row"><span class="en">Examples</span><span class="zh">例子</span></th><td><span class="en">KL, reverse KL, JS, chi-square; f-GAN, LSGAN</span><span class="zh">KL、反向 KL、JS、卡方；f-GAN、LSGAN</span></td><td><span class="en">1-Lipschitz functions: Wasserstein GAN. Unit ball of a kernel space: maximum mean discrepancy. Other constraints: Fisher GAN, Sobolev GAN</span><span class="zh">1-Lipschitz 函數：Wasserstein GAN。核空間的單位球：maximum mean discrepancy。其他限制：Fisher GAN、Sobolev GAN</span></td></tr>
+<tr><th scope="row"><span class="en">Without overlap</span><span class="zh">沒有重疊時</span></th><td><span class="en">constant or infinite</span><span class="zh">常數或無限大</span></td><td><span class="en">can still depend on the distance</span><span class="zh">仍可反映距離遠近</span></td></tr>
+</tbody></table></div>
+<p class="en">The rest of the chapter follows the most influential variants. Some change the distance, others change the networks around it.</p>
+<p class="zh">本章其餘部分介紹影響最大的幾個變體。有些改變距離，有些則改變周圍的網路結構。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Variant</span><span class="zh">變體</span></th><th scope="col"><span class="en">Published</span><span class="zh">發表</span></th><th scope="col"><span class="en">What it changes</span><span class="zh">改變了什麼</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi><a href="#dcgan">DCGAN</a></th><td data-bi>Radford et al., ICLR 2016</td><td><span class="en">the architecture</span><span class="zh">網路架構</span></td></tr>
+<tr><th scope="row" data-bi><a href="#ebgan">EBGAN</a></th><td data-bi>Zhao et al., ICLR 2017</td><td><span class="en">$D$ is an autoencoder that returns an energy</span><span class="zh">$D$ 是輸出能量的自編碼器</span></td></tr>
+<tr><th scope="row" data-bi><a href="#fgan">f-GAN</a></th><td data-bi>Nowozin et al., NIPS 2016</td><td><span class="en">any f-divergence instead of JS</span><span class="zh">以任意 f-散度取代 JS</span></td></tr>
+<tr><th scope="row" data-bi><a href="#lsgan">LSGAN</a></th><td data-bi>Mao et al., ICCV 2017</td><td><span class="en">squared error instead of cross-entropy</span><span class="zh">以平方誤差取代交叉熵</span></td></tr>
+<tr><th scope="row" data-bi><a href="#infogan">InfoGAN</a></th><td data-bi>Chen et al., NIPS 2016</td><td><span class="en">part of the input becomes a readable code</span><span class="zh">讓一部分輸入成為可讀的編碼</span></td></tr>
+<tr><th scope="row" data-bi><a href="#bigan">BiGAN</a></th><td data-bi>Donahue et al., ICLR 2017</td><td><span class="en">adds an encoder, $D$ judges pairs $(x,z)$</span><span class="zh">加入編碼器，由 $D$ 判斷配對 $(x,z)$</span></td></tr>
+<tr><th scope="row" data-bi><a href="#triple-gan">Triple-GAN</a></th><td data-bi>Li et al., NIPS 2017</td><td><span class="en">adds a classifier, $D$ judges pairs $(x,y)$</span><span class="zh">加入分類器，由 $D$ 判斷配對 $(x,y)$</span></td></tr>
+<tr><th scope="row" data-bi><a href="#wgan">WGAN</a></th><td data-bi>Arjovsky et al., ICML 2017</td><td><span class="en">Wasserstein distance, critic without sigmoid</span><span class="zh">Wasserstein 距離，評論器不用 sigmoid</span></td></tr>
+<tr><th scope="row" data-bi><a href="#vae-gan">VAE-GAN</a></th><td data-bi>Larsen et al., ICML 2016</td><td><span class="en">adds a VAE, $D$ measures the reconstruction</span><span class="zh">加入 VAE，由 $D$ 衡量重建品質</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="ebgan" data-slides="46-48">
+<h2><span class="en">EBGAN: the discriminator as an energy</span><span class="zh">EBGAN：把判別器看成能量</span></h2>
+<p class="en">Must a discriminator be a classifier that returns a probability? Zhao, Mathieu and LeCun (2017) let it return an <b>energy</b>: any non-negative number, low for data and high for everything else. Their choice is the reconstruction error of an autoencoder.</p>
+<p class="zh">判別器一定要是輸出機率的分類器嗎？Zhao、Mathieu 與 LeCun（2017）讓它輸出<b>能量</b>（energy）：任意的非負數，資料的能量低，其他一切的能量高。他們選用的能量是自編碼器的重建誤差。</p>
+<div class="eq">$D(x)=\lVert\mathrm{Dec}(\mathrm{Enc}(x))-x\rVert$</div>
+<p class="en">An autoencoder trained on real images reconstructs real images well and strange ones badly. <b>In this section only, a small $D$ means real.</b> Some texts plot the score $-D(x)$ instead, for which 0 is the best value and larger is better.</p>
+<p class="zh">以真實影像訓練的自編碼器，能把真實影像重建得很好，對奇怪的影像則重建得很差。<b>只有在這一節，$D$ 越小代表越真實。</b>有些教材改畫分數 $-D(x)$，此時 0 是最佳值，越大越好。</p>
+<figure class="fig" id="fig-ebgan"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 320 190" role="img" aria-label="An autoencoder whose reconstruction error is the output of D" data-zh-aria-label="以自編碼器的重建誤差作為 D 的輸出">
+<rect class="s-1 box" x="14" y="72" width="36" height="44" rx="3"/><text x="32" y="99" class="t-i t-mid t-lg" data-bi>x</text><path class="ln" d="M54 94L82 94M76.1 91.3L82 94L76.1 96.7"/><rect class="s-3 box" x="86" y="72" width="70" height="44" rx="3"/><text x="121" y="99" class="en t-mid t-sm t-b">encoder</text><text x="121" y="99" class="zh t-mid t-sm t-b">編碼器</text><path class="ln" d="M160 94L182 94M176.1 91.3L182 94L176.1 96.7"/><rect class="s-3 box" x="186" y="72" width="70" height="44" rx="3"/><text x="221" y="99" class="en t-mid t-sm t-b">decoder</text><text x="221" y="99" class="zh t-mid t-sm t-b">解碼器</text><path class="ln" d="M260 94L284 94M278.1 91.3L284 94L278.1 96.7"/><circle class="f-panel box" cx="300" cy="94" r="14"/><text x="300" y="99" class="t-mid t-lg" data-bi>−</text><path class="ln" d="M68 94V40H300V76M297.3 70L300 76L302.7 70"/><path class="ln" d="M300 110L300 136M302.7 130.1L300 136L297.3 130.1"/><text x="300" y="154" class="t-end t-sm t-i" data-bi>D(x) = ‖Dec(Enc(x)) − x‖</text><text x="300" y="174" class="en t-end t-sm t-2">energy: 0 is best</text><text x="300" y="174" class="zh t-end t-sm t-2">能量：0 最好</text>
+</svg>
+<p class="en"><b>The discriminator.</b> Well reconstructed means low energy, and low energy means real.</p>
+<p class="zh"><b>判別器。</b>重建得好就是能量低，能量低就代表真實。</p></div>
+<div><svg viewBox="0 0 320 190" role="img" aria-label="Discriminator loss for real and fake samples against the energy" data-zh-aria-label="真、假樣本的判別器損失隨能量的變化">
+<path class="ln" d="M38 28V148H288"/><path class="ln-dim thin" d="M38 148v4"/><text x="38" y="166" class="t-mid t-sm" data-bi>0</text><path class="ln-dim thin" d="M163 148v4"/><text x="163" y="166" class="t-mid t-sm" data-bi>1</text><path class="ln-dim thin" d="M288 148v4"/><text x="288" y="166" class="t-mid t-sm" data-bi>2</text><path class="ln-dim thin" d="M38 148h-4"/><text x="31" y="152" class="t-end t-sm" data-bi>0</text><path class="ln-dim thin" d="M38 88h-4"/><text x="31" y="92" class="t-end t-sm" data-bi>1</text><path class="ln-dim thin" d="M38 28h-4"/><text x="31" y="32" class="t-end t-sm" data-bi>2</text><text x="163" y="184" class="en t-mid t-sm">energy D</text><text x="163" y="184" class="zh t-mid t-sm">能量 D</text><text x="36" y="20" class="en t-sm">loss of D</text><text x="36" y="20" class="zh t-sm">D 的損失</text><path class="ln-1" d="M38 148L163 88L288 28"/><path class="ln-2 dash" d="M38 88L163 148L288 148"/><text x="215.5" y="46" class="en t-1 t-b t-end">real: D</text><text x="215.5" y="46" class="zh t-1 t-b t-end">真：D</text><text x="188" y="137.2" class="en t-2 t-b">fake: [m − D]₊</text><text x="188" y="137.2" class="zh t-2 t-b">假：[m − D]₊</text><text x="163" y="138" class="t-i t-mid t-halo" data-bi>m</text>
+</svg>
+<p class="en"><b>Its loss</b> for one sample, with margin $m=1$. Beyond the margin a fake sample is left alone.</p>
+<p class="zh"><b>它的損失</b>（單一樣本，邊界 $m=1$）。假樣本超過邊界後就不再理會。</p></div>
+</div><figcaption><span class="en">EBGAN replaces the classifier by an energy.</span><span class="zh">EBGAN 以能量取代分類器。</span></figcaption></figure>
+<div class="eq">$\mathcal L_D=D(x)+\bigl[\,m-D(G(z))\,\bigr]_+,\qquad\mathcal L_G=D(G(z)),\qquad[u]_+=\max(0,u)$</div>
+<ul>
+<li><span class="en">The <b>generator</b> lowers the energy of its samples: they should be easy to reconstruct.</span><span class="zh"><b>生成器</b>要降低樣本的能量，也就是讓樣本容易重建。</span></li>
+<li><span class="en">The <b>discriminator</b> lowers the energy of real data and raises the energy of fakes, but only up to the margin $m$.</span><span class="zh"><b>判別器</b>要降低真實資料的能量，並提高假樣本的能量，但只提高到邊界（margin）$m$ 為止。</span></li>
+</ul>
+<p class="en">Why the margin? It is hard to reconstruct an image and easy to spoil a reconstruction. Without a limit, $D$ could lower its loss without end by making fakes ever worse, and would neglect the real images. With the limit, low energy remains only in a small region around the data.</p>
+<p class="zh">為什麼需要邊界？把影像重建好很難，把重建弄壞卻很容易。如果沒有上限，$D$ 只要不斷把假樣本弄得更糟，就能讓損失一直下降，因而忽略真實影像。有了上限，低能量就只留在資料周圍的一小塊區域。</p>
+<p class="en">An autoencoder can be pre-trained on real images alone, before any generator exists. It also gives a richer signal: one error for every pixel, not one bit for the whole image. The authors prove that at a Nash equilibrium $p_g=p_d$. Against mode collapse they add a <b>pulling-away term</b> that makes the codes $s_i$ of a batch of generated samples point in different directions, by penalising the mean squared cosine between them:</p>
+<p class="zh">自編碼器可以在生成器出現之前，只用真實影像預先訓練。它給的訊號也更豐富：每個像素都有誤差，而不是整張影像只有一個位元。作者證明在 Nash 均衡時 $p_g=p_d$。為了對抗模式崩塌，他們另外加入 <b>pulling-away term</b>，懲罰同一批生成樣本的編碼 $s_i$ 兩兩之間餘弦平方的平均，使它們指向不同的方向：</p>
+<div class="eq">$f_{PT}=\frac1{N(N-1)}\sum_{i}\sum_{j\neq i}\left(\frac{s_i\T s_j}{\lVert s_i\rVert\,\lVert s_j\rVert}\right)^2$</div>
+</section>
+
+<section id="f-divergence" data-slides="50-54">
+<h2><span class="en">f-divergences</span><span class="zh">f-散度</span></h2>
+<p class="en">Let $P$ and $Q$ have the densities $p$ and $q$, and let $f$ be convex with $f(1)=0$. Then</p>
+<p class="zh">設 $P$ 與 $Q$ 的密度分別為 $p$ 與 $q$，$f$ 為凸函數且 $f(1)=0$，則</p>
+<div class="eq">$D_f(P\Vert Q)=\int q(x)\,f\!\left(\frac{p(x)}{q(x)}\right)dx$</div>
+<p class="en">Why is this a measure of difference? If $p=q$, the ratio is 1 everywhere and the integral is $f(1)=0$. In all other cases it cannot be smaller, by Jensen’s inequality for convex functions:</p>
+<p class="zh">為什麼它能衡量差異？如果 $p=q$，比值處處為 1，積分就是 $f(1)=0$。其他情況下，根據凸函數的 Jensen 不等式，它不可能更小：</p>
+<div class="eq">$\int q\,f\!\left(\frac pq\right)dx\;\ge\;f\!\left(\int q\,\frac pq\,dx\right)=f\!\left(\int p\,dx\right)=f(1)=0$</div>
+<p class="en">If $f$ is strictly convex at 1, the value 0 occurs only for $P=Q$. Different functions give well-known divergences. Insert them to check:</p>
+<p class="zh">如果 $f$ 在 1 處是嚴格凸的，則只有 $P=Q$ 時才會得到 0。不同的函數對應各種著名的散度，代入即可驗證：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Choice of $f(u)$</span><span class="zh">$f(u)$ 的選擇</span></th><th scope="col"><span class="en">Insert $u=p/q$, multiply by $q$</span><span class="zh">代入 $u=p/q$ 並乘上 $q$</span></th><th scope="col"><span class="en">Name</span><span class="zh">名稱</span></th></tr></thead>
+<tbody>
+<tr><td data-bi>$u\log u$</td><td data-bi>$\int p\log\frac pq\,dx$</td><td data-bi>$\KL(P\Vert Q)$</td></tr>
+<tr><td data-bi>$-\log u$</td><td data-bi>$\int q\log\frac qp\,dx$</td><td><span class="en">$\KL(Q\Vert P)$, reverse KL</span><span class="zh">$\KL(Q\Vert P)$，反向 KL</span></td></tr>
+<tr><td data-bi>$(u-1)^2$</td><td data-bi>$\int\frac{(p-q)^2}{q}\,dx$</td><td><span class="en">chi-square</span><span class="zh">卡方散度</span></td></tr>
+</tbody></table></div>
+<div class="warn">
+<h4><span class="en">A sign that is easy to get wrong</span><span class="zh">容易弄錯的符號</span></h4>
+<p class="en">The reverse KL belongs to $-\log u$. The function $-u\log u$ is concave and yields $-\KL(P\Vert Q)$, which is never positive. The chi-square divergence <i>divides</i> the squared difference by $q$, so it reacts most strongly where $q$ is small and $p$ is not.</p>
+<p class="zh">反向 KL 對應的是 $-\log u$。函數 $-u\log u$ 是凹的，得到的是 $-\KL(P\Vert Q)$，永遠不為正。卡方散度是把差的平方<i>除以</i> $q$，因此在 $q$ 很小而 $p$ 不小的地方反應最強。</p>
+</div>
+<p class="en">With $P$ the data and $Q$ the generator, the choice matters whenever the generator cannot match the data exactly. Fit one Gaussian to data with two peaks. Minimising $\KL(P\Vert Q)$, which is maximum likelihood, spreads the Gaussian over both peaks and the gap between them. Minimising $\KL(Q\Vert P)$ gives the best result on a single peak, although a search that starts with a wide Gaussian can stop at a worse local minimum between the peaks. You can try both in the <a href="03-autoencoder.html#kl-direction">demo of Chapter 3</a>.</p>
+<p class="zh">令 $P$ 為資料、$Q$ 為生成器，只要生成器無法完全符合資料，散度的選擇就會影響結果。以單一高斯分布擬合有兩個峰的資料：最小化 $\KL(P\Vert Q)$（也就是最大概似）會讓高斯分布橫跨兩個峰與中間的空隙；最小化 $\KL(Q\Vert P)$ 時，最佳解落在其中一個峰上，不過若從寬廣的高斯分布開始搜尋，也可能停在兩峰之間較差的局部最小值。兩種情況都可以在<a href="03-autoencoder.html#kl-direction">第 3 章的互動圖</a>中試試看。</p>
+</section>
+
+<section id="conjugate" data-slides="55-58">
+<h2><span class="en">The Fenchel conjugate</span><span class="zh">Fenchel 共軛</span></h2>
+<p class="en">The definition of $D_f$ needs the densities, and we only have samples. We need to rewrite $f(p/q)$ so that $p$ and $q$ appear separately, each as the weight of an average. The tool is the <b>Fenchel conjugate</b> of a convex function:</p>
+<p class="zh">$D_f$ 的定義需要知道密度，但我們只有樣本。因此必須改寫 $f(p/q)$，讓 $p$ 與 $q$ 分開出現，各自成為某個平均的權重。所用的工具是凸函數的 <b>Fenchel 共軛</b>（Fenchel conjugate）：</p>
+<div class="eq">$f^*(t)=\max_{u\in\mathrm{dom} f}\{ut-f(u)\}$</div>
+<p class="en">How should we picture it? Fix one $t$: try all $u$ and keep the largest value. Now fix one $u$ instead: $ut-f(u)$ is a straight line in $t$, with slope $u$ and intercept $-f(u)$. All lines together have an upper edge, and this edge is $f^*$. A maximum of straight lines is always convex.</p>
+<p class="zh">如何想像它？固定一個 $t$，試遍所有的 $u$，留下最大的數值。反過來固定一個 $u$，$ut-f(u)$ 就是 $t$ 的一條直線，斜率為 $u$，截距為 $-f(u)$。所有直線合起來有一個上緣，這個上緣就是 $f^*$。一群直線取最大值，結果一定是凸函數。</p>
+<div class="demo" data-demo="gan-conjugate">
+<p class="demo-fallback en">Interactive figure: a convex function with its tangent, and its conjugate as the upper envelope of straight lines. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：凸函數與它的切線，以及由直線上包絡構成的共軛函數。需要啟用 JavaScript。</p>
+</div>
+<div class="derive">
+<h4><span class="en">The conjugate of $u\log u$</span><span class="zh">$u\log u$ 的共軛</span></h4>
+<p class="en">For $u=0.1$, $1$ and $10$ the lines are $0.1t+0.23$, $t$ and $10t-23.03$. Their upper edge looks like an exponential, and it is one. Set the derivative of $g(u)=ut-u\log u$ to zero:</p>
+<p class="zh">取 $u=0.1$、$1$、$10$，三條直線分別是 $0.1t+0.23$、$t$ 與 $10t-23.03$。它們的上緣看起來像指數函數，事實也是如此。令 $g(u)=ut-u\log u$ 的導數為零：</p>
+<div class="eq">$g'(u)=t-\log u-1=0\;\Longrightarrow\;u=e^{t-1}$</div>
+<div class="eq">$f^*(t)=t\,e^{t-1}-e^{t-1}(t-1)=e^{t-1}$</div>
+</div>
+<p class="en">For a (lower semi-continuous) convex function, taking the conjugate twice gives back the original:</p>
+<p class="zh">對（下半連續的）凸函數取兩次共軛，會回到原來的函數：</p>
+<div class="eq">$f(u)=\max_{t\in\mathrm{dom} f^*}\{ut-f^*(t)\}$</div>
+<p class="en">This is the form we need: the ratio $u=p/q$ now appears only as a factor of $t$.</p>
+<p class="zh">這就是我們需要的形式：比值 $u=p/q$ 現在只以 $t$ 的係數出現。</p>
+</section>
+
+<section id="fgan" data-slides="59-61">
+<h2><span class="en">f-GAN: any divergence as a game</span><span class="zh">f-GAN：把任何散度變成賽局</span></h2>
+<p class="en">Insert the last formula into the definition of $D_f$. At every $x$ there is a best $t$. Let a function $T(x)$, a network, propose it:</p>
+<p class="zh">把上一個公式代入 $D_f$ 的定義。每個 $x$ 都有一個最佳的 $t$，讓一個函數 $T(x)$（也就是網路）來提出它：</p>
+<div class="eq">$\begin{aligned}D_f(P\Vert Q)&amp;=\int q(x)\max_t\Bigl\{\frac{p(x)}{q(x)}\,t-f^*(t)\Bigr\}dx\\&amp;\ge\int p(x)\,T(x)\,dx\\&amp;\quad-\int q(x)\,f^*(T(x))\,dx\\&amp;=\E_{x\sim P}[T(x)]-\E_{x\sim Q}[f^*(T(x))]\end{aligned}$</div>
+<p class="en">The $\ge$ is there because $T$ may miss the best $t$ at some $x$. With the best possible function, $T^*(x)=f'(p(x)/q(x))$, equality holds. The densities are gone, and both terms are averages over samples. With $P=p_d$ and $Q=p_g$ this is a GAN:</p>
+<p class="zh">這裡是 $\ge$，因為 $T$ 在某些 $x$ 可能沒有選到最佳的 $t$。若採用最佳函數 $T^*(x)=f'(p(x)/q(x))$，等號就成立。密度消失了，兩項都是對樣本的平均。令 $P=p_d$、$Q=p_g$，就得到一個 GAN：</p>
+<div class="eq">$\boxed{\min_G\max_T\;\E_{x\sim p_d}[T(x)]-\E_{x\sim p_g}[f^*(T(x))]}$</div>
+<p class="en">The discriminator tightens a lower bound on the divergence, the generator lowers it. Since $f^*$ is defined only on its domain, the last layer of $T$ must keep the output inside it.</p>
+<p class="zh">判別器把散度的下界往上推緊，生成器再把它降低。由於 $f^*$ 只在其定義域內有意義，$T$ 的最後一層必須把輸出限制在定義域內。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Name</span><span class="zh">名稱</span></th><th scope="col" data-bi>$D_f(P\Vert Q)$</th><th scope="col" data-bi>$f(u)$</th><th scope="col" data-bi>$f^*(t)$</th><th scope="col"><span class="en">Domain of $f^*$</span><span class="zh">$f^*$ 的定義域</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Total variation</span><span class="zh">總變異</span></th><td data-bi>$\frac12\int|p-q|$</td><td data-bi>$\frac12|u-1|$</td><td data-bi>$t$</td><td data-bi>$|t|\le\frac12$</td></tr>
+<tr><th scope="row" data-bi>KL</th><td data-bi>$\int p\log\frac pq$</td><td data-bi>$u\log u$</td><td data-bi>$e^{t-1}$</td><td data-bi>$\R$</td></tr>
+<tr><th scope="row"><span class="en">Reverse KL</span><span class="zh">反向 KL</span></th><td data-bi>$\int q\log\frac qp$</td><td data-bi>$-\log u$</td><td data-bi>$-1-\log(-t)$</td><td data-bi>$t\lt0$</td></tr>
+<tr><th scope="row"><span class="en">Chi-square</span><span class="zh">卡方</span></th><td data-bi>$\int\frac{(p-q)^2}q$</td><td data-bi>$(u-1)^2$</td><td data-bi>$\frac14t^2+t$</td><td data-bi>$\R$</td></tr>
+<tr><th scope="row"><span class="en">Chi-square, roles swapped</span><span class="zh">卡方（角色對調）</span></th><td data-bi>$\int\frac{(p-q)^2}p$</td><td data-bi>$\frac{(1-u)^2}u$</td><td data-bi>$2-2\sqrt{1-t}$</td><td data-bi>$t\lt1$</td></tr>
+<tr><th scope="row"><span class="en">Squared Hellinger</span><span class="zh">平方 Hellinger</span></th><td data-bi>$\int(\sqrt p-\sqrt q)^2$</td><td data-bi>$(\sqrt u-1)^2$</td><td data-bi>$\frac t{1-t}$</td><td data-bi>$t\lt1$</td></tr>
+<tr><th scope="row" data-bi>Jeffreys</th><td data-bi>$\int(p-q)\log\frac pq$</td><td data-bi>$(u-1)\log u$</td><td data-bi>$W(e^{1-t})+\frac1{W(e^{1-t})}+t-2$</td><td data-bi>$\R$</td></tr>
+<tr><th scope="row"><span class="en">Twice Jensen–Shannon</span><span class="zh">兩倍的 Jensen–Shannon</span></th><td data-bi>$2\,\mathrm{JS}(P,Q)$</td><td data-bi>$u\log u-(u+1)\log\frac{1+u}2$</td><td data-bi>$-\log(2-e^t)$</td><td data-bi>$t\lt\log2$</td></tr>
+<tr><th scope="row" data-bi>GAN</th><td data-bi>$2\,\mathrm{JS}(P,Q)-\log4$</td><td data-bi>$u\log u-(u+1)\log(u+1)$</td><td data-bi>$-\log(1-e^t)$</td><td data-bi>$t\lt0$</td></tr>
+</tbody></table></div>
+<p class="en">$W$ is the Lambert function, the inverse of $w\mapsto we^w$. We checked every row by numerical integration and by a numerical search for the maximum. For the chi-square row the closed form holds for $t\ge-2$; below that the maximum lies at $u=0$ and $f^*=-1$. In the same way, total variation has $f^*=-\frac12$ for $t\lt-\frac12$. The table of the paper also contains a weighted JS divergence.</p>
+<p class="zh">$W$ 是 Lambert 函數，即 $w\mapsto we^w$ 的反函數。每一列都經過數值積分，並以數值搜尋最大值驗證。卡方一列的封閉公式適用於 $t\ge-2$；再往下，最大值落在 $u=0$，此時 $f^*=-1$。同理，總變異在 $t\lt-\frac12$ 時 $f^*=-\frac12$。原論文的表中還有加權的 JS 散度。</p>
+<div class="note">
+<h4><span class="en">The original GAN is a special case</span><span class="zh">原始 GAN 是特例</span></h4>
+<p class="en">Take the last row and write $T(x)=\log D(x)$ with $0\lt D\lt1$, which keeps $t\lt0$. Then $f^*(T)=-\log(1-D(x))$, and the objective becomes $\E_{p_d}[\log D]+\E_{p_g}[\log(1-D)]$. This is the $V$ we started from. For this row $f(1)=-\log4$ and not 0, which explains the constant.</p>
+<p class="zh">取最後一列，並令 $T(x)=\log D(x)$，其中 $0\lt D\lt1$，因此 $t\lt0$。於是 $f^*(T)=-\log(1-D(x))$，目標函數變成 $\E_{p_d}[\log D]+\E_{p_g}[\log(1-D)]$，正是我們一開始的 $V$。這一列的 $f(1)=-\log4$ 而不是 0，這就是那個常數的由來。</p>
+</div>
+</section>
+
+<section id="lsgan" data-slides="63-65">
+<h2><span class="en">LSGAN: squared errors</span><span class="zh">LSGAN：平方誤差</span></h2>
+<p class="en">The sigmoid has a second weakness. A fake that $D$ places far on the “real” side of its boundary gets almost no gradient, even if it lies far from all data. Mao and others (2017) replace the cross-entropy by squared errors with target numbers: $a$ for fake, $b$ for real, and $c$ for what $G$ wants $D$ to answer.</p>
+<p class="zh">sigmoid 還有第二個弱點：如果某個假樣本被 $D$ 判到邊界的「真」那一側很深處，即使它離所有資料都很遠，也幾乎得不到梯度。Mao 等人（2017）以平方誤差取代交叉熵，並設定目標數值：假資料為 $a$，真實資料為 $b$，而 $c$ 是 $G$ 希望 $D$ 給出的答案。</p>
+<div class="eq">$\begin{aligned}\min_D\;&amp;\tfrac12\E_{x\sim p_d}\bigl[(D(x)-b)^2\bigr]\\&amp;+\tfrac12\E_{z}\bigl[(D(G(z))-a)^2\bigr]\\\min_G\;&amp;\tfrac12\E_{z}\bigl[(D(G(z))-c)^2\bigr]\end{aligned}$</div>
+<figure class="fig" id="fig-lsgan"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 320 206" role="img" aria-label="Sigmoid cross-entropy generator loss, almost flat for large logits" data-zh-aria-label="sigmoid 交叉熵的生成器損失，在 logit 很大時幾乎是平的">
+<path class="ln" d="M38 28V158H288"/><path class="ln-dim thin" d="M38 158v4"/><text x="38" y="176" class="t-mid t-sm" data-bi>−4</text><path class="ln-dim thin" d="M88 158v4"/><text x="88" y="176" class="t-mid t-sm" data-bi>−2</text><path class="ln-dim thin" d="M138 158v4"/><text x="138" y="176" class="t-mid t-sm" data-bi>0</text><path class="ln-dim thin" d="M188 158v4"/><text x="188" y="176" class="t-mid t-sm" data-bi>2</text><path class="ln-dim thin" d="M238 158v4"/><text x="238" y="176" class="t-mid t-sm" data-bi>4</text><path class="ln-dim thin" d="M288 158v4"/><text x="288" y="176" class="t-mid t-sm" data-bi>6</text><path class="ln-dim thin" d="M38 158h-4"/><text x="31" y="162" class="t-end t-sm" data-bi>0</text><path class="ln-dim thin" d="M38 132h-4"/><text x="31" y="136" class="t-end t-sm" data-bi>1</text><path class="ln-dim thin" d="M38 106h-4"/><text x="31" y="110" class="t-end t-sm" data-bi>2</text><path class="ln-dim thin" d="M38 80h-4"/><text x="31" y="84" class="t-end t-sm" data-bi>3</text><path class="ln-dim thin" d="M38 54h-4"/><text x="31" y="58" class="t-end t-sm" data-bi>4</text><path class="ln-dim thin" d="M38 28h-4"/><text x="31" y="32" class="t-end t-sm" data-bi>5</text><text x="163" y="194" class="en t-mid t-sm">logit a</text><text x="163" y="194" class="zh t-mid t-sm">logit a</text><text x="36" y="20" class="en t-sm">generator loss</text><text x="36" y="20" class="zh t-sm">生成器損失</text><path class="ln-1" d="M38 53.5L40.1 55.7L42.2 57.8L44.3 59.9L46.3 62L48.4 64.1L50.5 66.2L52.6 68.3L54.7 70.4L56.8 72.5L58.8 74.6L60.9 76.7L63 78.7L65.1 80.8L67.2 82.8L69.3 84.9L71.3 86.9L73.4 88.9L75.5 90.9L77.6 92.9L79.7 94.9L81.8 96.9L83.8 98.8L85.9 100.8L88 102.7L90.1 104.6L92.2 106.5L94.3 108.3L96.3 110.2L98.4 112L100.5 113.8L102.6 115.5L104.7 117.3L106.8 118.9L108.8 120.6L110.9 122.3L113 123.9L115.1 125.4L117.2 127L119.3 128.4L121.3 129.9L123.4 131.3L125.5 132.7L127.6 134L129.7 135.3L131.8 136.5L133.8 137.7L135.9 138.9L138 140L140.1 141L142.2 142.1L144.3 143L146.3 144L148.4 144.8L150.5 145.7L152.6 146.5L154.7 147.2L156.8 147.9L158.8 148.6L160.9 149.3L163 149.9L165.1 150.4L167.2 151L169.3 151.4L171.3 151.9L173.4 152.4L175.5 152.8L177.6 153.1L179.7 153.5L181.8 153.8L183.8 154.1L185.9 154.4L188 154.7L190.1 154.9L192.2 155.2L194.3 155.4L196.3 155.6L198.4 155.8L200.5 155.9L202.6 156.1L204.7 156.3L206.8 156.4L208.8 156.5L210.9 156.6L213 156.7L215.1 156.8L217.2 156.9L219.3 157L221.3 157.1L223.4 157.2L225.5 157.2L227.6 157.3L229.7 157.3L231.8 157.4L233.8 157.4L235.9 157.5L238 157.5L240.1 157.6L242.2 157.6L244.3 157.6L246.3 157.7L248.4 157.7L250.5 157.7L252.6 157.7L254.7 157.8L256.8 157.8L258.8 157.8L260.9 157.8L263 157.8L265.1 157.8L267.2 157.9L269.3 157.9L271.3 157.9L273.4 157.9L275.5 157.9L277.6 157.9L279.7 157.9L281.8 157.9L283.8 157.9L285.9 157.9L288 157.9"/><circle class="f-1" cx="263" cy="157.8" r="5"/><text x="263" y="141.4" class="en t-mid t-sm">slope −0.007</text><text x="263" y="141.4" class="zh t-mid t-sm">斜率 −0.007</text>
+</svg>
+<p class="en"><b>Cross-entropy</b>, $-\log\sigma(a)$. A fake with logit 5 passes as real. It gets almost no gradient, however far it is from the data.</p>
+<p class="zh"><b>交叉熵</b> $-\log\sigma(a)$。logit 為 5 的假樣本已被當成真的，因此幾乎沒有梯度，不論它離資料多遠。</p></div>
+<div><svg viewBox="0 0 320 206" role="img" aria-label="Least squares generator loss with its minimum at 1" data-zh-aria-label="最小平方的生成器損失，最小值在 1">
+<path class="ln" d="M38 28V158H288"/><path class="ln-dim thin" d="M38 158v4"/><text x="38" y="176" class="t-mid t-sm" data-bi>−4</text><path class="ln-dim thin" d="M88 158v4"/><text x="88" y="176" class="t-mid t-sm" data-bi>−2</text><path class="ln-dim thin" d="M138 158v4"/><text x="138" y="176" class="t-mid t-sm" data-bi>0</text><path class="ln-dim thin" d="M188 158v4"/><text x="188" y="176" class="t-mid t-sm" data-bi>2</text><path class="ln-dim thin" d="M238 158v4"/><text x="238" y="176" class="t-mid t-sm" data-bi>4</text><path class="ln-dim thin" d="M288 158v4"/><text x="288" y="176" class="t-mid t-sm" data-bi>6</text><path class="ln-dim thin" d="M38 158h-4"/><text x="31" y="162" class="t-end t-sm" data-bi>0</text><path class="ln-dim thin" d="M38 108h-4"/><text x="31" y="112" class="t-end t-sm" data-bi>5</text><path class="ln-dim thin" d="M38 58h-4"/><text x="31" y="62" class="t-end t-sm" data-bi>10</text><text x="163" y="194" class="en t-mid t-sm">output D</text><text x="163" y="194" class="zh t-mid t-sm">輸出 D</text><text x="36" y="20" class="en t-sm">generator loss</text><text x="36" y="20" class="zh t-sm">生成器損失</text><path class="ln-2" d="M38 33L40.1 37.1L42.2 41.2L44.3 45.2L46.3 49.1L48.4 53L50.5 56.8L52.6 60.5L54.7 64.1L56.8 67.7L58.8 71.2L60.9 74.6L63 78L65.1 81.3L67.2 84.5L69.3 87.7L71.3 90.8L73.4 93.8L75.5 96.8L77.6 99.6L79.7 102.4L81.8 105.2L83.8 107.9L85.9 110.5L88 113L90.1 115.5L92.2 117.9L94.3 120.2L96.3 122.4L98.4 124.6L100.5 126.8L102.6 128.8L104.7 130.8L106.8 132.7L108.8 134.5L110.9 136.3L113 138L115.1 139.6L117.2 141.2L119.3 142.7L121.3 144.1L123.4 145.5L125.5 146.8L127.6 148L129.7 149.1L131.8 150.2L133.8 151.2L135.9 152.1L138 153L140.1 153.8L142.2 154.5L144.3 155.2L146.3 155.8L148.4 156.3L150.5 156.8L152.6 157.1L154.7 157.4L156.8 157.7L158.8 157.9L160.9 158L163 158L165.1 158L167.2 157.9L169.3 157.7L171.3 157.4L173.4 157.1L175.5 156.8L177.6 156.3L179.7 155.8L181.8 155.2L183.8 154.5L185.9 153.8L188 153L190.1 152.1L192.2 151.2L194.3 150.2L196.3 149.1L198.4 148L200.5 146.8L202.6 145.5L204.7 144.1L206.8 142.7L208.8 141.2L210.9 139.6L213 138L215.1 136.3L217.2 134.5L219.3 132.7L221.3 130.8L223.4 128.8L225.5 126.8L227.6 124.6L229.7 122.4L231.8 120.2L233.8 117.9L235.9 115.5L238 113L240.1 110.5L242.2 107.9L244.3 105.2L246.3 102.4L248.4 99.6L250.5 96.8L252.6 93.8L254.7 90.8L256.8 87.7L258.8 84.5L260.9 81.3L263 78L265.1 74.6L267.2 71.2L269.3 67.7L271.3 64.1L273.4 60.5L275.5 56.8L277.6 53L279.7 49.1L281.8 45.2L283.8 41.2L285.9 37.1L288 33"/><circle class="f-2" cx="263" cy="78" r="5"/><text x="255.5" y="70" class="en t-end t-sm">slope 4</text><text x="255.5" y="70" class="zh t-end t-sm">斜率 4</text><circle class="f-3" cx="163" cy="158" r="5"/><text x="163" y="148" class="en t-mid t-sm t-3">target c = 1</text><text x="163" y="148" class="zh t-mid t-sm t-3">目標 c = 1</text>
+</svg>
+<p class="en"><b>Least squares</b>, $\tfrac12(D-1)^2$. An output of 5 is pulled back towards 1, the label of real data.</p>
+<p class="zh"><b>最小平方</b> $\tfrac12(D-1)^2$。輸出為 5 時，會被拉回 1，也就是真實資料的標籤。</p></div>
+</div><figcaption><span class="en">Loss of one generated sample. The logit and the output of LSGAN are both unbounded numbers.</span><span class="zh">單一生成樣本的損失。logit 與 LSGAN 的輸出都是沒有上下界的數。</span></figcaption></figure>
+<p class="en">Here $D$ has no sigmoid at the end. The error grows with the distance from the target, so the gradient vanishes at one point only and not on a whole side.</p>
+<p class="zh">這裡 $D$ 的最後沒有 sigmoid。誤差隨著與目標的距離增加，因此梯度只在一個點為零，而不是整側都為零。</p>
+<div class="derive">
+<h4><span class="en">Which divergence is this?</span><span class="zh">這對應哪一種散度？</span></h4>
+<p class="en">The bracket is quadratic, so the best $D$ is a weighted mean of the targets: $D^*=\dfrac{b\,p_d+a\,p_g}{p_d+p_g}$. For the analysis, add the term $\tfrac12\E_{p_d}[(D(x)-c)^2]$ to the generator objective. It does not contain $G$, so it changes no gradient. With $b-c=1$ and $b-a=2$:</p>
+<p class="zh">括號內是二次式，因此最佳的 $D$ 是目標數值的加權平均：$D^*=\dfrac{b\,p_d+a\,p_g}{p_d+p_g}$。為了分析，在生成器的目標中加上 $\tfrac12\E_{p_d}[(D(x)-c)^2]$。這一項不含 $G$，不會改變任何梯度。當 $b-c=1$ 且 $b-a=2$ 時：</p>
+<div class="eq">$\E_{p_d}\bigl[(D^*-c)^2\bigr]+\E_{p_g}\bigl[(D^*-c)^2\bigr]=\int\frac{(p_d-p_g)^2}{p_d+p_g}\,dx$</div>
+<p class="en">This is a chi-square divergence between $p_d+p_g$ and $2p_g$, and it is 0 only for $p_g=p_d$.</p>
+<p class="zh">這是 $p_d+p_g$ 與 $2p_g$ 之間的卡方散度，只有 $p_g=p_d$ 時才等於 0。</p>
+</div>
+<p class="en">The choice $a=-1$, $b=1$, $c=0$ satisfies both conditions. The other common choice, $a=0$ and $b=c=1$, does not, but it is easy to read: fakes should score 1 like real data. According to the paper, both perform similarly.</p>
+<p class="zh">$a=-1$、$b=1$、$c=0$ 滿足這兩個條件。另一種常見的選擇 $a=0$、$b=c=1$ 並不滿足，但意義很直觀：假樣本應該和真實資料一樣得到 1 分。根據論文，兩者表現相近。</p>
+<h3><span class="en">The networks in the paper</span><span class="zh">論文中的網路</span></h3>
+<p class="en">For scenes, the generator starts from $z$ with 1024 numbers, a fully connected layer to $7\times7\times256$, and then seven transposed convolutions, four of them with stride 2: $7\to14\to28\to56\to112$. Pairs of layers with stride 2 and stride 1 follow the VGG style. The discriminator has four convolutions with stride 2 and one output.</p>
+<p class="zh">生成場景時，生成器從 1024 維的 $z$ 出發，經全連接層變成 $7\times7\times256$，再接七層轉置卷積，其中四層步幅為 2：$7\to14\to28\to56\to112$。步幅 2 與步幅 1 的層成對出現，沿用 VGG 的風格。判別器有四層步幅為 2 的卷積與一個輸出。</p>
+<p class="en">A second model draws handwritten Chinese characters, a data set with 3740 classes. A label as a one-hot vector with 3740 entries is too large to attach to every layer. A linear layer first maps it to 256 numbers, and these are concatenated to layers of both $G$ and $D$. The same trick, a learned <b>embedding</b> of the condition, is common in conditional generators.</p>
+<p class="zh">第二個模型用來生成手寫中文字，資料集共有 3740 個類別。3740 維的 one-hot 標籤太大，無法接到每一層。因此先用線性層把它映射成 256 個數字，再串接到 $G$ 與 $D$ 的某些層。這種把條件轉成可學習<b>嵌入</b>（embedding）的技巧，在條件式生成模型中很常見。</p>
+</section>
+
+<section id="infogan" data-slides="67-70">
+<h2><span class="en">InfoGAN: a code with meaning</span><span class="zh">InfoGAN：有意義的編碼</span></h2>
+<p class="en">We would like one number of $z$ to control the digit, another one its slant. A plain GAN has no reason to arrange this. The regions of $z$ that belong to one property may be bent and torn, and changing one coordinate changes everything a little, or nothing visible.</p>
+<p class="zh">我們希望 $z$ 的某個數值控制是哪個數字，另一個控制傾斜程度。但一般的 GAN 沒有理由這樣安排：屬於同一性質的 $z$ 區域可能彎曲破碎，改變一個座標時，可能每件事都變一點點，也可能看不出任何變化。</p>
+<p class="en">InfoGAN (Chen et al., 2016) splits the input into noise $z'$ and a <b>code</b> $c$, and demands that $c$ can be read off the image.</p>
+<p class="zh">InfoGAN（Chen 等人，2016）把輸入分成雜訊 $z'$ 與<b>編碼</b> $c$，並要求能夠從影像讀出 $c$。</p>
+<figure class="fig" id="fig-infogan"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 710 168" role="img" aria-label="InfoGAN: the generator receives a code c and noise; a second head Q recovers c from the image" data-zh-aria-label="InfoGAN：生成器接收編碼 c 與雜訊，第二個輸出端 Q 由影像還原 c">
+<rect class="s-2 box" x="16" y="26" width="44" height="36" rx="3"/><text x="38" y="49" class="t-i t-mid t-lg" data-bi>c</text><rect class="s-a box" x="16" y="72" width="44" height="36" rx="3"/><text x="38" y="95" class="t-i t-mid t-lg" data-bi>z′</text><text x="38" y="128" class="en t-mid t-sm t-dim">code + noise</text><text x="38" y="128" class="zh t-mid t-sm t-dim">編碼＋雜訊</text><path class="ln" d="M64 46L106 60M101.2 55.6L106 60L99.5 60.6"/><path class="ln" d="M64 90L106 76M99.5 75.4L106 76L101.2 80.4"/><rect class="s-2 box" x="110" y="42" width="116" height="52" rx="3"/><text x="168" y="73" class="en t-mid t-b">Generator G</text><text x="168" y="73" class="zh t-mid t-b">生成器 G</text><path class="ln" d="M230 68L268 68M262.1 65.3L268 68L262.1 70.7"/><rect class="f-panel box" x="272" y="46" width="44" height="44" rx="3"/><text x="294" y="73" class="t-i t-mid t-lg" data-bi>x</text><path class="ln" d="M320 68L356 68M350.1 65.3L356 68L350.1 70.7"/><rect class="s-3 box" x="360" y="42" width="130" height="52" rx="3"/><text x="425" y="73" class="en t-mid t-b">shared layers</text><text x="425" y="73" class="zh t-mid t-b">共用的層</text><path class="ln" d="M494 58L540 40M533.5 39.7L540 40L535.4 44.6"/><path class="ln" d="M494 78L540 106M536.3 100.7L540 106L533.6 105.2"/><rect class="s-3 box" x="544" y="20" width="60" height="36" rx="3"/><text x="574" y="43" class="t-i t-mid t-b" data-bi>D</text><rect class="s-4 box" x="544" y="90" width="60" height="36" rx="3"/><text x="574" y="113" class="t-i t-mid t-b" data-bi>Q</text><text x="612" y="43" class="en t-sm">real or fake</text><text x="612" y="43" class="zh t-sm">真或假</text><text x="612" y="113" class="en t-sm">which c?</text><text x="612" y="113" class="zh t-sm">c 是什麼？</text><path class="ln-2 dash" d="M574 130V156H38V136M35.3 142L38 136L40.7 142"/><text x="306" y="150" class="en t-mid t-2 t-sm">must match: maximise log Q(c | x)</text><text x="306" y="150" class="zh t-mid t-2 t-sm">必須相符：最大化 log Q(c | x)</text>
+</svg>
+</div><figcaption><span class="en">InfoGAN. Q reads the code back from the generated image. It shares its layers with D, so it costs little.</span><span class="zh">InfoGAN。Q 從生成影像讀回編碼。它與 D 共用大部分的層，因此成本很低。</span></figcaption></figure>
+<p class="en">“Can be read off” is measured by the mutual information $I(c;x)=H(c)-H(c\mid x)$: how much the uncertainty about $c$ drops once $x$ is seen. It requires the true posterior $p(c\mid x)$, which is unknown. A network $Q$ takes its place, and the KL divergence again gives a lower bound:</p>
+<p class="zh">「能夠讀出」以互資訊 $I(c;x)=H(c)-H(c\mid x)$ 衡量：看到 $x$ 之後，$c$ 的不確定性減少了多少。它需要真正的後驗 $p(c\mid x)$，但這是未知的，因此用網路 $Q$ 代替，KL 散度再次給出下界：</p>
+<div class="eq">$I(c;x)\;\ge\;\E_{c,z'}\bigl[\log Q(c\mid G(z',c))\bigr]+H(c)\;=:\;L_I(G,Q)$</div>
+<div class="eq">$\min_{G,Q}\max_D\;V(D,G)-\lambda\,L_I(G,Q)$</div>
+<p class="en">For a categorical code the first term is minus the cross-entropy of a classifier that guesses $c$. $G$ and $Q$ cooperate here: $G$ must make $c$ visible, $Q$ must find it. It is an autoencoder turned inside out, code → image → code. $Q$ shares all layers with $D$ except the last, so the extra cost is small.</p>
+<p class="zh">對類別型的編碼，第一項就是一個猜測 $c$ 的分類器的負交叉熵。$G$ 與 $Q$ 在這裡互相合作：$G$ 必須讓 $c$ 顯現出來，$Q$ 必須把它找出來。這就像把自編碼器反過來：編碼 → 影像 → 編碼。$Q$ 除了最後一層之外，都與 $D$ 共用，因此額外成本很小。</p>
+<p class="en">On MNIST the code was one category with 10 values and two continuous numbers in $[-1,1]$. Without any labels, the category learned the type of the digit, and the two numbers learned rotation and width. A regular GAN with the same input and no information term showed no clear meaning. The bound reached $H(c)=\ln10\approx2.30$ quickly, which means that $c$ could be recovered almost perfectly.</p>
+<p class="zh">在 MNIST 上，編碼由一個 10 選 1 的類別與兩個 $[-1,1]$ 之間的連續數值組成。在完全沒有標籤的情況下，類別學到了數字的種類，兩個連續數值則學到旋轉與寬度。同樣的輸入若沒有資訊項，一般 GAN 看不出明確的意義。下界很快就達到 $H(c)=\ln10\approx2.30$，表示幾乎可以完全還原 $c$。</p>
+</section>
+
+<section id="bigan" data-slides="72-75">
+<h2><span class="en">BiGAN: learning the way back</span><span class="zh">BiGAN：學會反方向</span></h2>
+<p class="en">A GAN maps $z$ to $x$. Given a real image, which $z$ belongs to it? BiGAN (Donahue, Krähenbühl and Darrell, 2017) trains an encoder $E$ at the same time. The surprising part: encoder and generator are never connected.</p>
+<p class="zh">GAN 把 $z$ 對應到 $x$。如果給定一張真實影像，它對應的 $z$ 是什麼？BiGAN（Donahue、Krähenbühl 與 Darrell，2017）同時訓練一個編碼器 $E$。令人意外的是，編碼器與生成器從不相連。</p>
+<figure class="fig" id="fig-bigan"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 710 192" role="img" aria-label="BiGAN: the discriminator receives pairs of image and code from the encoder or from the generator" data-zh-aria-label="BiGAN：判別器接收來自編碼器或生成器的影像與編碼配對">
+<rect class="s-1 box" x="20" y="24" width="64" height="40" rx="3"/><text x="52" y="49" class="t-i t-mid t-lg" data-bi>x</text><path class="ln" d="M88 44L146 44M140.1 41.3L146 44L140.1 46.7"/><rect class="s-3 box" x="150" y="20" width="110" height="48" rx="3"/><text x="205" y="49" class="en t-mid t-b">Encoder E</text><text x="205" y="49" class="zh t-mid t-b">編碼器 E</text><path class="ln" d="M264 44L322 44M316.1 41.3L322 44L316.1 46.7"/><rect class="s-3 box" x="326" y="24" width="64" height="40" rx="3"/><text x="358" y="49" class="t-i t-mid" data-bi>E(x)</text><text x="52" y="82" class="en t-mid t-sm t-1">real</text><text x="52" y="82" class="zh t-mid t-sm t-1">真實資料</text><rect class="s-2 box" x="20" y="124" width="64" height="40" rx="3"/><text x="52" y="149" class="t-i t-mid" data-bi>G(z)</text><path class="ln" d="M146 144L88 144M93.9 146.7L88 144L93.9 141.3"/><rect class="s-2 box" x="150" y="120" width="110" height="48" rx="3"/><text x="205" y="149" class="en t-mid t-b">Generator G</text><text x="205" y="149" class="zh t-mid t-b">生成器 G</text><path class="ln" d="M322 144L264 144M269.9 146.7L264 144L269.9 141.3"/><rect class="s-a box" x="326" y="124" width="64" height="40" rx="3"/><text x="358" y="149" class="t-i t-mid t-lg" data-bi>z</text><text x="358" y="182" class="en t-mid t-sm">from the prior</text><text x="358" y="182" class="zh t-mid t-sm">取自先驗</text><path class="ln" d="M396 48L490 82M485.3 77.5L490 82L483.5 82.5"/><path class="ln" d="M396 140L490 106M483.5 105.5L490 106L485.3 110.5"/><text x="446" y="50" class="t-i t-sm" data-bi>(x, E(x))</text><text x="446" y="152" class="t-i t-sm" data-bi>(G(z), z)</text><rect class="s-4 box" x="494" y="68" width="130" height="52" rx="3"/><text x="559" y="99" class="en t-mid t-b">Discriminator D</text><text x="559" y="99" class="zh t-mid t-b">判別器 D</text><path class="ln" d="M628 94L656 94M650.1 91.3L656 94L650.1 96.7"/><text x="660" y="90" class="en t-sm">which</text><text x="660" y="90" class="zh t-sm">哪一種</text><text x="660" y="107" class="en t-sm">pair?</text><text x="660" y="107" class="zh t-sm">配對？</text>
+</svg>
+</div><figcaption><span class="en">BiGAN. The encoder and the generator are never connected. They meet only in the discriminator.</span><span class="zh">BiGAN。編碼器與生成器彼此並不相連，只在判別器處相遇。</span></figcaption></figure>
+<p class="en">Each of them completes a pair. The encoder starts from a real image and adds a code, $(x,E(x))$. The generator starts from a code and adds an image, $(G(z),z)$. The discriminator sees a pair and decides where it came from:</p>
+<p class="zh">兩者各自補齊一個配對。編碼器從真實影像出發，補上編碼，得到 $(x,E(x))$；生成器從編碼出發，補上影像，得到 $(G(z),z)$。判別器看到一個配對，判斷它來自哪一邊：</p>
+<div class="eq">$\min_{G,E}\max_D\;\E_{x\sim p_d}\bigl[\log D(x,E(x))\bigr]+\E_{z\sim p(z)}\bigl[\log\bigl(1-D(G(z),z)\bigr)\bigr]$</div>
+<ol class="algo">
+<li><p class="en">Draw real images $x^{(i)}$ and encode them, $\tilde z^{(i)}=E(x^{(i)})$.</p>
+<p class="zh">抽取真實影像 $x^{(i)}$ 並編碼：$\tilde z^{(i)}=E(x^{(i)})$。</p></li>
+<li><p class="en">Draw codes $z^{(i)}$ from the prior and decode them, $\tilde x^{(i)}=G(z^{(i)})$.</p>
+<p class="zh">由先驗抽取編碼 $z^{(i)}$ 並解碼：$\tilde x^{(i)}=G(z^{(i)})$。</p></li>
+<li><p class="en">Update $D$ to raise $D(x^{(i)},\tilde z^{(i)})$ and lower $D(\tilde x^{(i)},z^{(i)})$.</p>
+<p class="zh">更新 $D$，提高 $D(x^{(i)},\tilde z^{(i)})$ 並降低 $D(\tilde x^{(i)},z^{(i)})$。</p></li>
+<li><p class="en">Update $E$ and $G$ to do the opposite: lower $D(x^{(i)},\tilde z^{(i)})$ and raise $D(\tilde x^{(i)},z^{(i)})$. Both change, because both want the two kinds of pairs to look alike.</p>
+<p class="zh">更新 $E$ 與 $G$，做相反的事：降低 $D(x^{(i)},\tilde z^{(i)})$ 並提高 $D(\tilde x^{(i)},z^{(i)})$。兩者都要更新，因為它們都希望兩種配對看起來相同。</p></li>
+</ol>
+<p class="en">The derivation of the optimal discriminator applies unchanged, now to joint distributions. The optimum is reached when the pairs $(x,E(x))$ and $(G(z),z)$ have the same distribution. Then, for deterministic networks, $E$ and $G$ must invert each other: if $E(x')=z'$ then $G(z')=x'$, and if $G(z'')=x''$ then $E(x'')=z''$.</p>
+<p class="zh">最佳判別器的推導完全適用，只是對象改為聯合分布。當配對 $(x,E(x))$ 與 $(G(z),z)$ 的分布相同時，就達到最佳。此時對確定性的網路而言，$E$ 與 $G$ 必須互為反函數：若 $E(x')=z'$，則 $G(z')=x'$；若 $G(z'')=x''$，則 $E(x'')=z''$。</p>
+<div class="note">
+<h4><span class="en">Why not simply train two autoencoders?</span><span class="zh">為什麼不直接訓練兩個自編碼器？</span></h4>
+<p class="en">One could minimise $\lVert G(E(x))-x\rVert$ and $\lVert E(G(z))-z\rVert$ directly. A perfect solution of one problem is a perfect solution of the other. Real training stops before perfection, though, and there the two objectives prefer different errors. The autoencoder accepts a blurred copy that is close pixel by pixel. BiGAN accepts a sharp image that differs in details, as long as the pair looks plausible.</p>
+<p class="zh">我們也可以直接最小化 $\lVert G(E(x))-x\rVert$ 與 $\lVert E(G(z))-z\rVert$。其中一個問題的完美解，也是另一個問題的完美解。但實際訓練總在達到完美之前就停止，這時兩種目標容忍的誤差不同：自編碼器接受逐像素接近的模糊複製；BiGAN 則接受細節不同但清晰的影像，只要配對看起來合理。</p>
+</div>
+<p class="en">The same idea was published independently at almost the same time as Adversarially Learned Inference (Dumoulin et al., 2016).</p>
+<p class="zh">幾乎同一時間，Adversarially Learned Inference（Dumoulin 等人，2016）也獨立提出了相同的想法。</p>
+</section>
+
+<section id="triple-gan" data-slides="77">
+<h2><span class="en">Triple-GAN: a third player for labels</span><span class="zh">Triple-GAN：為標籤加入第三位玩家</span></h2>
+<p class="en">In semi-supervised learning only a few images carry labels. Earlier GANs used the discriminator as the classifier too. Li and others (2017) show that the two roles conflict. When a generated image is perfect, the detector of fakes should be undecided about it, while the classifier should be certain of its class. The remedy is to give each role its own network.</p>
+<p class="zh">在半監督式學習中，只有少數影像帶有標籤。早期的 GAN 讓判別器兼任分類器，但 Li 等人（2017）指出這兩個角色互相衝突：當生成影像完美無缺時，負責抓假的一方應該無法判斷真假，負責分類的一方卻應該很確定它的類別。解決之道是讓每個角色各有自己的網路。</p>
+<figure class="fig" id="fig-triple"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 710 232" role="img" aria-label="Triple-GAN: real pairs, pairs from the classifier and pairs from the generator all go to the discriminator" data-zh-aria-label="Triple-GAN：真實配對、分類器的配對與生成器的配對都送進判別器">
+<rect class="s-1 box" x="20" y="20" width="150" height="44" rx="3"/><text x="95" y="47" class="en t-mid t-b">real pair (x, y)</text><text x="95" y="47" class="zh t-mid t-b">真實配對 (x, y)</text><rect class="s-1 box" x="20" y="96" width="70" height="40" rx="3"/><text x="55" y="121" class="t-i t-mid t-lg" data-bi>x</text><path class="ln" d="M94 116L132 116M126.1 113.3L132 116L126.1 118.7"/><rect class="s-3 box" x="136" y="92" width="110" height="48" rx="3"/><text x="191" y="121" class="en t-mid t-b">Classifier C</text><text x="191" y="121" class="zh t-mid t-b">分類器 C</text><path class="ln" d="M250 116L288 116M282.1 113.3L288 116L282.1 118.7"/><rect class="s-3 box" x="292" y="96" width="110" height="40" rx="3"/><text x="347" y="121" class="t-i t-mid" data-bi>(x, C(x))</text><rect class="s-a box" x="20" y="176" width="70" height="40" rx="3"/><text x="55" y="201" class="t-i t-mid" data-bi>y, z</text><path class="ln" d="M94 196L132 196M126.1 193.3L132 196L126.1 198.7"/><rect class="s-2 box" x="136" y="172" width="110" height="48" rx="3"/><text x="191" y="201" class="en t-mid t-b">Generator G</text><text x="191" y="201" class="zh t-mid t-b">生成器 G</text><path class="ln" d="M250 196L288 196M282.1 193.3L288 196L282.1 198.7"/><rect class="s-2 box" x="292" y="176" width="110" height="40" rx="3"/><text x="347" y="201" class="t-i t-mid" data-bi>(G(y, z), y)</text><path class="ln" d="M174 42L500 92M494.5 88.5L500 92L493.7 93.7"/><path class="ln" d="M406 116L500 116M494.1 113.3L500 116L494.1 118.7"/><path class="ln" d="M406 196L500 140M493.5 140.8L500 140L496.3 145.3"/><rect class="s-4 box" x="504" y="88" width="130" height="56" rx="3"/><text x="569" y="121" class="en t-mid t-b">Discriminator D</text><text x="569" y="121" class="zh t-mid t-b">判別器 D</text><path class="ln" d="M638 116L664 116M658.1 113.3L664 116L658.1 118.7"/><text x="668" y="112" class="en t-sm">real</text><text x="668" y="112" class="zh t-sm">真的</text><text x="668" y="129" class="en t-sm">pair?</text><text x="668" y="129" class="zh t-sm">配對？</text>
+</svg>
+</div><figcaption><span class="en">Triple-GAN. C fills in a label for an image, G fills in an image for a label, and D compares both kinds of pairs with real ones.</span><span class="zh">Triple-GAN。C 替影像補上標籤，G 替標籤補上影像，D 再把這兩種配對與真實配對比較。</span></figcaption></figure>
+<p class="en">There are three sources of pairs $(x,y)$: real labelled data $p(x,y)$; the classifier, $p_c(x,y)=p(x)\,p_c(y\mid x)$; and the generator, $p_g(x,y)=p(y)\,p_g(x\mid y)$. Only the first kind should be accepted:</p>
+<p class="zh">配對 $(x,y)$ 有三種來源：有標籤的真實資料 $p(x,y)$；分類器，$p_c(x,y)=p(x)\,p_c(y\mid x)$；以及生成器，$p_g(x,y)=p(y)\,p_g(x\mid y)$。只有第一種應該被接受：</p>
+<div class="eq">$\begin{aligned}\min_{C,G}\max_D\;&amp;\E_{p}\bigl[\log D(x,y)\bigr]\\&amp;+\alpha\,\E_{p_c}\bigl[\log(1-D(x,y))\bigr]\\&amp;+(1-\alpha)\,\E_{p_g}\bigl[\log(1-D(x,y))\bigr]\end{aligned}$</div>
+<p class="en">The authors use $\alpha=\tfrac12$. The game alone only guarantees that the <i>mixture</i> $\alpha p_c+(1-\alpha)p_g$ equals $p$. A cross-entropy loss on the labelled data is therefore added to $C$. With it, the only equilibrium is $p=p_c=p_g$. A second cross-entropy on generated pairs lets $C$ learn from the samples of $G$.</p>
+<p class="zh">作者取 $\alpha=\tfrac12$。單靠賽局，只能保證<i>混合分布</i> $\alpha p_c+(1-\alpha)p_g$ 等於 $p$。因此 $C$ 另外加上有標籤資料的交叉熵損失，這樣唯一的均衡就是 $p=p_c=p_g$。再對生成的配對加上第二個交叉熵，便能讓 $C$ 從 $G$ 的樣本中學習。</p>
+</section>
+
+<section id="earth-mover" data-slides="79-83">
+<h2><span class="en">The earth mover’s distance</span><span class="zh">推土機距離</span></h2>
+<p class="en">Think of $P$ as a pile of earth and of $Q$ as the shape we want. How much work is it to turn one into the other? If $P$ is a single column and $Q$ a single column at distance $d$, everything travels the distance $d$, so $W(P,Q)=d$.</p>
+<p class="zh">把 $P$ 想成一堆土，$Q$ 是我們想要的形狀。把前者變成後者需要多少功？如果 $P$ 與 $Q$ 都只是一根柱子，相距 $d$，那麼所有的土都要搬 $d$ 這麼遠，因此 $W(P,Q)=d$。</p>
+<p class="en">For larger piles there are many ways to do it, some of them foolish. A <b>moving plan</b> $\gamma$ is a table: $\gamma(x_p,x_q)$ is the amount moved from $x_p$ to $x_q$. Its rows must add up to $P$ and its columns to $Q$. The average distance of a plan, and the distance of the best plan, are</p>
+<p class="zh">土堆比較大時，搬法有很多種，有些相當愚蠢。<b>搬運計畫</b>（moving plan）$\gamma$ 是一張表：$\gamma(x_p,x_q)$ 是從 $x_p$ 搬到 $x_q$ 的量。每一列（row）加總必須等於 $P$，每一行（column）加總必須等於 $Q$。某個計畫的平均距離，以及最佳計畫的距離，分別是</p>
+<div class="eq">$B(\gamma)=\sum_{x_p,x_q}\gamma(x_p,x_q)\,\lVert x_p-x_q\rVert,\qquad\boxed{W(P,Q)=\min_{\gamma\in\Pi(P,Q)}B(\gamma)}$</div>
+<p class="en">Here $\Pi(P,Q)$ is the set of all valid plans. $W$ is called the earth mover’s distance or <b>Wasserstein distance</b> (of order 1).</p>
+<p class="zh">其中 $\Pi(P,Q)$ 是所有合法計畫的集合。$W$ 稱為推土機距離，或（一階）<b>Wasserstein 距離</b>。</p>
+<div class="demo" data-demo="gan-transport">
+<p class="demo-fallback en">Interactive figure: three plans for moving one histogram onto another, with their average distance. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把一個直方圖搬成另一個的三種計畫，以及各自的平均距離。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Why it suits a generator</span><span class="zh">為什麼它適合生成器</span></h3>
+<p class="en">Let data and generator be two parallel lines at distance $d$, a simple picture of two thin sets that do not overlap. During training the generator should approach the data:</p>
+<p class="zh">設資料與生成器是相距 $d$ 的兩條平行線，這是「兩個互不重疊的薄集合」的簡單模型。訓練時，生成器應該逐漸靠近資料：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"></th><th scope="col"><span class="en">Far, $d=10$</span><span class="zh">遠，$d=10$</span></th><th scope="col"><span class="en">Near, $d=0.1$</span><span class="zh">近，$d=0.1$</span></th><th scope="col"><span class="en">Equal, $d=0$</span><span class="zh">重合，$d=0$</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>$\mathrm{JS}(p_g,p_d)$</th><td data-bi>$\log2$</td><td data-bi>$\log2$</td><td data-bi>0</td></tr>
+<tr><th scope="row" data-bi>$\KL(p_g\Vert p_d)$</th><td data-bi>$\infty$</td><td data-bi>$\infty$</td><td data-bi>0</td></tr>
+<tr><th scope="row" data-bi>$W(p_g,p_d)$</th><td data-bi>10</td><td data-bi>0.1</td><td data-bi>0</td></tr>
+</tbody></table></div>
+<p class="en">Under JS the second generator is not better than the first, so nothing leads from one to the other. Under $W$ every step towards the data counts. This is the example with which Arjovsky, Chintala and Bottou (2017) motivate the Wasserstein GAN.</p>
+<p class="zh">以 JS 來看，第二個生成器並不比第一個好，因此沒有任何線索能從前者走到後者。以 $W$ 來看，朝資料走的每一步都算數。Arjovsky、Chintala 與 Bottou（2017）就是用這個例子說明 Wasserstein GAN 的動機。</p>
+</section>
+
+<section id="wgan" data-slides="84-85">
+<h2><span class="en">WGAN: a critic with limited slope</span><span class="zh">WGAN：斜率受限的評論器</span></h2>
+<p class="en">Finding the best plan between two sets of images is far too expensive. The way out is a second description of the same number. Take any function $D$ whose slope is at most 1, in the sense that $|D(x)-D(y)|\le\lVert x-y\rVert$ for all $x,y$. Such a function is called <b>1-Lipschitz</b>. For any plan $\gamma$ from $p_d$ to $p_g$:</p>
+<p class="zh">要在兩組影像之間找出最佳計畫，代價實在太高。出路是換一種方式描述同一個數值。任取一個斜率不超過 1 的函數 $D$，也就是對所有 $x,y$ 都滿足 $|D(x)-D(y)|\le\lVert x-y\rVert$，這種函數稱為 <b>1-Lipschitz</b>。對任何從 $p_d$ 到 $p_g$ 的計畫 $\gamma$：</p>
+<div class="eq">$\E_{p_d}[D]-\E_{p_g}[D]=\sum_{x,y}\gamma(x,y)\bigl(D(x)-D(y)\bigr)\le\sum_{x,y}\gamma(x,y)\lVert x-y\rVert=B(\gamma)$</div>
+<p class="en">So no such $D$ can exceed the cost of any plan. The Kantorovich–Rubinstein theorem says that the best $D$ and the best plan meet. Write $\lVert D\rVert_L\le1$ for “$D$ is 1-Lipschitz”:</p>
+<p class="zh">因此，任何這樣的 $D$ 都不可能超過任何計畫的代價。Kantorovich–Rubinstein 定理說明，最佳的 $D$ 與最佳的計畫恰好相等。以 $\lVert D\rVert_L\le1$ 表示「$D$ 是 1-Lipschitz」：</p>
+<div class="eq">$\boxed{\begin{aligned}W(p_d,p_g)=\max_{\lVert D\rVert_L\le1}\;&amp;\E_{x\sim p_d}[D(x)]\\&amp;-\E_{x\sim p_g}[D(x)]\end{aligned}}$</div>
+<p class="en">This is a GAN objective again. $D$ gives high values to real and low values to generated samples, but it is no longer a probability. It has no sigmoid and may return any number, so it is called a <b>critic</b>.</p>
+<p class="zh">這又是一個 GAN 的目標函數。$D$ 給真實樣本高分，給生成樣本低分，但它不再是機率：沒有 sigmoid，可以輸出任何數值，因此稱為<b>評論器</b>（critic）。</p>
+<p class="en">What does the limit on the slope do? Without it, $D$ could raise its values on the data towards $+\infty$ and lower them on the fakes towards $-\infty$. The maximum would be infinite and training would never settle. With it, values can differ only as much as the points are apart, and this is what makes the result a distance.</p>
+<p class="zh">限制斜率有什麼作用？如果沒有限制，$D$ 可以把資料上的數值推向 $+\infty$，把假樣本的數值壓向 $-\infty$，最大值會是無限大，訓練也就永遠無法穩定。有了限制，數值的差距不能超過兩點之間的距離，結果才因此成為一種距離。</p>
+<figure class="fig" id="fig-critic"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 320 206" role="img" aria-label="The optimal discriminator is a steep step between the two groups and flat inside them" data-zh-aria-label="最佳判別器在兩群之間是陡峭的階梯，在兩群內部是平的">
+<path class="s-2" d="M68 157.9L69.5 157.9L71 157.9L72.5 157.8L74 157.7L75.5 157.6L77 157.4L78.5 157.2L80 156.9L81.5 156.5L83 156L84.5 155.3L86 154.5L87.5 153.5L89 152.4L90.5 150.9L92 149.3L93.5 147.4L95 145.4L96.5 143.1L98 140.6L99.5 138.1L101 135.5L102.5 132.9L104 130.5L105.5 128.2L107 126.2L108.5 124.6L110 123.4L111.5 122.6L113 122.3L114.5 122.6L116 123.4L117.5 124.6L119 126.2L120.5 128.2L122 130.5L123.5 132.9L125 135.5L126.5 138.1L128 140.6L129.5 143.1L131 145.4L132.5 147.4L134 149.3L135.5 150.9L137 152.4L138.5 153.5L140 154.5L141.5 155.3L143 156L144.5 156.5L146 156.9L147.5 157.2L149 157.4L150.5 157.6L152 157.7L153.5 157.8L155 157.9L156.5 157.9L158 157.9Z"/><path class="s-1" d="M168 157.9L169.5 157.9L171 157.9L172.5 157.8L174 157.7L175.5 157.6L177 157.4L178.5 157.2L180 156.9L181.5 156.5L183 156L184.5 155.3L186 154.5L187.5 153.5L189 152.4L190.5 150.9L192 149.3L193.5 147.4L195 145.4L196.5 143.1L198 140.6L199.5 138.1L201 135.5L202.5 132.9L204 130.5L205.5 128.2L207 126.2L208.5 124.6L210 123.4L211.5 122.6L213 122.3L214.5 122.6L216 123.4L217.5 124.6L219 126.2L220.5 128.2L222 130.5L223.5 132.9L225 135.5L226.5 138.1L228 140.6L229.5 143.1L231 145.4L232.5 147.4L234 149.3L235.5 150.9L237 152.4L238.5 153.5L240 154.5L241.5 155.3L243 156L244.5 156.5L246 156.9L247.5 157.2L249 157.4L250.5 157.6L252 157.7L253.5 157.8L255 157.9L256.5 157.9L258 157.9Z"/><path class="ln" d="M38 28V158H288"/><path class="ln-dim thin" d="M63 158v4"/><text x="63" y="176" class="t-mid t-sm" data-bi>−4</text><path class="ln-dim thin" d="M113 158v4"/><text x="113" y="176" class="t-mid t-sm" data-bi>−2</text><path class="ln-dim thin" d="M163 158v4"/><text x="163" y="176" class="t-mid t-sm" data-bi>0</text><path class="ln-dim thin" d="M213 158v4"/><text x="213" y="176" class="t-mid t-sm" data-bi>2</text><path class="ln-dim thin" d="M263 158v4"/><text x="263" y="176" class="t-mid t-sm" data-bi>4</text><path class="ln-dim thin" d="M38 153.9h-4"/><text x="31" y="157.9" class="t-end t-sm" data-bi>−3</text><path class="ln-dim thin" d="M38 93h-4"/><text x="31" y="97" class="t-end t-sm" data-bi>0</text><path class="ln-dim thin" d="M38 32.1h-4"/><text x="31" y="36.1" class="t-end t-sm" data-bi>3</text><text x="163" y="194" class="en t-mid t-sm">x</text><text x="163" y="194" class="zh t-mid t-sm">x</text><text x="36" y="20" class="en t-sm">output</text><text x="36" y="20" class="zh t-sm">輸出</text><path class="ln-3 thick" d="M38 93L39 93L40.1 93L41.1 93L42.2 93L43.2 93L44.3 93L45.3 93L46.3 93L47.4 93L48.4 93L49.5 93L50.5 93L51.5 93L52.6 93L53.6 93L54.7 93L55.7 93L56.8 93L57.8 93L58.8 93L59.9 93L60.9 93L62 93L63 93L64 93L65.1 93L66.1 93L67.2 93L68.2 93L69.3 93L70.3 93L71.3 93L72.4 93L73.4 93L74.5 93L75.5 93L76.5 93L77.6 93L78.6 93L79.7 93L80.7 93L81.8 93L82.8 93L83.8 93L84.9 93L85.9 93L87 93L88 93L89 93L90.1 93L91.1 93L92.2 93L93.2 93L94.3 93L95.3 93L96.3 93L97.4 93L98.4 93L99.5 93L100.5 93L101.5 93L102.6 93L103.6 93L104.7 93L105.7 93L106.8 93L107.8 93L108.8 93L109.9 93L110.9 93L112 93L113 93L114 93L115.1 93L116.1 93L117.2 93L118.2 93L119.3 93L120.3 93L121.3 93L122.4 93L123.4 93L124.5 93L125.5 93L126.5 93L127.6 93L128.6 93L129.7 93L130.7 93L131.8 93L132.8 93L133.8 93L134.9 93L135.9 93L137 93L138 93L139 93L140.1 93L141.1 93L142.2 93L143.2 93L144.3 93L145.3 93L146.3 93L147.4 93L148.4 93L149.5 93L150.5 93L151.5 93L152.6 93L153.6 92.9L154.7 92.9L155.7 92.8L156.8 92.6L157.8 92.3L158.8 91.7L159.9 90.6L160.9 88.8L162 86.1L163 82.8L164 79.6L165.1 76.9L166.1 75.1L167.2 74L168.2 73.4L169.3 73.1L170.3 72.9L171.3 72.8L172.4 72.7L173.4 72.7L174.5 72.7L175.5 72.7L176.5 72.7L177.6 72.7L178.6 72.7L179.7 72.7L180.7 72.7L181.8 72.7L182.8 72.7L183.8 72.7L184.9 72.7L185.9 72.7L187 72.7L188 72.7L189 72.7L190.1 72.7L191.1 72.7L192.2 72.7L193.2 72.7L194.3 72.7L195.3 72.7L196.3 72.7L197.4 72.7L198.4 72.7L199.5 72.7L200.5 72.7L201.5 72.7L202.6 72.7L203.6 72.7L204.7 72.7L205.7 72.7L206.8 72.7L207.8 72.7L208.8 72.7L209.9 72.7L210.9 72.7L212 72.7L213 72.7L214 72.7L215.1 72.7L216.1 72.7L217.2 72.7L218.2 72.7L219.3 72.7L220.3 72.7L221.3 72.7L222.4 72.7L223.4 72.7L224.5 72.7L225.5 72.7L226.5 72.7L227.6 72.7L228.6 72.7L229.7 72.7L230.7 72.7L231.8 72.7L232.8 72.7L233.8 72.7L234.9 72.7L235.9 72.7L237 72.7L238 72.7L239 72.7L240.1 72.7L241.1 72.7L242.2 72.7L243.2 72.7L244.3 72.7L245.3 72.7L246.3 72.7L247.4 72.7L248.4 72.7L249.5 72.7L250.5 72.7L251.5 72.7L252.6 72.7L253.6 72.7L254.7 72.7L255.7 72.7L256.8 72.7L257.8 72.7L258.8 72.7L259.9 72.7L260.9 72.7L262 72.7L263 72.7L264 72.7L265.1 72.7L266.1 72.7L267.2 72.7L268.2 72.7L269.3 72.7L270.3 72.7L271.3 72.7L272.4 72.7L273.4 72.7L274.5 72.7L275.5 72.7L276.5 72.7L277.6 72.7L278.6 72.7L279.7 72.7L280.7 72.7L281.8 72.7L282.8 72.7L283.8 72.7L284.9 72.7L285.9 72.7L287 72.7L288 72.7"/><text x="113" y="85" class="en t-mid t-sm">D* ≈ 0, flat</text><text x="113" y="85" class="zh t-mid t-sm">D* ≈ 0，平坦</text><text x="218" y="64.7" class="t-mid t-sm" data-bi>D* ≈ 1</text>
+</svg>
+<p class="en"><b>Optimal discriminator.</b> Around the generated samples (left) it is flat, so $\log(1-D)$ gives no direction.</p>
+<p class="zh"><b>最佳判別器。</b>在生成樣本（左）附近是平的，因此 $\log(1-D)$ 給不出方向。</p></div>
+<div><svg viewBox="0 0 320 206" role="img" aria-label="The optimal critic is a line of slope one" data-zh-aria-label="最佳評論器是斜率為 1 的直線">
+<path class="s-2" d="M68 157.9L69.5 157.9L71 157.9L72.5 157.8L74 157.7L75.5 157.6L77 157.4L78.5 157.2L80 156.9L81.5 156.5L83 156L84.5 155.3L86 154.5L87.5 153.5L89 152.4L90.5 150.9L92 149.3L93.5 147.4L95 145.4L96.5 143.1L98 140.6L99.5 138.1L101 135.5L102.5 132.9L104 130.5L105.5 128.2L107 126.2L108.5 124.6L110 123.4L111.5 122.6L113 122.3L114.5 122.6L116 123.4L117.5 124.6L119 126.2L120.5 128.2L122 130.5L123.5 132.9L125 135.5L126.5 138.1L128 140.6L129.5 143.1L131 145.4L132.5 147.4L134 149.3L135.5 150.9L137 152.4L138.5 153.5L140 154.5L141.5 155.3L143 156L144.5 156.5L146 156.9L147.5 157.2L149 157.4L150.5 157.6L152 157.7L153.5 157.8L155 157.9L156.5 157.9L158 157.9Z"/><path class="s-1" d="M168 157.9L169.5 157.9L171 157.9L172.5 157.8L174 157.7L175.5 157.6L177 157.4L178.5 157.2L180 156.9L181.5 156.5L183 156L184.5 155.3L186 154.5L187.5 153.5L189 152.4L190.5 150.9L192 149.3L193.5 147.4L195 145.4L196.5 143.1L198 140.6L199.5 138.1L201 135.5L202.5 132.9L204 130.5L205.5 128.2L207 126.2L208.5 124.6L210 123.4L211.5 122.6L213 122.3L214.5 122.6L216 123.4L217.5 124.6L219 126.2L220.5 128.2L222 130.5L223.5 132.9L225 135.5L226.5 138.1L228 140.6L229.5 143.1L231 145.4L232.5 147.4L234 149.3L235.5 150.9L237 152.4L238.5 153.5L240 154.5L241.5 155.3L243 156L244.5 156.5L246 156.9L247.5 157.2L249 157.4L250.5 157.6L252 157.7L253.5 157.8L255 157.9L256.5 157.9L258 157.9Z"/><path class="ln" d="M38 28V158H288"/><path class="ln-dim thin" d="M63 158v4"/><text x="63" y="176" class="t-mid t-sm" data-bi>−4</text><path class="ln-dim thin" d="M113 158v4"/><text x="113" y="176" class="t-mid t-sm" data-bi>−2</text><path class="ln-dim thin" d="M163 158v4"/><text x="163" y="176" class="t-mid t-sm" data-bi>0</text><path class="ln-dim thin" d="M213 158v4"/><text x="213" y="176" class="t-mid t-sm" data-bi>2</text><path class="ln-dim thin" d="M263 158v4"/><text x="263" y="176" class="t-mid t-sm" data-bi>4</text><path class="ln-dim thin" d="M38 153.9h-4"/><text x="31" y="157.9" class="t-end t-sm" data-bi>−3</text><path class="ln-dim thin" d="M38 93h-4"/><text x="31" y="97" class="t-end t-sm" data-bi>0</text><path class="ln-dim thin" d="M38 32.1h-4"/><text x="31" y="36.1" class="t-end t-sm" data-bi>3</text><text x="163" y="194" class="en t-mid t-sm">x</text><text x="163" y="194" class="zh t-mid t-sm">x</text><text x="36" y="20" class="en t-sm">output</text><text x="36" y="20" class="zh t-sm">輸出</text><path class="ln-4 thick" d="M83 158L163 93L243 28"/><text x="158" y="60.5" class="en t-end t-sm">slope 1</text><text x="158" y="60.5" class="zh t-end t-sm">斜率 1</text>
+</svg>
+<p class="en"><b>Optimal 1-Lipschitz critic.</b> It rises with slope 1 everywhere between the groups. Every generated sample is told to go right.</p>
+<p class="zh"><b>最佳 1-Lipschitz 評論器。</b>在兩群之間處處以斜率 1 上升，每個生成樣本都得到「往右走」的指示。</p></div>
+</div><figcaption><span class="en">Generated samples N(−2, 0.25) and data N(2, 0.25), computed. The shaded shapes are the two densities.</span><span class="zh">生成樣本 N(−2, 0.25) 與資料 N(2, 0.25)，由計算得出。底部的色塊是兩個密度。</span></figcaption></figure>
+<p class="en">A better critic now gives a <i>better</i> gradient. There is no need to hold it back, and WGAN trains it for several steps per generator step. The value of the objective also becomes readable: it estimates a distance and falls as the samples improve.</p>
+<p class="zh">現在，評論器越好，梯度也<i>越好</i>。不必再抑制它，因此 WGAN 每更新一次生成器，就訓練評論器好幾步。目標函數的數值也變得有意義：它估計的是距離，樣本進步時就會下降。</p>
+<h3><span class="en">Weight clipping</span><span class="zh">權重裁剪</span></h3>
+<p class="en">How can a network be kept 1-Lipschitz? The first WGAN uses a crude method: after each update, force every weight into $[-c,c]$. If $w>c$, set $w=c$; if $w\lt-c$, set $w=-c$. Bounded weights imply a bounded slope $K$. This $K$ is unknown and need not be 1, but if the clipped network is flexible enough, the objective is roughly $K\cdot W$, which has the same minimum.</p>
+<p class="zh">如何讓網路保持 1-Lipschitz？最早的 WGAN 用了一個粗略的方法：每次更新後，把所有權重強制限制在 $[-c,c]$ 之內。若 $w>c$ 就設為 $c$，若 $w\lt-c$ 就設為 $-c$。權重有界，斜率就有上界 $K$。這個 $K$ 未知，也不一定是 1，但只要裁剪後的網路夠靈活，目標函數大致就是 $K\cdot W$，最小值的位置相同。</p>
+<p class="en">The authors themselves call clipping a terrible way to enforce the constraint. If $c$ is large, the critic takes long to reach its optimum; if it is small, gradients vanish in deep networks. Clipped critics also tend to become too simple, with most weights stuck at $\pm c$.</p>
+<p class="zh">作者自己也說裁剪是一種很糟的做法。$c$ 太大時，評論器要很久才能達到最佳；$c$ 太小時，深層網路的梯度會消失。裁剪後的評論器也容易變得過於簡單，多數權重都卡在 $\pm c$。</p>
+</section>
+
+<section id="wgan-gp" data-slides="86-90">
+<h2><span class="en">WGAN-GP: penalise the gradient</span><span class="zh">WGAN-GP：對梯度施加懲罰</span></h2>
+<p class="en">For a differentiable function, 1-Lipschitz means $\lVert\nabla_xD(x)\rVert\le1$ at every $x$. Gulrajani and others (2017) put this condition into the loss instead of the weights. Checking it at every possible image is impossible. Where is it needed? Between the two distributions, because this is the region through which the generated samples travel.</p>
+<p class="zh">對可微分的函數而言，1-Lipschitz 就是在每個 $x$ 都有 $\lVert\nabla_xD(x)\rVert\le1$。Gulrajani 等人（2017）把這個條件放進損失，而不是放在權重上。要在所有可能的影像上檢查是不可能的。哪裡才需要檢查？在兩個分布之間，因為生成樣本會經過這個區域。</p>
+<figure class="fig" id="fig-gp"><div class="fig-scroll" style="--min:36rem">
+<svg viewBox="0 0 630 192" role="img" aria-label="Pairs of generated and real points joined by lines, with one random point on each line" data-zh-aria-label="生成點與真實點兩兩相連，每條線上各有一個隨機點">
+<path class="ln-dim dash" d="M90.4 90.3L461.6 39.8"/><rect class="f-4" x="406.3" y="41.7" width="10" height="10"/><path class="ln-dim dash" d="M151 31.7L475.2 56.8"/><rect class="f-4" x="301" y="38.7" width="10" height="10"/><path class="ln-dim dash" d="M180.3 134.6L482.8 77.5"/><rect class="f-4" x="291.6" y="107.6" width="10" height="10"/><path class="ln-dim dash" d="M143.5 56.7L539.3 105.3"/><rect class="f-4" x="423" y="86.6" width="10" height="10"/><path class="ln-dim dash" d="M128.3 104.9L464.5 138.3"/><rect class="f-4" x="232.4" y="110.7" width="10" height="10"/><circle class="f-2" cx="151" cy="31.7" r="6"/><circle class="f-2" cx="143.5" cy="56.7" r="6"/><circle class="f-2" cx="90.4" cy="90.3" r="6"/><circle class="f-2" cx="128.3" cy="104.9" r="6"/><circle class="f-2" cx="180.3" cy="134.6" r="6"/><circle class="f-paper ln-1" cx="461.6" cy="39.8" r="6"/><circle class="f-paper ln-1" cx="475.2" cy="56.8" r="6"/><circle class="f-paper ln-1" cx="482.8" cy="77.5" r="6"/><circle class="f-paper ln-1" cx="539.3" cy="105.3" r="6"/><circle class="f-paper ln-1" cx="464.5" cy="138.3" r="6"/><text x="130" y="180" class="en t-mid t-2 t-b">generated</text><text x="130" y="180" class="zh t-mid t-2 t-b">生成樣本</text><text x="500" y="180" class="en t-mid t-1 t-b">real</text><text x="500" y="180" class="zh t-mid t-1 t-b">真實資料</text><text x="315" y="180" class="en t-mid t-4 t-b">penalised here</text><text x="315" y="180" class="zh t-mid t-4 t-b">在這裡施加懲罰</text>
+</svg>
+</div><figcaption><span class="en">Where WGAN-GP checks the slope. Filled circles: generated. Open circles: real. Squares: one random point on each connecting line, new in every step.</span><span class="zh">WGAN-GP 檢查斜率的位置。實心圓：生成樣本。空心圓：真實資料。方塊：每條連線上的一個隨機點，每一步都重新抽取。</span></figcaption></figure>
+<div class="eq">$\max_D\;\E_{x\sim p_d}[D(x)]-\E_{x\sim p_g}[D(x)]-\lambda\,\E_{\hat x}\Bigl[\bigl(\lVert\nabla_{\hat x}D(\hat x)\rVert-1\bigr)^2\Bigr]$</div>
+<div class="eq">$\hat x=\epsilon x+(1-\epsilon)\,G(z),\qquad\epsilon\sim\mathrm{Uniform}(0,1),\qquad\lambda=10$</div>
+<div class="note">
+<h4><span class="en">Why push the slope to 1 and not just below it?</span><span class="zh">為什麼要把斜率推向 1，而不只是低於 1？</span></h4>
+<p class="en">The constraint itself would only need the one-sided penalty $\max(0,\lVert\nabla D\rVert-1)^2$. But the best critic uses the whole allowance: the paper proves that its gradient has norm 1 almost everywhere under $p_d$ and $p_g$, as in the right panel of the figure in the previous section. The two-sided form asks for exactly that. It did slightly better in the experiments of the authors, but they note that the difference was not statistically significant.</p>
+<p class="zh">限制本身只需要單邊的懲罰 $\max(0,\lVert\nabla D\rVert-1)^2$。但最佳的評論器會用滿額度：論文證明，它的梯度長度在 $p_d$ 與 $p_g$ 上幾乎處處為 1，正如上一節圖中右側所示。雙邊的形式要求的正是這一點。它在作者的實驗中表現稍好，但作者也註明差異並未達到統計顯著。</p>
+</div>
+<p class="en">Because the penalty concerns the gradient at each single example, the critic must not use batch normalisation, which mixes the examples of a batch. Layer normalisation is a possible replacement.</p>
+<p class="zh">由於懲罰針對的是每一筆資料各自的梯度，評論器不能使用會混合同一批資料的批次正規化，可以改用層正規化。</p>
+<h3><span class="en">From GAN to WGAN in four changes</span><span class="zh">從 GAN 到 WGAN 的四項修改</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Step</span><span class="zh">步驟</span></th><th scope="col"><span class="en">Original GAN</span><span class="zh">原始 GAN</span></th><th scope="col" data-bi>WGAN</th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Output of $D$</span><span class="zh">$D$ 的輸出</span></th><td><span class="en">sigmoid, a probability</span><span class="zh">sigmoid，機率</span></td><td><span class="en">no sigmoid, any number</span><span class="zh">不用 sigmoid，任意數值</span></td></tr>
+<tr><th scope="row"><span class="en">$D$ maximises</span><span class="zh">$D$ 最大化</span></th><td data-bi>$\frac1m\sum\log D(x^{(i)})+\frac1m\sum\log(1-D(\tilde x^{(i)}))$</td><td data-bi>$\frac1m\sum D(x^{(i)})-\frac1m\sum D(\tilde x^{(i)})$</td></tr>
+<tr><th scope="row"><span class="en">Constraint on $D$</span><span class="zh">$D$ 的限制</span></th><td><span class="en">none</span><span class="zh">無</span></td><td><span class="en">clip the weights, or add the gradient penalty</span><span class="zh">裁剪權重，或加上梯度懲罰</span></td></tr>
+<tr><th scope="row"><span class="en">$G$ minimises</span><span class="zh">$G$ 最小化</span></th><td><span class="en">$\frac1m\sum\log(1-D(G(z^{(i)})))$, in practice $-\frac1m\sum\log D(G(z^{(i)}))$</span><span class="zh">$\frac1m\sum\log(1-D(G(z^{(i)})))$，實務上用 $-\frac1m\sum\log D(G(z^{(i)}))$</span></td><td data-bi>$-\frac1m\sum D(G(z^{(i)}))$</td></tr>
+</tbody></table></div>
+<p class="en">Here $\tilde x^{(i)}=G(z^{(i)})$. Published settings: WGAN with clipping used five critic steps per generator step, $c=0.01$ and RMSProp, because momentum made training unstable. WGAN-GP used five steps, $\lambda=10$ and Adam.</p>
+<p class="zh">其中 $\tilde x^{(i)}=G(z^{(i)})$。論文中的設定：使用裁剪的 WGAN 每更新一次生成器，就更新評論器五次，$c=0.01$，並採用 RMSProp，因為動量會讓訓練不穩定。WGAN-GP 同樣是五次，$\lambda=10$，並使用 Adam。</p>
+<p class="en">Is the problem solved? Training becomes much more reliable, at the price of more computation. But the guarantee needs an optimal critic. Mescheder and others (2018) show that WGAN and WGAN-GP with a fixed number of critic steps do not always converge. Another popular way to limit the slope is <b>spectral normalisation</b> (Miyato et al., 2018), which divides each weight matrix by its largest singular value.</p>
+<p class="zh">問題就此解決了嗎？訓練確實可靠得多，代價是計算量增加。但理論保證需要最佳的評論器。Mescheder 等人（2018）指出，評論器步數固定時，WGAN 與 WGAN-GP 不一定收斂。另一種常用的斜率限制是<b>譜正規化</b>（spectral normalisation，Miyato 等人，2018），做法是把每個權重矩陣除以它的最大奇異值。</p>
+</section>
+
+<section id="vae-gan" data-slides="92-93">
+<h2><span class="en">VAE-GAN: a learned reconstruction loss</span><span class="zh">VAE-GAN：學出來的重建損失</span></h2>
+<p class="en">The VAE has an encoder and stable training but blurs, because pixel errors reward averages. The GAN is sharp but has no encoder and drops modes. Larsen and others (2016) join them by sharing one network: the decoder of the VAE <i>is</i> the generator of the GAN.</p>
+<p class="zh">VAE 有編碼器，訓練也穩定，但影像模糊，因為像素誤差會獎勵平均值。GAN 的影像清晰，卻沒有編碼器，還會遺漏模式。Larsen 等人（2016）讓兩者共用一個網路：VAE 的解碼器<i>就是</i> GAN 的生成器。</p>
+<figure class="fig" id="fig-vaegan"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 710 196" role="img" aria-label="VAE-GAN: an encoder, a decoder that is also the generator, and a discriminator" data-zh-aria-label="VAE-GAN：編碼器、兼作生成器的解碼器，以及判別器">
+<rect class="s-1 box" x="14" y="72" width="44" height="44" rx="3"/><text x="36" y="99" class="t-i t-mid t-lg" data-bi>x</text><path class="ln" d="M62 94L92 94M86.1 91.3L92 94L86.1 96.7"/><rect class="s-3 box" x="96" y="68" width="104" height="52" rx="3"/><text x="148" y="99" class="en t-mid t-b">Encoder</text><text x="148" y="99" class="zh t-mid t-b">編碼器</text><path class="ln" d="M204 94L234 94M228.1 91.3L234 94L228.1 96.7"/><rect class="s-a box" x="238" y="72" width="44" height="44" rx="3"/><text x="260" y="99" class="t-i t-mid t-lg" data-bi>z</text><path class="ln" d="M286 94L316 94M310.1 91.3L316 94L310.1 96.7"/><rect class="s-2 box" x="320" y="60" width="124" height="68" rx="3"/><text x="382" y="90" class="en t-mid t-b">Decoder =</text><text x="382" y="90" class="zh t-mid t-b">解碼器＝</text><text x="382" y="108" class="en t-mid t-b">generator</text><text x="382" y="108" class="zh t-mid t-b">生成器</text><path class="ln" d="M448 82L486 58M479.6 58.9L486 58L482.4 63.4"/><path class="ln" d="M448 106L486 136M483 130.2L486 136L479.7 134.4"/><rect class="s-2 box" x="490" y="36" width="44" height="40" rx="3"/><text x="512" y="61" class="t-i t-mid t-lg" data-bi>x̃</text><rect class="s-2 box" x="490" y="118" width="44" height="40" rx="3"/><text x="512" y="143" class="t-i t-mid t-lg" data-bi>xₚ</text><text x="512" y="28" class="en t-mid t-sm">reconstruction</text><text x="512" y="28" class="zh t-mid t-sm">重建</text><text x="512" y="176" class="en t-mid t-sm">from prior</text><text x="512" y="176" class="zh t-mid t-sm">由先驗生成</text><path class="ln" d="M538 58L574 84M570.7 78.4L574 84L567.6 82.7"/><path class="ln" d="M538 136L574 106M567.7 107.8L574 106L571.1 111.8"/><rect class="s-4 box" x="578" y="70" width="118" height="52" rx="3"/><text x="637" y="101" class="en t-mid t-b">Discriminator</text><text x="637" y="101" class="zh t-mid t-b">判別器</text><rect class="s-a box" x="238" y="146" width="44" height="40" rx="3"/><text x="260" y="171" class="t-i t-mid" data-bi>zₚ</text><path class="ln" d="M286 160L330 132M323.6 133L330 132L326.4 137.4"/><text x="228" y="170" class="en t-end t-sm">prior N(0, I)</text><text x="228" y="170" class="zh t-end t-sm">先驗 N(0, I)</text><path class="ln-1" d="M36 68V12H637V66M634.3 60L637 66L639.7 60"/><text x="330" y="30" class="en t-mid t-sm t-1">x and x̃ are compared inside the discriminator</text><text x="330" y="30" class="zh t-mid t-sm t-1">x 與 x̃ 在判別器內部比較</text>
+</svg>
+</div><figcaption><span class="en">VAE-GAN. The decoder of the VAE is the generator of the GAN. D sees real images, reconstructions and images decoded from the prior.</span><span class="zh">VAE-GAN。VAE 的解碼器就是 GAN 的生成器。D 會看到真實影像、重建影像，以及由先驗解碼的影像。</span></figcaption></figure>
+<p class="en">The decisive idea is where the reconstruction is compared. The hidden layers of a discriminator describe what matters for looking real. So $x$ and its reconstruction $\tilde x$ are both sent through $D$, and the squared error is taken between the activations $D_l$ of a hidden layer $l$:</p>
+<p class="zh">關鍵在於在哪裡比較重建結果。判別器的隱藏層描述了「看起來像真的」所需的特徵。因此把 $x$ 與重建結果 $\tilde x$ 都送進 $D$，在某個隱藏層 $l$ 的活化值 $D_l$ 之間計算平方誤差：</p>
+<div class="eq">$\mathcal L_{\mathrm{rec}}=\tfrac12\bigl\lVert D_l(x)-D_l(\tilde x)\bigr\rVert^2,\qquad\mathcal L_{\mathrm{prior}}=\KL\bigl(q_\phi(z\mid x)\Vert p(z)\bigr)$</div>
+<p class="en">For $D$ there are two kinds of fakes, reconstructions $\tilde x$ and images $x_p$ decoded from the prior:</p>
+<p class="zh">對 $D$ 而言，假資料有兩種：重建結果 $\tilde x$，以及由先驗解碼的影像 $x_p$：</p>
+<div class="eq">$\mathcal L_{\mathrm{GAN}}=\log D(x)+\log(1-D(\tilde x))+\log(1-D(x_p))$</div>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Network</span><span class="zh">網路</span></th><th scope="col"><span class="en">Minimises</span><span class="zh">最小化</span></th><th scope="col"><span class="en">In words</span><span class="zh">意義</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Encoder</span><span class="zh">編碼器</span></th><td data-bi>$\mathcal L_{\mathrm{prior}}+\mathcal L_{\mathrm{rec}}$</td><td><span class="en">good reconstruction, codes near the prior</span><span class="zh">重建良好，編碼接近先驗</span></td></tr>
+<tr><th scope="row"><span class="en">Decoder = generator</span><span class="zh">解碼器＝生成器</span></th><td data-bi>$\gamma\,\mathcal L_{\mathrm{rec}}-\mathcal L_{\mathrm{GAN}}$</td><td><span class="en">good reconstruction and fool $D$; $\gamma$ sets the balance</span><span class="zh">重建良好，並騙過 $D$；$\gamma$ 決定兩者的比重</span></td></tr>
+<tr><th scope="row"><span class="en">Discriminator</span><span class="zh">判別器</span></th><td data-bi>$-\mathcal L_{\mathrm{GAN}}$</td><td><span class="en">tell real from both kinds of fakes</span><span class="zh">分辨真實資料與兩種假資料</span></td></tr>
+</tbody></table></div>
+<p class="en">Each network receives only its own losses. In particular $D$ must not minimise $\mathcal L_{\mathrm{rec}}$: it could reach zero by making its features constant.</p>
+<p class="zh">每個網路只接收屬於自己的損失。尤其 $D$ 不可以最小化 $\mathcal L_{\mathrm{rec}}$，否則只要讓特徵變成常數，就能把它降到零。</p>
+<p class="en">A simpler version compares pixels, $\lVert\tilde x-x\rVert$, and keeps the rest. Another variant gives the discriminator three outputs, real, generated and reconstructed, so that it also says which kind of fake it sees. The “perceptual” loss (Johnson et al., 2016) and the metric LPIPS (Zhang et al., 2018) also compare images by the features of a network, but of one that was trained beforehand for another task.</p>
+<p class="zh">較簡單的版本直接比較像素 $\lVert\tilde x-x\rVert$，其餘不變。另一種變化是讓判別器有三種輸出：真實、生成與重建，因此還能說出看到的是哪一種假資料。所謂的「感知」損失（Johnson 等人，2016）與 LPIPS 指標（Zhang 等人，2018）同樣以網路特徵比較影像，但用的是事先為其他任務訓練好的網路。</p>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: one GAN on four points</span><span class="zh">手算例題：四個點上的 GAN</span></h2>
+<p class="en">Data and generator live on the positions $x=1,2,3,4$, with the probabilities</p>
+<p class="zh">資料與生成器都只出現在 $x=1,2,3,4$ 四個位置，機率分別為</p>
+<div class="eq">$p_d=(0.5,\;0.3,\;0.2,\;0),\qquad p_g=(0.1,\;0.3,\;0.2,\;0.4)$</div>
+<ol class="algo">
+<li><p class="en">Optimal discriminator, position by position, $D^*=p_d/(p_d+p_g)$:</p>
+<p class="zh">逐點計算最佳判別器 $D^*=p_d/(p_d+p_g)$：</p>
+<div class="eq">$D^*=\Bigl(\tfrac{0.5}{0.6},\;\tfrac{0.3}{0.6},\;\tfrac{0.2}{0.4},\;\tfrac0{0.4}\Bigr)=(0.833,\;0.5,\;0.5,\;0)$</div>
+</li>
+<li><p class="en">Its value. Terms with probability 0 vanish, and $\ln(1-0)=0$ at position 4:</p>
+<p class="zh">計算它的數值。機率為 0 的項消失，而位置 4 的 $\ln(1-0)=0$：</p>
+<div class="eq">$\begin{aligned}V&amp;=0.5\ln0.833+0.5\ln0.5\\&amp;\quad+0.1\ln0.167+0.5\ln0.5\\&amp;=-0.091-0.347-0.179-0.347\\&amp;=-0.963\end{aligned}$</div>
+</li>
+<li><p class="en">The divergence, from $V=2\,\mathrm{JS}-\ln4$:</p>
+<p class="zh">由 $V=2\,\mathrm{JS}-\ln4$ 求散度：</p>
+<div class="eq">$\mathrm{JS}=\tfrac12(-0.963+1.386)=0.211$</div>
+</li>
+<li><p class="en">The Wasserstein distance. Compare the two piles: the generator has 0.4 too much at position 4 and 0.4 too little at position 1. Moving it takes 3 steps, so $W=0.4\cdot3=1.2$.</p>
+<p class="zh">計算 Wasserstein 距離。比較兩堆土：生成器在位置 4 多了 0.4，在位置 1 少了 0.4。搬過去的距離是 3，因此 $W=0.4\cdot3=1.2$。</p></li>
+<li><p class="en">Check with a critic. $D(x)=-x$ has slope 1 in size, so it is allowed:</p>
+<p class="zh">用評論器驗證。$D(x)=-x$ 的斜率大小為 1，因此合乎限制：</p>
+<div class="eq">$\E_{p_d}[-x]-\E_{p_g}[-x]=-1.7+2.9=1.2$</div>
+<p class="en">A valid plan and a valid critic give the same number, so both are optimal.</p>
+<p class="zh">一個合法的計畫與一個合法的評論器得到相同的數值，因此兩者都是最佳的。</p>
+</li>
+<li><p class="en">Now put the misplaced 0.4 at position 10 instead of 4. $D^*$ is 0 there as well, so JS stays 0.211. The distance becomes $W=0.4\cdot9=3.6$. Only $W$ notices that the generator got worse.</p>
+<p class="zh">現在把放錯位置的 0.4 從位置 4 改到位置 10。那裡的 $D^*$ 同樣是 0，因此 JS 仍是 0.211，距離則變成 $W=0.4\cdot9=3.6$。只有 $W$ 察覺到生成器變差了。</p></li>
+<li><p class="en">Finally a network with a sigmoid. A fake gets the logit $a=-3$, so $D=\sigma(-3)=0.047$. The minimax loss passes the factor $0.047$ to the generator, the non-saturating loss $1-0.047=0.953$, about 20 times as much.</p>
+<p class="zh">最後看一個帶有 sigmoid 的網路。某個假樣本的 logit 是 $a=-3$，所以 $D=\sigma(-3)=0.047$。極小極大損失傳給生成器的因子是 $0.047$，非飽和損失則是 $1-0.047=0.953$，約為 20 倍。</p></li>
+</ol>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">At some point $x$ the data density is 0.3 and the generator density is 0.1. What does the optimal discriminator of the standard GAN answer?</p>
+<p class="zh">在某一點 $x$，資料的密度是 0.3，生成器的密度是 0.1。標準 GAN 的最佳判別器會回答多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">0.3</span><span class="zh">0.3</span></div><div class="why"><span class="en">This is the density of the data. The answer also depends on how many fakes land there.</span><span class="zh">這是資料的密度。答案還取決於有多少假樣本落在該處。</span></div></li>
+<li data-correct><div class="opt"><span class="en">0.75</span><span class="zh">0.75</span></div><div class="why"><span class="en">$0.3/(0.3+0.1)=0.75$.</span><span class="zh">計算：$0.3/(0.3+0.1)=0.75$。</span></div></li>
+<li><div class="opt"><span class="en">1, because there is data at this point.</span><span class="zh">1，因為這一點有資料。</span></div><div class="why"><span class="en">Fakes occur here too. $D^*=1$ only where $p_g=0$.</span><span class="zh">這裡也有假樣本。只有在 $p_g=0$ 的地方才有 $D^*=1$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">The generator reproduces the data distribution exactly, and the discriminator is optimal. Which values do you see?</p>
+<p class="zh">生成器完全重現資料的分布，判別器也是最佳的。你會看到什麼數值？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">$D=\tfrac12$ everywhere and $V=-\ln4$.</span><span class="zh">處處 $D=\tfrac12$，且 $V=-\ln4$。</span></div><div class="why"><span class="en">Both logarithms are $\ln\tfrac12$, and they add up to $-1.386$.</span><span class="zh">兩個對數都是 $\ln\tfrac12$，相加為 $-1.386$。</span></div></li>
+<li><div class="opt"><span class="en">$D=1$ on real data and $V=0$.</span><span class="zh">真實資料上 $D=1$，且 $V=0$。</span></div><div class="why"><span class="en">$V=0$ means that $D$ separates both sets perfectly. That is the worst case for the generator.</span><span class="zh">$V=0$ 表示 $D$ 能完美分開兩者，這是生成器最糟的情況。</span></div></li>
+<li><div class="opt"><span class="en">$D=0$ everywhere, because nothing is certain.</span><span class="zh">處處 $D=0$，因為什麼都無法確定。</span></div><div class="why"><span class="en">An answer of 0 means “certainly fake”. Uncertainty is $\tfrac12$.</span><span class="zh">回答 0 代表「一定是假的」，不確定時應該是 $\tfrac12$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">Early in training, $D(G(z))=0.01$. By which factor is the gradient with respect to the logit larger for $-\log D$ than for $\log(1-D)$?</p>
+<p class="zh">訓練初期 $D(G(z))=0.01$。對 logit 的梯度而言，$-\log D$ 是 $\log(1-D)$ 的幾倍？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">They are equal, because both losses have the same goal.</span><span class="zh">相同，因為兩種損失的目標一樣。</span></div><div class="why"><span class="en">The goal is the same, the slope is not. They are equal only at $D=\tfrac12$.</span><span class="zh">目標相同，斜率卻不同。只有在 $D=\tfrac12$ 時才相等。</span></div></li>
+<li><div class="opt"><span class="en">100</span><span class="zh">100</span></div><div class="why"><span class="en">This is $1/D$. The factors are $1-D=0.99$ and $D=0.01$.</span><span class="zh">這是 $1/D$。兩個因子分別是 $1-D=0.99$ 與 $D=0.01$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">99</span><span class="zh">99</span></div><div class="why"><span class="en">$(1-D)/D=0.99/0.01=99$.</span><span class="zh">計算：$(1-D)/D=0.99/0.01=99$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q"><p class="en">All samples of a trained generator are sharp, but thousands of different $z$ give only three different pictures. What happened?</p>
+<p class="zh">某個訓練好的生成器，所有樣本都很清晰，但數千個不同的 $z$ 只產生三種不同的圖片。這是什麼情況？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Vanishing gradients: the discriminator rejects everything.</span><span class="zh">梯度消失：判別器拒絕了一切。</span></div><div class="why"><span class="en">Then the generator would have stopped learning early, and its samples would not be sharp.</span><span class="zh">那樣生成器很早就會停止學習，樣本不會清晰。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Mode collapse. A discriminator that judges single images has no reason to complain.</span><span class="zh">模式崩塌。逐張判斷影像的判別器沒有理由反對。</span></div><div class="why"><span class="en">Variety is a property of the whole set. This is why some methods let $D$ compare a whole batch.</span><span class="zh">多樣性是整組樣本的性質，因此有些方法讓 $D$ 比較整批樣本。</span></div></li>
+<li><div class="opt"><span class="en">Memorisation of the training set.</span><span class="zh">背下了訓練集。</span></div><div class="why"><span class="en">That would give many different pictures, namely the training examples.</span><span class="zh">那樣會得到許多不同的圖片，也就是訓練資料。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">Which function $f$ turns $\int q\,f(p/q)\,dx$ into the reverse KL divergence $\int q\log(q/p)\,dx$?</p>
+<p class="zh">哪個函數 $f$ 能讓 $\int q\,f(p/q)\,dx$ 變成反向 KL 散度 $\int q\log(q/p)\,dx$？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">$f(u)=-u\log u$</span><span class="zh">$f(u)=-u\log u$</span></div><div class="why"><span class="en">With $u=p/q$ this gives $-\int p\log(p/q)$, and the function is concave.</span><span class="zh">代入 $u=p/q$ 得到 $-\int p\log(p/q)$，而且這個函數是凹的。</span></div></li>
+<li><div class="opt"><span class="en">$f(u)=(u-1)^2$</span><span class="zh">$f(u)=(u-1)^2$</span></div><div class="why"><span class="en">This is the chi-square divergence.</span><span class="zh">這是卡方散度。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$f(u)=-\log u$</span><span class="zh">$f(u)=-\log u$</span></div><div class="why"><span class="en">$q\cdot(-\log(p/q))=q\log(q/p)$.</span><span class="zh">計算：$q\cdot(-\log(p/q))=q\log(q/p)$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">Generator and data are narrow distributions that do not overlap. During training the distance between them falls from 8 to 2. What do JS and $W$ report?</p>
+<p class="zh">生成器與資料是兩個很窄、互不重疊的分布。訓練過程中，兩者的距離從 8 降到 2。JS 與 $W$ 會如何變化？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">JS stays at $\ln2$, and $W$ falls from 8 to 2.</span><span class="zh">JS 維持 $\ln2$，$W$ 從 8 降到 2。</span></div><div class="why"><span class="en">JS only registers that there is no overlap. $W$ measures how far the mass has to travel.</span><span class="zh">JS 只知道兩者沒有重疊，$W$ 則衡量要搬多遠。</span></div></li>
+<li><div class="opt"><span class="en">Both fall to a quarter.</span><span class="zh">兩者都降為四分之一。</span></div><div class="why"><span class="en">True for $W$ only. JS depends on the ratio of the densities, which has not changed.</span><span class="zh">只有 $W$ 如此。JS 取決於密度的比值，而比值並沒有改變。</span></div></li>
+<li><div class="opt"><span class="en">Both stay the same until the distributions touch.</span><span class="zh">在兩個分布接觸之前，兩者都不變。</span></div><div class="why"><span class="en">That describes JS. $W$ changes with every step.</span><span class="zh">這是 JS 的行為。$W$ 每一步都會改變。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">What would happen if you trained a WGAN critic without clipping, gradient penalty or any other constraint?</p>
+<p class="zh">訓練 WGAN 的評論器時，如果不做裁剪、不加梯度懲罰，也沒有其他限制，會發生什麼事？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">It would turn into the standard discriminator.</span><span class="zh">它會變成標準的判別器。</span></div><div class="why"><span class="en">There is no sigmoid and no logarithm, so it remains a different objective.</span><span class="zh">沒有 sigmoid 也沒有對數，目標函數仍然不同。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Its outputs would drift towards $+\infty$ on real and $-\infty$ on generated samples.</span><span class="zh">它在真實樣本上的輸出會趨向 $+\infty$，在生成樣本上趨向 $-\infty$。</span></div><div class="why"><span class="en">Multiplying a critic by 10 multiplies the objective by 10, so without a limit there is no maximum.</span><span class="zh">把評論器乘上 10，目標函數也變成 10 倍，因此沒有限制就沒有最大值。</span></div></li>
+<li><div class="opt"><span class="en">Nothing would change, because $W$ is always finite.</span><span class="zh">不會有任何改變，因為 $W$ 一定是有限的。</span></div><div class="why"><span class="en">The formula equals $W$ only when the maximum runs over 1-Lipschitz functions.</span><span class="zh">只有在 1-Lipschitz 函數中取最大值時，公式才等於 $W$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8" data-multi>
+<div class="quiz-q"><p class="en">Which statements about WGAN-GP are correct? (Several answers.)</p>
+<p class="zh">下列關於 WGAN-GP 的敘述，哪些正確？（多選）</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">The critic may return −7 for a real image.</span><span class="zh">評論器對真實影像可以輸出 −7。</span></div><div class="why"><span class="en">Only differences of critic values matter. Adding a constant changes nothing.</span><span class="zh">只有評論器數值的差才重要，加上常數不會有任何影響。</span></div></li>
+<li><div class="opt"><span class="en">The output of the critic is the probability of being real.</span><span class="zh">評論器的輸出是影像為真的機率。</span></div><div class="why"><span class="en">There is no sigmoid. It is a score without fixed bounds.</span><span class="zh">沒有 sigmoid，它只是沒有固定範圍的分數。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Training the critic for more steps gives the generator a more useful gradient.</span><span class="zh">多訓練評論器幾步，生成器得到的梯度會更有用。</span></div><div class="why"><span class="en">A better critic estimates $W$ more precisely, and its slope does not vanish.</span><span class="zh">更好的評論器能更準確地估計 $W$，而且斜率不會消失。</span></div></li>
+<li><div class="opt"><span class="en">The penalty is evaluated at every possible image.</span><span class="zh">懲罰會在每一張可能的影像上計算。</span></div><div class="why"><span class="en">That is impossible. It is evaluated at random points between real and generated samples.</span><span class="zh">這是做不到的。懲罰只在真實與生成樣本之間的隨機點上計算。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q9">
+<div class="quiz-q"><p class="en">You want to find the code $z$ of a given photograph, and you do not want a pixel-by-pixel reconstruction loss. Which variant was designed for this?</p>
+<p class="zh">你想找出某張照片對應的編碼 $z$，但不希望使用逐像素的重建損失。哪一個變體是為此設計的？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">LSGAN</span><span class="zh">LSGAN</span></div><div class="why"><span class="en">It changes the loss function only and has no encoder.</span><span class="zh">它只改變損失函數，沒有編碼器。</span></div></li>
+<li><div class="opt"><span class="en">InfoGAN</span><span class="zh">InfoGAN</span></div><div class="why"><span class="en">$Q$ recovers the code $c$ of generated images, not the full $z$ of a photograph.</span><span class="zh">$Q$ 還原的是生成影像的編碼 $c$，而不是照片的完整 $z$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">BiGAN</span><span class="zh">BiGAN</span></div><div class="why"><span class="en">Its encoder is trained only through a discriminator that compares pairs $(x,z)$.</span><span class="zh">它的編碼器只透過比較配對 $(x,z)$ 的判別器來訓練。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">A GAN trains a generator against a discriminator that estimates the probability of real. It can sample in one pass but gives no density.</span><span class="zh">GAN 讓生成器與估計「真實機率」的判別器對抗訓練。它只需一次前向計算就能取樣，但無法給出密度。</span></li>
+<li><span class="en">The optimal discriminator is $D^*=p_d/(p_d+p_g)$. Against it, the generator minimises $2\,\mathrm{JS}(p_d,p_g)-\log4$, with the minimum at $p_g=p_d$.</span><span class="zh">最佳判別器是 $D^*=p_d/(p_d+p_g)$。面對它時，生成器最小化 $2\,\mathrm{JS}(p_d,p_g)-\log4$，最小值出現在 $p_g=p_d$。</span></li>
+<li><span class="en">In practice the generator maximises $\log D(G(z))$, because its gradient is strong exactly when the samples are bad.</span><span class="zh">實務上生成器改為最大化 $\log D(G(z))$，因為它的梯度恰好在樣本很差時最強。</span></li>
+<li><span class="en">Training fails in three main ways: the gradient vanishes when $D$ is perfect, the players circle instead of converging, or the generator covers only some modes.</span><span class="zh">訓練失敗主要有三種情形：$D$ 太完美時梯度消失、兩位玩家繞圈而不收斂，或生成器只涵蓋部分模式。</span></li>
+<li><span class="en">The Fenchel conjugate turns every f-divergence into a difference of two averages over samples. LSGAN corresponds to a chi-square divergence, the original GAN to JS.</span><span class="zh">Fenchel 共軛把每一種 f-散度都變成兩個樣本平均的差。LSGAN 對應卡方散度，原始 GAN 對應 JS。</span></li>
+<li><span class="en">The Wasserstein distance keeps its slope when distributions do not overlap. It needs a 1-Lipschitz critic, enforced by weight clipping or, better, by a gradient penalty.</span><span class="zh">兩個分布沒有重疊時，Wasserstein 距離仍有斜率。它需要 1-Lipschitz 的評論器，可用權重裁剪，或用效果更好的梯度懲罰來達成。</span></li>
+<li><span class="en">Other variants change the networks: an energy (EBGAN), a readable code (InfoGAN), an encoder (BiGAN), a classifier (Triple-GAN), a VAE (VAE-GAN).</span><span class="zh">其他變體改變的是網路：能量（EBGAN）、可讀的編碼（InfoGAN）、編碼器（BiGAN）、分類器（Triple-GAN）、VAE（VAE-GAN）。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Generator</th><td data-bi lang="zh-Hant">生成器</td><td><span class="en">Network that turns noise $z$ into a data point.</span><span class="zh">把雜訊 $z$ 變成一筆資料的網路。</span></td></tr>
+<tr><th scope="row" data-bi>Discriminator</th><td data-bi lang="zh-Hant">判別器</td><td><span class="en">Network that returns the probability of real.</span><span class="zh">輸出「為真」機率的網路。</span></td></tr>
+<tr><th scope="row" data-bi>Critic</th><td data-bi lang="zh-Hant">評論器</td><td><span class="en">The counterpart in a WGAN: returns an unbounded score.</span><span class="zh">WGAN 中對應的網路，輸出沒有上下界的分數。</span></td></tr>
+<tr><th scope="row" data-bi>Minimax game</th><td data-bi lang="zh-Hant">極小極大賽局</td><td><span class="en">One player minimises what the other maximises.</span><span class="zh">一方最小化，另一方最大化同一個量。</span></td></tr>
+<tr><th scope="row" data-bi>Nash equilibrium</th><td data-bi lang="zh-Hant">Nash 均衡</td><td><span class="en">State in which no player gains by changing alone.</span><span class="zh">任何一方單獨改變都無法獲益的狀態。</span></td></tr>
+<tr><th scope="row" data-bi>Implicit model</th><td data-bi lang="zh-Hant">隱式模型</td><td><span class="en">Can be sampled but gives no density.</span><span class="zh">可以取樣，但沒有密度。</span></td></tr>
+<tr><th scope="row" data-bi>Non-saturating loss</th><td data-bi lang="zh-Hant">非飽和損失</td><td><span class="en">$-\log D(G(z))$, strong for bad samples.</span><span class="zh">$-\log D(G(z))$，對差的樣本仍有強梯度。</span></td></tr>
+<tr><th scope="row" data-bi>Jensen–Shannon divergence</th><td data-bi lang="zh-Hant">Jensen–Shannon 散度</td><td><span class="en">Symmetric, bounded by $\log2$.</span><span class="zh">對稱，且不超過 $\log2$。</span></td></tr>
+<tr><th scope="row" data-bi>Vanishing gradient</th><td data-bi lang="zh-Hant">梯度消失</td><td><span class="en">The signal to the generator becomes almost zero.</span><span class="zh">傳給生成器的訊號幾乎為零。</span></td></tr>
+<tr><th scope="row" data-bi>Mode collapse</th><td data-bi lang="zh-Hant">模式崩塌</td><td><span class="en">The generator produces only a few kinds of samples.</span><span class="zh">生成器只產生少數幾種樣本。</span></td></tr>
+<tr><th scope="row" data-bi>Label smoothing</th><td data-bi lang="zh-Hant">標籤平滑</td><td><span class="en">Training with targets such as 0.9 instead of 1.</span><span class="zh">以 0.9 之類的目標取代 1。</span></td></tr>
+<tr><th scope="row" data-bi>Fractionally strided (transposed) convolution</th><td data-bi lang="zh-Hant">分數步幅卷積（轉置卷積）</td><td><span class="en">Convolution that enlarges its input.</span><span class="zh">會放大輸入的卷積。</span></td></tr>
+<tr><th scope="row" data-bi>f-divergence</th><td data-bi lang="zh-Hant">f-散度</td><td><span class="en">$\int q\,f(p/q)\,dx$ for a convex $f$.</span><span class="zh">以凸函數 $f$ 定義的 $\int q\,f(p/q)\,dx$。</span></td></tr>
+<tr><th scope="row" data-bi>Fenchel conjugate</th><td data-bi lang="zh-Hant">Fenchel 共軛</td><td><span class="en">$f^*(t)=\max_u\{ut-f(u)\}$.</span><span class="zh">$f^*(t)=\max_u\{ut-f(u)\}$。</span></td></tr>
+<tr><th scope="row" data-bi>Integral probability metric</th><td data-bi lang="zh-Hant">積分機率度量</td><td><span class="en">Largest difference of averages over a set of test functions.</span><span class="zh">在一組測試函數中，平均值之差的最大值。</span></td></tr>
+<tr><th scope="row" data-bi>Mutual information</th><td data-bi lang="zh-Hant">互資訊</td><td><span class="en">How much one variable tells about another.</span><span class="zh">一個變數透露了多少關於另一個變數的資訊。</span></td></tr>
+<tr><th scope="row" data-bi>Wasserstein (earth mover’s) distance</th><td data-bi lang="zh-Hant">Wasserstein 距離（推土機距離）</td><td><span class="en">Average distance of the cheapest moving plan.</span><span class="zh">最省搬運計畫的平均距離。</span></td></tr>
+<tr><th scope="row" data-bi>Lipschitz function</th><td data-bi lang="zh-Hant">Lipschitz 函數</td><td><span class="en">Function whose slope never exceeds a constant $K$.</span><span class="zh">斜率不超過常數 $K$ 的函數。</span></td></tr>
+<tr><th scope="row" data-bi>Weight clipping / gradient penalty</th><td data-bi lang="zh-Hant">權重裁剪／梯度懲罰</td><td><span class="en">Two ways to limit the slope of the critic.</span><span class="zh">限制評論器斜率的兩種方法。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>I. J. Goodfellow, J. Pouget-Abadie, M. Mirza, B. Xu, D. Warde-Farley, S. Ozair, A. Courville and Y. Bengio. Generative Adversarial Nets. NIPS, 2014. <a href="https://arxiv.org/abs/1406.2661">arXiv:1406.2661</a></li>
+<li>I. Goodfellow. NIPS 2016 Tutorial: Generative Adversarial Networks. 2016. <a href="https://arxiv.org/abs/1701.00160">arXiv:1701.00160</a></li>
+<li>A. Radford, L. Metz and S. Chintala. Unsupervised Representation Learning with Deep Convolutional Generative Adversarial Networks. ICLR, 2016. <a href="https://arxiv.org/abs/1511.06434">arXiv:1511.06434</a></li>
+<li>T. Salimans, I. Goodfellow, W. Zaremba, V. Cheung, A. Radford and X. Chen. Improved Techniques for Training GANs. NIPS, 2016. <a href="https://arxiv.org/abs/1606.03498">arXiv:1606.03498</a></li>
+<li>C. Ledig et al. Photo-Realistic Single Image Super-Resolution Using a Generative Adversarial Network. 2016. <a href="https://arxiv.org/abs/1609.04802">arXiv:1609.04802</a></li>
+<li>M. Arjovsky and L. Bottou. Towards Principled Methods for Training Generative Adversarial Networks. 2017. <a href="https://arxiv.org/abs/1701.04862">arXiv:1701.04862</a></li>
+<li>L. Metz, B. Poole, D. Pfau and J. Sohl-Dickstein. Unrolled Generative Adversarial Networks. ICLR, 2017. <a href="https://arxiv.org/abs/1611.02163">arXiv:1611.02163</a></li>
+<li>D. Pfau and O. Vinyals. Connecting Generative Adversarial Networks and Actor-Critic Methods. 2016. <a href="https://arxiv.org/abs/1610.01945">arXiv:1610.01945</a></li>
+<li>M. Heusel, H. Ramsauer, T. Unterthiner, B. Nessler and S. Hochreiter. GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium. NIPS, 2017. <a href="https://arxiv.org/abs/1706.08500">arXiv:1706.08500</a></li>
+<li>L. Mescheder, A. Geiger and S. Nowozin. Which Training Methods for GANs do actually Converge? ICML, 2018. <a href="https://arxiv.org/abs/1801.04406">arXiv:1801.04406</a></li>
+<li>J. Zhao, M. Mathieu and Y. LeCun. Energy-based Generative Adversarial Network. ICLR, 2017. <a href="https://arxiv.org/abs/1609.03126">arXiv:1609.03126</a></li>
+<li>S. Nowozin, B. Cseke and R. Tomioka. f-GAN: Training Generative Neural Samplers using Variational Divergence Minimization. NIPS, 2016. <a href="https://arxiv.org/abs/1606.00709">arXiv:1606.00709</a></li>
+<li>X. Mao, Q. Li, H. Xie, R. Y. K. Lau, Z. Wang and S. P. Smolley. Least Squares Generative Adversarial Networks. ICCV, 2017. <a href="https://doi.org/10.1109/ICCV.2017.304">doi:10.1109/ICCV.2017.304</a>, <a href="https://arxiv.org/abs/1611.04076">arXiv:1611.04076</a></li>
+<li>X. Chen, Y. Duan, R. Houthooft, J. Schulman, I. Sutskever and P. Abbeel. InfoGAN: Interpretable Representation Learning by Information Maximizing Generative Adversarial Nets. NIPS, 2016. <a href="https://arxiv.org/abs/1606.03657">arXiv:1606.03657</a></li>
+<li>J. Donahue, P. Krähenbühl and T. Darrell. Adversarial Feature Learning. ICLR, 2017. <a href="https://arxiv.org/abs/1605.09782">arXiv:1605.09782</a></li>
+<li>V. Dumoulin, I. Belghazi, B. Poole, O. Mastropietro, A. Lamb, M. Arjovsky and A. Courville. Adversarially Learned Inference. 2016. <a href="https://arxiv.org/abs/1606.00704">arXiv:1606.00704</a></li>
+<li>C. Li, K. Xu, J. Zhu and B. Zhang. Triple Generative Adversarial Nets. NIPS, 2017. <a href="https://arxiv.org/abs/1703.02291">arXiv:1703.02291</a></li>
+<li>M. Arjovsky, S. Chintala and L. Bottou. Wasserstein Generative Adversarial Networks. ICML, 2017. <a href="https://arxiv.org/abs/1701.07875">arXiv:1701.07875</a></li>
+<li>I. Gulrajani, F. Ahmed, M. Arjovsky, V. Dumoulin and A. Courville. Improved Training of Wasserstein GANs. NIPS, 2017. <a href="https://arxiv.org/abs/1704.00028">arXiv:1704.00028</a></li>
+<li>T. Miyato, T. Kataoka, M. Koyama and Y. Yoshida. Spectral Normalization for Generative Adversarial Networks. ICLR, 2018. <a href="https://arxiv.org/abs/1802.05957">arXiv:1802.05957</a></li>
+<li>Y. Mroueh and T. Sercu. Fisher GAN. NIPS, 2017. <a href="https://arxiv.org/abs/1705.09675">arXiv:1705.09675</a></li>
+<li>Y. Mroueh, C.-L. Li, T. Sercu, A. Raj and Y. Cheng. Sobolev GAN. 2017. <a href="https://arxiv.org/abs/1711.04894">arXiv:1711.04894</a></li>
+<li>A. B. L. Larsen, S. K. Sønderby, H. Larochelle and O. Winther. Autoencoding beyond pixels using a learned similarity metric. ICML, 2016. <a href="https://arxiv.org/abs/1512.09300">arXiv:1512.09300</a></li>
+<li>J. Johnson, A. Alahi and L. Fei-Fei. Perceptual Losses for Real-Time Style Transfer and Super-Resolution. 2016. <a href="https://arxiv.org/abs/1603.08155">arXiv:1603.08155</a></li>
+<li>R. Zhang, P. Isola, A. A. Efros, E. Shechtman and O. Wang. The Unreasonable Effectiveness of Deep Features as a Perceptual Metric. CVPR, 2018. <a href="https://arxiv.org/abs/1801.03924">arXiv:1801.03924</a></li>
+<li>P. Dhariwal and A. Nichol. Diffusion Models Beat GANs on Image Synthesis. 2021. <a href="https://arxiv.org/abs/2105.05233">arXiv:2105.05233</a></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

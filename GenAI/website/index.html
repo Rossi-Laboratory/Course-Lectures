@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="生成式人工智慧｜NYCU IIAI30018">Generative AI | NYCU IIAI30018</title>
+<meta name="description" content="Notes for the graduate course IIAI30018: one page for each lecture and each assignment, with figures that run the methods in your browser." data-zh-content="研究所課程 IIAI30018 的教材：每份講義、每份作業各有一頁，頁面中的互動圖會直接在瀏覽器裡執行所介紹的方法。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/css/site.css">
+<script defer src="assets/vendor/katex/katex.min.js"></script>
+<script defer src="assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="assets/js/course.js"></script>
+<script defer src="assets/js/site.js"></script>
+<script defer src="assets/js/cv.js"></script>
+<script defer src="assets/js/demo.js"></script>
+<script defer src="assets/js/demos/home.js"></script>
+</head>
+<body data-page="index">
+<main id="main" class="home">
+
+<header class="home-hero">
+<h1><span class="en">Generative AI</span><span class="zh">生成式人工智慧</span></h1>
+<p class="en lead">Notes for the graduate course IIAI30018: one page for each lecture and each assignment, with figures that run the methods in your browser.</p>
+<p class="zh lead">研究所課程 IIAI30018 的教材：每份講義、每份作業各有一頁，頁面中的互動圖會直接在瀏覽器裡執行所介紹的方法。</p>
+<p class="go"><a class="btn primary" id="resume" href="chapters/00-course-introduction.html"><span class="en">Start: Course Introduction</span><span class="zh">開始：課程介紹</span></a><a href="#map"><span class="en">Course map</span><span class="zh">課程地圖</span></a></p>
+</header>
+
+<div class="demo" data-demo="home-diffusion">
+<p class="demo-fallback en">Interactive figure: random points are moved step by step until they form a shape, as a diffusion model does. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：像擴散模型那樣，把隨機的點一步一步移動成一個形狀。需要啟用 JavaScript。</p>
+</div>
+<p class="en" style="margin-top:1.5rem">All generative models in this course answer the same question: how can random numbers be turned into new data that look like the training data? <a href="chapters/03-autoencoder.html">Chapter 3</a> does it with one decoder, <a href="chapters/04-gan-principles.html">Chapter 4</a> with two competing networks, and <a href="chapters/06-diffusion-models.html">Chapter 6</a> in many small steps, as above.</p>
+<p class="zh" style="margin-top:1.5rem">本課程的生成模型都在回答同一個問題：如何把隨機數變成看起來像訓練資料的新資料？<a href="chapters/03-autoencoder.html">第 3 章</a>用一個解碼器，<a href="chapters/04-gan-principles.html">第 4 章</a>用兩個互相競爭的網路，<a href="chapters/06-diffusion-models.html">第 6 章</a>則像上圖一樣，分成許多小步驟完成。</p>
+
+<section id="map">
+<h2><span class="en">Course map</span><span class="zh">課程地圖</span></h2>
+<div data-progress></div>
+<div data-course-map></div>
+<noscript><ul>
+<li><a href="chapters/00-course-introduction.html">Course Introduction</a></li>
+<li><a href="chapters/01-genai-introduction.html">Introduction to Generative AI</a></li>
+<li><a href="chapters/02-generative-models.html">Overview of Generative Models</a></li>
+<li><a href="chapters/03-autoencoder.html">Autoencoders and VAEs</a></li>
+<li><a href="chapters/04-gan-principles.html">GANs: Principles</a></li>
+<li><a href="chapters/05-gan-applications.html">GANs: Applications</a></li>
+<li><a href="chapters/06-diffusion-models.html">Diffusion Models</a></li>
+<li><a href="chapters/07-3d-vision.html">3D Vision</a></li>
+<li><a href="chapters/08-industry-intelligence.html">Generative AI in Industry</a></li>
+<li><a href="chapters/09-3d-visual-effects.html">3D Visual Effects</a></li>
+<li><a href="chapters/10-computational-photography.html">Computational Photography</a></li>
+<li><a href="chapters/11-vlm-lmm.html">Vision-Language and Multimodal Models</a></li>
+<li><a href="assignments/hw1.html">HW1: Autoencoder and VAE</a></li>
+<li><a href="assignments/hw2.html">HW2: Pix2Pix</a></li>
+<li><a href="assignments/hw3.html">HW3: Fine-tuning Stable Diffusion with LoRA</a></li>
+</ul></noscript>
+</section>
+
+<section id="assignments">
+<h2><span class="en">Assignments</span><span class="zh">作業</span></h2>
+<p class="en">The assignment pages explain the task and how to check your work. They do not contain solutions. Weeks count from the start of the semester.</p>
+<p class="zh">作業頁說明題目內容，以及如何檢查自己的結果，不提供解答。週次從開學起算。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Assignment</span><span class="zh">作業</span></th><th scope="col"><span class="en">Read first</span><span class="zh">先讀</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="assignments/hw1.html"><span class="en">HW1: Autoencoder and VAE</span><span class="zh">HW1：自編碼器與 VAE</span></a><br><small><span class="en">Weeks 3–5</span><span class="zh">第 3–5 週</span></small></th><td><a href="chapters/03-autoencoder.html"><span class="en">Autoencoders and VAEs</span><span class="zh">自編碼器與 VAE</span></a></td></tr>
+<tr><th scope="row"><a href="assignments/hw2.html"><span class="en">HW2: Pix2Pix</span><span class="zh">HW2：Pix2Pix</span></a><br><small><span class="en">Weeks 6–8</span><span class="zh">第 6–8 週</span></small></th><td><a href="chapters/04-gan-principles.html"><span class="en">GANs: Principles</span><span class="zh">GAN 的原理</span></a><br><a href="chapters/05-gan-applications.html"><span class="en">GANs: Applications</span><span class="zh">GAN 的應用</span></a></td></tr>
+<tr><th scope="row"><a href="assignments/hw3.html"><span class="en">HW3: Fine-tuning Stable Diffusion with LoRA</span><span class="zh">HW3：以 LoRA 微調 Stable Diffusion</span></a><br><small><span class="en">Weeks 9–11</span><span class="zh">第 9–11 週</span></small></th><td><a href="chapters/06-diffusion-models.html"><span class="en">Diffusion Models</span><span class="zh">擴散模型</span></a></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="using">
+<h2><span class="en">Using the site</span><span class="zh">使用方式</span></h2>
+<ul>
+<li><span class="en"><b>Language and theme.</b> The two buttons at the top right switch between English and Chinese, and between light and dark. The browser remembers your choice.</span><span class="zh"><b>語言與深淺色。</b>右上角的兩個按鈕可以切換中英文，以及淺色與深色。瀏覽器會記住你的選擇。</span></li>
+<li><span class="en"><b>Interactive figures.</b> Drag the round handles, or select one with the Tab key and use the arrow keys. Reset returns to the starting state.</span><span class="zh"><b>互動圖。</b>拖曳圓形控制點，或用 Tab 鍵選取後以方向鍵移動。按「重設」會回到最初的狀態。</span></li>
+<li><span class="en"><b>Quizzes.</b> “Check answer” explains your choice and the right one. Answers are not saved.</span><span class="zh"><b>測驗。</b>按「核對答案」會說明你選的答案與正確答案。作答內容不會儲存。</span></li>
+<li><span class="en"><b>Progress.</b> Mark a page as complete at its end. The marks are kept in this browser only.</span><span class="zh"><b>學習進度。</b>可以在每頁結尾把該頁標示為已完成。紀錄只存在這個瀏覽器中。</span></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

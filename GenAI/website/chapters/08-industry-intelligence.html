@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="產業中的生成式 AI｜生成式人工智慧">Generative AI in Industry | Generative AI</title>
+<meta name="description" content="Why models move from the cloud to the device, and what limits them there." data-zh-content="模型為何從雲端走向裝置端，在裝置上又受到哪些限制。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/08-industry-intelligence.js"></script>
+</head>
+<body data-page="08-industry-intelligence">
+<main id="main" style="--ch:8">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 8</span><span class="zh">第 8 章</span></p>
+<h1><span class="en">Generative AI in Industry</span><span class="zh">產業中的生成式 AI</span></h1>
+<p class="en lead">How far is today’s AI from general intelligence, what made its computing power possible, and what decides whether a model can leave the data centre and run in your hand? This chapter follows the guest lecture on industry and is based on public sources.</p>
+<p class="zh lead">今天的 AI 離通用智慧還有多遠？它的算力從何而來？又是什麼決定了一個模型能否離開資料中心，在你的手中執行？本章依循產業專題演講的主題，內容以公開資料為依據。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Describe the levels of AGI by performance and generality, and judge a claim about AGI by its evidence.</span><span class="zh">以表現與通用性描述 AGI 的等級，並依證據判斷關於 AGI 的主張。</span></li>
+<li><span class="en">Compute with Moore’s law, and explain why memory has become the narrow point.</span><span class="zh">運用摩爾定律做計算，並說明記憶體為何成為瓶頸。</span></li>
+<li><span class="en">Decide whether a task belongs in the cloud or on the device from a latency budget.</span><span class="zh">從延遲預算判斷一項工作該放在雲端還是裝置端。</span></li>
+<li><span class="en">Use the roofline model to tell whether a workload is limited by compute or by bandwidth.</span><span class="zh">用 roofline 模型判斷一項工作受限於算力還是頻寬。</span></li>
+<li><span class="en">Estimate the size, speed and memory energy of a language model on a given device.</span><span class="zh">估算語言模型在特定裝置上的大小、速度與記憶體能量。</span></li>
+<li><span class="en">Quantise a few weights by hand and predict the effect of one bit more or less.</span><span class="zh">手算幾個權重的量化，並預測多一個或少一個位元的影響。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Powers of ten and logarithms, matrix multiplication, tokens and attention (<a href="11-vlm-lmm.html#attention">Chapter 11</a> has a recap).</p>
+<p class="zh"><b>先備知識</b>十的次方與對數、矩陣乘法、token 與注意力（<a href="11-vlm-lmm.html#attention">第 11 章</a>有簡短說明）。</p>
+</div>
+<div><p class="en"><b>Units used here</b>1 GB is 10⁹ bytes, 1 TOPS is 10¹² operations per second, and one multiplication plus one addition counts as two operations.</p>
+<p class="zh"><b>本章的單位</b>1 GB 為 10⁹ 位元組，1 TOPS 為每秒 10¹² 次運算；一次乘法加一次加法算兩次運算。</p>
+</div>
+</div>
+</section>
+
+<section id="fields" data-slides="17-18">
+<h2><span class="en">Where fields meet</span><span class="zh">領域交會之處</span></h2>
+<p class="en">Many products of the last years do not belong to one field. A phone photo is optics, image processing and machine learning together. Where should a student look for a problem that is new and still solvable?</p>
+<p class="zh">近年的許多產品都不屬於單一領域。一張手機照片同時包含光學、影像處理與機器學習。學生該到哪裡尋找既新穎又解得開的問題？</p>
+<p class="en">One answer is the overlap of two fields. A method that is mature on one side is often unknown on the other, so the first person who knows both can move it across. The figure shows overlaps that this course visits.</p>
+<p class="zh">答案之一是兩個領域的重疊處。在一邊已經成熟的方法，另一邊往往還不熟悉，因此最先同時懂兩邊的人就能把它帶過去。下圖列出本課程會談到的重疊處。</p>
+<figure class="fig" id="fig-fields"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 300" role="img" aria-label="Overlapping fields: image processing, computer vision, computer graphics and language models" data-zh-aria-label="互相重疊的領域：影像處理、電腦視覺、電腦圖學與語言模型">
+<circle class="s-3 box" cx="130" cy="170" r="85" style="fill-opacity:.65"/><circle class="s-1 box" cx="255" cy="170" r="85" style="fill-opacity:.65"/><circle class="s-4 box" cx="380" cy="170" r="85" style="fill-opacity:.65"/><circle class="s-2 box" cx="255" cy="80" r="72" style="fill-opacity:.65"/><text x="105" y="166" class="en t-mid t-b">Image</text><text x="105" y="166" class="zh t-mid t-b">影像</text><text x="105" y="183" class="en t-mid t-b">processing</text><text x="105" y="183" class="zh t-mid t-b">處理</text><text x="255" y="190" class="en t-mid t-b">Computer</text><text x="255" y="190" class="zh t-mid t-b">電腦</text><text x="255" y="207" class="en t-mid t-b">vision</text><text x="255" y="207" class="zh t-mid t-b">視覺</text><text x="405" y="166" class="en t-mid t-b">Computer</text><text x="405" y="166" class="zh t-mid t-b">電腦</text><text x="405" y="183" class="en t-mid t-b">graphics</text><text x="405" y="183" class="zh t-mid t-b">圖學</text><text x="255" y="48" class="en t-mid t-b">Language</text><text x="255" y="48" class="zh t-mid t-b">語言</text><text x="255" y="65" class="en t-mid t-b">models</text><text x="255" y="65" class="zh t-mid t-b">模型</text><path class="ln-dim" d="M192 190L150 270"/><path class="ln-dim" d="M318 190L360 270"/><path class="ln-dim" d="M290 118L372 58"/><text x="150" y="286" class="en t-mid">computational photography (Ch. 10)</text><text x="150" y="286" class="zh t-mid">計算攝影（第 10 章）</text><text x="372" y="286" class="en t-mid">visual effects, AR and MR (Ch. 9)</text><text x="372" y="286" class="zh t-mid">視覺特效、AR 與 MR（第 9 章）</text><text x="378" y="54" class="en ">vision-language models</text><text x="378" y="54" class="zh ">視覺語言模型</text><text x="378" y="71" class="en ">(Ch. 11)</text><text x="378" y="71" class="zh ">（第 11 章）</text><path class="ln-dim dash" d="M540 20L540 280"/><text x="630" y="34" class="en t-mid t-b">AI applied to</text><text x="630" y="34" class="zh t-mid t-b">AI 的應用領域</text><rect class="f-panel box" x="562" y="54" width="136" height="38" rx="3"/><text x="630" y="78" class="en t-mid">biomedicine</text><text x="630" y="78" class="zh t-mid">生物醫學</text><rect class="f-panel box" x="562" y="108" width="136" height="38" rx="3"/><text x="630" y="132" class="en t-mid">science</text><text x="630" y="132" class="zh t-mid">科學</text><rect class="f-panel box" x="562" y="162" width="136" height="38" rx="3"/><text x="630" y="186" class="en t-mid">manufacturing</text><text x="630" y="186" class="zh t-mid">製造</text><rect class="f-panel box" x="562" y="216" width="136" height="38" rx="3"/><text x="630" y="240" class="en t-mid">entertainment</text><text x="630" y="240" class="zh t-mid">娛樂</text>
+</svg>
+</div><figcaption><span class="en">Each lens-shaped overlap is a field of its own today. On the right, areas in which the same methods are applied to other kinds of data.</span><span class="zh">每個重疊的區域如今都自成一個領域。右側是把相同方法用在其他類型資料的應用領域。</span></figcaption></figure>
+<h3><span class="en">Depth and breadth</span><span class="zh">深度與廣度</span></h3>
+<p class="en">Is it better to know one thing deeply or many things a little? The two do different jobs. Depth gives judgement: whoever has once followed a method down to its failures recognises a doubtful result later, also after the fashionable model has changed. Breadth gives connections: it lets you see that a finished idea answers somebody else’s question.</p>
+<p class="zh">深入了解一件事，和對許多事都略懂，哪一個比較好？兩者的作用不同。深度帶來判斷力：曾經把一個方法追究到它失效為止的人，日後就看得出可疑的結果，即使流行的模型已經換了一批。廣度帶來連結：它讓你看出某個現成的想法正好回答了別人的問題。</p>
+<p class="en">A common picture for this is the letter T: one deep stem under a broad bar. With years of work a second stem grows, and the T becomes a π. For a thesis, the practical reading is to choose the stem first. A bar without a stem has nothing to carry across.</p>
+<p class="zh">常用的比喻是字母 T：寬廣的橫畫之下有一根深入的直畫。工作多年後長出第二根直畫，T 就變成了 π。對撰寫論文的人來說，實際的做法是先選定直畫。只有橫畫而沒有直畫，就沒有東西可以帶到別的領域。</p>
+<figure class="fig" id="fig-t"><div class="fig-row" style="--min:15rem">
+<div><svg viewBox="0 0 300 170" role="img" aria-label="T-shaped profile: a broad bar and one deep stem" data-zh-aria-label="T 型：寬廣的橫畫與一根深入的直畫"><rect class="s-1 box" x="30" y="24" width="240" height="34" rx="3"/><rect class="s-2 box" x="130" y="58" width="40" height="100" rx="3"/><text x="150" y="46" class="en t-mid">breadth</text><text x="150" y="46" class="zh t-mid">廣度</text><text x="182" y="120" class="en ">depth</text><text x="182" y="120" class="zh ">深度</text></svg>
+<p class="en"><b>T-shaped.</b> One field known down to its failures.</p>
+<p class="zh"><b>T 型。</b>對一個領域熟悉到知道它何時失效。</p>
+</div>
+<div><svg viewBox="0 0 300 170" role="img" aria-label="Pi-shaped profile: a broad bar and two deep stems" data-zh-aria-label="π 型：寬廣的橫畫與兩根深入的直畫"><rect class="s-1 box" x="30" y="24" width="240" height="34" rx="3"/><rect class="s-2 box" x="75" y="58" width="40" height="100" rx="3"/><rect class="s-3 box" x="185" y="58" width="40" height="100" rx="3"/><text x="150" y="46" class="en t-mid">breadth</text><text x="150" y="46" class="zh t-mid">廣度</text><text x="150" y="120" class="en t-mid">overlap</text><text x="150" y="120" class="zh t-mid">交會</text></svg>
+<p class="en"><b>π-shaped.</b> Two such fields, and the work between them.</p>
+<p class="zh"><b>π 型。</b>兩個這樣的領域，以及兩者之間的工作。</p>
+</div>
+</div><figcaption><span class="en">Two profiles of knowledge. The same two directions, depth and breadth, return in the next section as a way to measure machines.</span><span class="zh">兩種知識結構。深度與廣度這兩個方向，在下一節會再次出現，用來衡量機器。</span></figcaption></figure>
+</section>
+
+<section id="agi-levels" data-slides="19-22">
+<h2><span class="en">Levels of AGI</span><span class="zh">AGI 的等級</span></h2>
+<p class="en">Is a chatbot that writes essays but fails at simple arithmetic a general intelligence? People disagree, often because they use the term <b>artificial general intelligence</b> (AGI) without saying what would count as evidence. Morris et al. (2023) proposed to replace the yes-or-no question by a table with two axes.</p>
+<p class="zh">一個能寫文章、卻算錯簡單算術的聊天機器人，算不算通用智慧？眾人看法不一，常常是因為使用<b>通用人工智慧</b>（artificial general intelligence，AGI）一詞時，沒有說明什麼才算證據。Morris 等人（2023）建議用一張有兩個軸的表格，取代「是或不是」的問題。</p>
+<ul>
+<li><span class="en"><b>Performance</b> is the depth: how well does the system do a task, compared with people who have the skill?</span><span class="zh"><b>表現</b>（performance）是深度：與具備該技能的人相比，系統把一項任務做得多好？</span></li>
+<li><span class="en"><b>Generality</b> is the breadth: over how wide a range of tasks does it reach that performance?</span><span class="zh"><b>通用性</b>（generality）是廣度：系統在多大範圍的任務上達到這樣的表現？</span></li>
+</ul>
+<div class="table-wrap"><table style="min-width:38rem">
+<thead><tr><th scope="col"><span class="en">Level</span><span class="zh">等級</span></th><th scope="col"><span class="en">Performance</span><span class="zh">表現</span></th><th scope="col"><span class="en">Narrow: one task or a clear set</span><span class="zh">專用：一項任務或範圍明確的一組任務</span></th><th scope="col"><span class="en">General: a wide range of non-physical tasks</span><span class="zh">通用：廣泛的非實體任務</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">0 No AI</span><span class="zh">0 無 AI</span></th><td><span class="en">no AI involved</span><span class="zh">沒有使用 AI</span></td><td><span class="en">calculator, compiler</span><span class="zh">計算機、編譯器</span></td><td><span class="en">people in the loop, such as crowd work platforms</span><span class="zh">由人參與的計算，例如群眾外包平台</span></td></tr>
+<tr><th scope="row"><span class="en">1 Emerging</span><span class="zh">1 初現</span></th><td><span class="en">equal to or somewhat better than an unskilled person</span><span class="zh">等於或略勝於不具該技能的人</span></td><td><span class="en">simple rule-based systems</span><span class="zh">簡單的規則式系統</span></td><td><span class="en">ChatGPT, Llama 2, Gemini (as rated in 2023)</span><span class="zh">ChatGPT、Llama 2、Gemini（2023 年的評定）</span></td></tr>
+<tr><th scope="row"><span class="en">2 Competent</span><span class="zh">2 勝任</span></th><td><span class="en">at least the 50th percentile of skilled adults</span><span class="zh">至少達到熟練成人的第 50 百分位</span></td><td><span class="en">smart speakers; language models on some tasks, such as short essays</span><span class="zh">智慧音箱；語言模型在部分任務上的表現，例如短文寫作</span></td><td><span class="en">not yet achieved</span><span class="zh">尚未達成</span></td></tr>
+<tr><th scope="row"><span class="en">3 Expert</span><span class="zh">3 專家</span></th><td><span class="en">at least the 90th percentile</span><span class="zh">至少第 90 百分位</span></td><td><span class="en">grammar checkers; image generators such as Imagen and DALL-E 2</span><span class="zh">文法檢查工具；Imagen、DALL-E 2 等影像生成模型</span></td><td><span class="en">not yet achieved</span><span class="zh">尚未達成</span></td></tr>
+<tr><th scope="row"><span class="en">4 Exceptional</span><span class="zh">4 卓越</span></th><td><span class="en">at least the 99th percentile</span><span class="zh">至少第 99 百分位</span></td><td><span class="en">Deep Blue, AlphaGo</span><span class="zh">Deep Blue、AlphaGo</span></td><td><span class="en">not yet achieved</span><span class="zh">尚未達成</span></td></tr>
+<tr><th scope="row"><span class="en">5 Superhuman</span><span class="zh">5 超越人類</span></th><td><span class="en">better than all people</span><span class="zh">勝過所有人</span></td><td><span class="en">AlphaFold, AlphaZero, Stockfish</span><span class="zh">AlphaFold、AlphaZero、Stockfish</span></td><td><span class="en">artificial superintelligence (ASI), not yet achieved</span><span class="zh">人工超級智慧（ASI），尚未達成</span></td></tr>
+</tbody></table></div>
+<p class="en">The examples and the entries “not yet achieved” are the authors’ approximate judgement from 2023, kept in the revision of 2025. The first versions called level 4 “Virtuoso”; the revision calls it “Exceptional”.</p>
+<p class="zh">表中的例子與「尚未達成」是作者在 2023 年所做的大致判斷，2025 年的修訂版仍予保留。早期版本把第 4 級稱為「Virtuoso」，修訂版改稱「Exceptional」。</p>
+<p class="en">Two details of the definition matter. The percentiles refer to adults <i>who have the skill</i>: translation is measured against translators, not against everybody. And the general column asks for the level on <i>most</i> tasks, including <b>metacognitive</b> ones such as learning a new skill or knowing when to ask for help. A brilliant result on a few tasks does not lift the general level.</p>
+<p class="zh">定義中有兩個重要細節。百分位的比較對象是<i>具備該技能</i>的成人：翻譯要與會翻譯的人比，而不是與所有人比。通用欄要求在<i>大多數</i>任務上達到該等級，其中包括<b>後設認知</b>（metacognitive）任務，例如學習新技能，或知道何時該求助。少數任務的優異成果並不會提高通用等級。</p>
+<div class="demo" data-demo="agi-profile">
+<p class="demo-fallback en">Interactive figure: eight invented task scores are combined into a narrow and a general level. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把八項虛構的任務分數合併成專用等級與通用等級。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The demo is a toy: eight tasks stand for an open-ended list, and the paper does not fix a number for “most”. The slider shows that this choice alone can change the verdict. For the same reason the authors ask for a <i>living</i> benchmark, one to which new tasks are added, because no fixed list can cover general ability.</p>
+<p class="zh">這個展示只是玩具模型：八項任務代表一份沒有盡頭的清單，而論文也沒有為「大多數」訂出數值。滑桿顯示，單是這個選擇就能改變結論。基於同樣的理由，作者主張評測基準必須是<i>活的</i>，能不斷加入新任務，因為固定的清單無法涵蓋通用能力。</p>
+<h3><span class="en">Six principles for a definition</span><span class="zh">定義的六項原則</span></h3>
+<ol class="algo">
+<li><span class="en">Judge capabilities, not the process inside. A system need not think as people do.</span><span class="zh">評斷能力，而非內部過程。系統不必像人一樣思考。</span></li>
+<li><span class="en">Ask for generality and performance together.</span><span class="zh">同時要求通用性與表現。</span></li>
+<li><span class="en">Look at cognitive and metacognitive tasks. Physical ability adds generality but is not required.</span><span class="zh">著重認知與後設認知任務。實體操作能增加通用性，但並非必要。</span></li>
+<li><span class="en">Judge potential, not deployment. Laws and markets decide about use, not about ability.</span><span class="zh">評斷潛力，而非是否已部署。法律與市場決定的是用途，不是能力。</span></li>
+<li><span class="en">Prefer tasks that people value in real life over tasks that are easy to score.</span><span class="zh">選擇人們在真實生活中重視的任務，而不是容易計分的任務。</span></li>
+<li><span class="en">Describe the path with levels instead of a single finishing line.</span><span class="zh">用等級描述整條路徑，而不是只設一條終點線。</span></li>
+</ol>
+<h3><span class="en">How capable is not how independent</span><span class="zh">能力高低不等於自主程度</span></h3>
+<p class="en">The same paper separates capability from <b>autonomy</b>, the amount of control that a person hands over: no AI, AI as a tool, consultant, collaborator, expert, and agent. Higher capability makes higher autonomy possible, but does not demand it. A radiologist may use a very capable system as a consultant only, because a missed tumour is costly and the person must be able to answer for the result. The level of autonomy is therefore a design decision about risk, and it stays with people.</p>
+<p class="zh">同一篇論文把能力與<b>自主程度</b>（autonomy）分開；後者指的是人交出多少控制權：無 AI、工具、顧問、協作者、專家、代理。能力提高後，才有可能提高自主程度，但並不代表必須提高。放射科醫師可能只把能力很強的系統當成顧問，因為漏掉腫瘤的代價很高，而且必須有人能為結果負責。因此，自主程度是關於風險的設計決定，而這個決定仍由人來做。</p>
+<div class="note">
+<h4><span class="en">Reading a claim about AGI</span><span class="zh">如何解讀關於 AGI 的主張</span></h4>
+<p class="en">Ask four questions. Which tasks were tested, and were they chosen before the result was known? Compared with whom? Does the performance hold on tasks that the system has not seen? What does it do when it cannot solve the task? Reliability, the last question, hardly appears in an average score, but it decides whether a system can be used.</p>
+<p class="zh">請問四個問題：測試了哪些任務，是否在知道結果之前就選定？與誰比較？在系統沒見過的任務上，表現是否依舊？遇到解不了的任務時，它會怎麼做？最後一項是可靠度，平均分數幾乎看不出來，卻決定了系統能不能用。</p>
+</div>
+</section>
+
+<section id="workloads" data-slides="23">
+<h2><span class="en">What a mobile device has to compute</span><span class="zh">行動裝置要計算什麼</span></h2>
+<p class="en">Different jobs put different kinds of pressure on the hardware. A rough count of the data for four of them shows how.</p>
+<p class="zh">不同的工作為硬體帶來不同的壓力。粗略估算四種工作的資料量，就能看出差別。</p>
+<div class="table-wrap"><table style="min-width:32rem">
+<thead><tr><th scope="col"><span class="en">Job</span><span class="zh">工作</span></th><th scope="col"><span class="en">Example load</span><span class="zh">負載範例</span></th><th scope="col"><span class="en">What is hard</span><span class="zh">困難之處</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Improve one photo</span><span class="zh">改善一張照片</span></th><td><span class="en">12 million pixels at 2 bytes: 24 MB, once</span><span class="zh">1,200 萬像素、每像素 2 位元組：24 MB，一次</span></td><td><span class="en">quality; a short delay is accepted</span><span class="zh">品質；可以接受短暫延遲</span></td></tr>
+<tr><th scope="row"><span class="en">Process a video</span><span class="zh">處理影片</span></th><td><span class="en">1920 × 1080 at 60 frames/s: 124 million pixels/s</span><span class="zh">1920 × 1080、每秒 60 張：每秒 1.24 億像素</span></td><td><span class="en">a deadline of 16.7 ms for every frame</span><span class="zh">每張影格都有 16.7 ms 的期限</span></td></tr>
+<tr><th scope="row"><span class="en">Draw for a headset</span><span class="zh">為頭戴裝置繪製畫面</span></th><td><span class="en">two eyes, 2000 × 2000 at 90 frames/s: 720 million pixels/s</span><span class="zh">雙眼、2000 × 2000、每秒 90 張：每秒 7.2 億像素</span></td><td><span class="en">11.1 ms for each frame, on battery power</span><span class="zh">每張影格 11.1 ms，且使用電池供電</span></td></tr>
+<tr><th scope="row"><span class="en">Run a language model</span><span class="zh">執行語言模型</span></th><td><span class="en">8 billion weights at 4 bits: 4 GB, read again for every token</span><span class="zh">80 億個權重、每個 4 位元：4 GB，每個 token 都要重讀一次</span></td><td><span class="en">memory size and memory bandwidth</span><span class="zh">記憶體容量與記憶體頻寬</span></td></tr>
+</tbody></table></div>
+<p class="en">The first three rows are limited by pixels and deadlines. Small convolutional networks reuse each weight at thousands of positions, so their weights fit in a small, fast memory. The last row is different in kind: the model itself is far larger than any single frame, and almost all of it is touched for each output token. The rest of this chapter follows the consequences. The camera pipeline is the subject of <a href="10-computational-photography.html">Chapter 10</a>, and headsets return in <a href="09-3d-visual-effects.html">Chapter 9</a>.</p>
+<p class="zh">前三列受限於像素數量與期限。小型卷積網路把每個權重重複用在成千上萬個位置，因此權重放得進容量小、速度快的記憶體。最後一列則有本質上的不同：模型本身遠大於任何一張影格，而且每輸出一個 token，幾乎整個模型都要讀過一遍。本章其餘部分就是追蹤這件事的後果。相機處理流程是<a href="10-computational-photography.html">第 10 章</a>的主題，頭戴裝置則見<a href="09-3d-visual-effects.html">第 9 章</a>。</p>
+<p class="en">The example loads use assumed formats (resolution, bytes per pixel, frame rate). Change them and multiply again for your own case.</p>
+<p class="zh">表中的負載採用假設的格式（解析度、每像素位元組數、影格率）。換成你自己的情況，再乘一次即可。</p>
+</section>
+
+<section id="chips" data-slides="36-38">
+<h2><span class="en">Sixty years of chips, computers and networks</span><span class="zh">晶片、計算與網路的六十年</span></h2>
+<p class="en">Generative AI needed three things that grew at the same time: chips that compute, devices that collect data, and networks that carry it. What came when?</p>
+<p class="zh">生成式 AI 需要三樣同時成長的東西：負責計算的晶片、收集資料的裝置，以及傳送資料的網路。它們各在何時出現？</p>
+<figure class="fig" id="fig-time"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 330" role="img" aria-label="Timeline from 1958 to 2024 in three rows: chips, computing, networks" data-zh-aria-label="1958 至 2024 年的時間軸，分為晶片、計算與網路三列">
+<path class="ln-dim" d="M96 50L704 50"/><text x="10" y="55" class="en t-b">Chips</text><text x="10" y="55" class="zh t-b">晶片</text><circle class="f-1" cx="121.8" cy="50" r="5"/><text x="121.8" y="38" class="t-mid t-sm t-dim" data-bi>1958</text><text x="121.8" y="70" class="en t-mid">integrated</text><text x="121.8" y="70" class="zh t-mid">積體電路</text><text x="121.8" y="85" class="en t-mid">circuit</text><text x="121.8" y="85" class="zh t-mid">問世</text><circle class="f-1" cx="233.6" cy="50" r="5"/><text x="233.6" y="38" class="t-mid t-sm t-dim" data-bi>1971</text><text x="233.6" y="70" class="en t-mid">10 µm</text><text x="233.6" y="70" class="zh t-mid">10 µm</text><circle class="f-1" cx="354" cy="50" r="5"/><text x="354" y="38" class="t-mid t-sm t-dim" data-bi>1985</text><text x="354" y="70" class="en t-mid">1.5 µm</text><text x="354" y="70" class="zh t-mid">1.5 µm</text><circle class="f-1" cx="440" cy="50" r="5"/><text x="440" y="38" class="t-mid t-sm t-dim" data-bi>1995</text><text x="440" y="70" class="en t-mid">0.35 µm</text><text x="440" y="70" class="zh t-mid">0.35 µm</text><circle class="f-1" cx="534.6" cy="50" r="5"/><text x="534.6" y="38" class="t-mid t-sm t-dim" data-bi>2006</text><text x="534.6" y="70" class="en t-mid">65 nm</text><text x="534.6" y="70" class="zh t-mid">65 nm</text><circle class="f-1" cx="655" cy="50" r="5"/><text x="655" y="38" class="t-mid t-sm t-dim" data-bi>2020</text><text x="655" y="70" class="en t-mid">“5 nm”</text><text x="655" y="70" class="zh t-mid">「5 nm」</text><path class="ln-dim" d="M96 160L704 160"/><text x="10" y="165" class="en t-b">Computing</text><text x="10" y="165" class="zh t-b">計算</text><circle class="f-2" cx="233.6" cy="160" r="5"/><text x="233.6" y="148" class="t-mid t-sm t-dim" data-bi>1971</text><text x="233.6" y="180" class="en t-mid">micro-</text><text x="233.6" y="180" class="zh t-mid">微處理器</text><text x="233.6" y="195" class="en t-mid">processor</text><text x="233.6" y="195" class="zh t-mid">問世</text><circle class="f-2" cx="474.4" cy="160" r="5"/><text x="474.4" y="148" class="t-mid t-sm t-dim" data-bi>1999</text><text x="474.4" y="180" class="en t-mid">GPU for</text><text x="474.4" y="180" class="zh t-mid">用於 3D 圖學</text><text x="474.4" y="195" class="en t-mid">3D graphics</text><text x="474.4" y="195" class="zh t-mid">的 GPU</text><circle class="f-2" cx="543.2" cy="160" r="5"/><text x="543.2" y="130" class="en t-mid">touch</text><text x="543.2" y="130" class="zh t-mid">觸控式</text><text x="543.2" y="145" class="en t-mid">smartphone</text><text x="543.2" y="145" class="zh t-mid">智慧型手機</text><text x="543.2" y="179" class="t-mid t-sm t-dim" data-bi>2007</text><circle class="f-2" cx="612" cy="160" r="5"/><text x="612" y="148" class="t-mid t-sm t-dim" data-bi>2015</text><text x="612" y="180" class="en t-mid">AI chip in</text><text x="612" y="180" class="zh t-mid">資料中心的</text><text x="612" y="195" class="en t-mid">data centres</text><text x="612" y="195" class="zh t-mid">AI 晶片</text><path class="ln-dim" d="M96 270L704 270"/><text x="10" y="275" class="en t-b">Networks</text><text x="10" y="275" class="zh t-b">網路</text><circle class="f-3" cx="483" cy="270" r="5"/><text x="483" y="258" class="t-mid t-sm t-dim" data-bi>2000</text><text x="483" y="290" class="en t-mid">IMT-2000</text><text x="483" y="290" class="zh t-mid">IMT-2000</text><text x="483" y="305" class="en t-mid">(3G)</text><text x="483" y="305" class="zh t-mid">（3G）</text><circle class="f-3" cx="586.2" cy="270" r="5"/><text x="586.2" y="258" class="t-mid t-sm t-dim" data-bi>2012</text><text x="586.2" y="290" class="en t-mid">IMT-Advanced</text><text x="586.2" y="290" class="zh t-mid">IMT-Advanced</text><text x="586.2" y="305" class="en t-mid">(4G)</text><text x="586.2" y="305" class="zh t-mid">（4G）</text>
+</svg>
+</div><figcaption><span class="en">Dates checked at public sources: the first integrated circuit was shown in September 1958; line widths are those of Intel processors of the year, and 2020 is the Apple M1; the AI chip is Google’s TPU, used in its data centres since 2015 and described publicly in 2017.</span><span class="zh">日期均以公開資料核對：第一個積體電路於 1958 年 9 月展示；線寬取自各年份的 Intel 處理器，2020 年為 Apple M1；AI 晶片指 Google 的 TPU，2015 年起用於其資料中心，2017 年公開發表。</span></figcaption></figure>
+<p class="en">Two patterns stand out. First, each new kind of processor took over a job that the general one did too slowly: the GPU drew triangles, the AI chip multiplies matrices. The first TPU held 65,536 small multipliers for 8-bit numbers, with a peak of 92 TOPS (Jouppi et al., 2017). Second, networks and devices drove each other. The design target for 4G was 100 Mbit/s for moving users and 1 Gbit/s for slow ones, and 5G aims at a peak of 20 Gbit/s down and 10 Gbit/s up under ideal conditions (ITU). What a user really gets is far lower and varies, which will matter when we compare cloud and device.</p>
+<p class="zh">其中有兩個規律。第一，每一種新的處理器，都接手了通用處理器做得太慢的工作：GPU 負責畫三角形，AI 晶片負責矩陣相乘。第一代 TPU 有 65,536 個處理 8 位元數字的小型乘法器，峰值為 92 TOPS（Jouppi 等人，2017）。第二，網路與裝置互相推動。4G 的設計目標是高速移動時 100 Mbit/s、低速移動時 1 Gbit/s；5G 的目標則是在理想條件下，下行峰值 20 Gbit/s、上行 10 Gbit/s（ITU）。使用者實際得到的速度低得多，而且起伏不定；稍後比較雲端與裝置時，這一點很重要。</p>
+<h3><span class="en">One chip, one memory</span><span class="zh">一顆晶片，一套記憶體</span></h3>
+<p class="en">In a phone, creating, sending and analysing data happen on one <b>system on a chip</b> (SoC). It holds several specialised processors that share one external memory.</p>
+<p class="zh">在手機裡，資料的產生、傳輸與分析都在一顆<b>系統單晶片</b>（system on a chip，SoC）上進行。它包含幾種專用處理器，共用一套外部記憶體。</p>
+<figure class="fig" id="fig-soc"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 250" role="img" aria-label="System on a chip: camera processor, CPU, GPU, NPU and modem share one path to external memory" data-zh-aria-label="系統單晶片：相機處理器、CPU、GPU、NPU 與通訊模組共用一條通往外部記憶體的路徑">
+<rect class="f-panel box" x="20" y="14" width="680" height="150" rx="4"/><rect class="s-3 box" x="36" y="30" width="118" height="62" rx="3"/><text x="95" y="54" class="t-mid t-b" data-bi>ISP</text><text x="95" y="74" class="en t-mid">camera</text><text x="95" y="74" class="zh t-mid">相機</text><text x="95" y="114" class="en t-mid t-dim">create data</text><text x="95" y="114" class="zh t-mid t-dim">產生資料</text><path class="ln" d="M46 92L46 140"/><rect class="s-1 box" x="168" y="30" width="118" height="62" rx="3"/><text x="227" y="54" class="t-mid t-b" data-bi>CPU</text><text x="227" y="74" class="en t-mid">control</text><text x="227" y="74" class="zh t-mid">控制</text><path class="ln" d="M178 92L178 140"/><rect class="s-3 box" x="300" y="30" width="118" height="62" rx="3"/><text x="359" y="54" class="t-mid t-b" data-bi>GPU</text><text x="359" y="74" class="en t-mid">graphics</text><text x="359" y="74" class="zh t-mid">圖學</text><text x="359" y="114" class="en t-mid t-dim">create data</text><text x="359" y="114" class="zh t-mid t-dim">產生資料</text><path class="ln" d="M310 92L310 140"/><rect class="s-2 box" x="432" y="30" width="118" height="62" rx="3"/><text x="491" y="54" class="t-mid t-b" data-bi>NPU</text><text x="491" y="74" class="en t-mid">neural networks</text><text x="491" y="74" class="zh t-mid">神經網路</text><text x="491" y="114" class="en t-mid t-dim">analyse data</text><text x="491" y="114" class="zh t-mid t-dim">分析資料</text><path class="ln" d="M442 92L442 140"/><rect class="s-4 box" x="564" y="30" width="118" height="62" rx="3"/><text x="623" y="54" class="en t-mid t-b">Modem</text><text x="623" y="54" class="zh t-mid t-b">通訊模組</text><text x="623" y="74" class="en t-mid">network</text><text x="623" y="74" class="zh t-mid">網路</text><text x="623" y="114" class="en t-mid t-dim">send data</text><text x="623" y="114" class="zh t-mid t-dim">傳輸資料</text><path class="ln" d="M574 92L574 140"/><path class="ln thick" d="M36 140L684 140"/><path class="ln-2 thick" d="M360 140L360 192M362.9 185.6L360 192L357.1 185.6"/><path class="ln-2 thick" d="M360 192L360 142M357.1 148.4L360 142L362.9 148.4"/><text x="374" y="184" class="en t-2 t-b">one shared path: tens of GB/s</text><text x="374" y="184" class="zh t-2 t-b">共用的一條路徑：每秒數十 GB</text><rect class="s-1 box" x="200" y="196" width="320" height="40" rx="3"/><text x="360" y="221" class="en t-mid t-b">external memory (DRAM)</text><text x="360" y="221" class="zh t-mid t-b">外部記憶體（DRAM）</text>
+</svg>
+</div><figcaption><span class="en">A phone chip, simplified. ISP: image signal processor. NPU: neural processing unit. All blocks compete for the same memory path.</span><span class="zh">簡化的手機晶片。ISP：影像訊號處理器；NPU：神經網路處理器。所有區塊都在爭用同一條記憶體路徑。</span></figcaption></figure>
+<p class="en">The orange path is the most important line in this chapter. The LPDDR5X standard of 2021 allows up to 8,533 million transfers per second on each data line (JEDEC). A connection 64 bits wide, an assumed but common format, then carries at most $8\times8.533\approx68$ GB/s, for all blocks together. A data-centre GPU such as the A100 has a path of 2,039 GB/s for itself.</p>
+<p class="zh">橘色路徑是本章最重要的一條線。2021 年的 LPDDR5X 標準允許每條資料線每秒最多傳輸 85.33 億次（JEDEC）。假設採用常見的 64 位元寬介面，最多只有 $8\times8.533\approx68$ GB/s，而且由所有區塊共用。A100 之類的資料中心 GPU 則獨享 2,039 GB/s 的路徑。</p>
+</section>
+
+<section id="moore" data-extra>
+<h2><span class="en">Moore’s law and the memory wall</span><span class="zh">摩爾定律與記憶體牆</span></h2>
+<p class="en">In 1965 Gordon Moore looked at a handful of chips and extended the line: the number of components on a chip had doubled every year, so it would reach 65,000 in 1975. In 1975 he changed the rate to a doubling every two years. If $T$ is the doubling time, then after $t$ years</p>
+<p class="zh">1965 年，Gordon Moore 觀察了少數幾款晶片後把趨勢線往前延伸：晶片上的元件數每年倍增，因此到 1975 年會達到 65,000 個。1975 年，他把速度修正為每兩年倍增。若倍增時間為 $T$，則 $t$ 年之後</p>
+<div class="eq">$$N(t)=N_0\cdot2^{\,t/T}$$</div>
+<p class="en">Check it with two public numbers. The Intel 4004 of 1971 had 2,300 transistors. The Blackwell GPU announced by NVIDIA in 2024 has 208 billion, on two dies joined in one package. The ratio is $9.0\times10^{7}=2^{26.4}$. That is 26.4 doublings in 53 years, or one every 2.0 years.</p>
+<p class="zh">用兩個公開的數字來檢查。1971 年的 Intel 4004 有 2,300 個電晶體；NVIDIA 於 2024 年發表的 Blackwell GPU 有 2,080 億個，由兩顆晶粒封裝在一起。兩者的比值是 $9.0\times10^{7}=2^{26.4}$，也就是 53 年內倍增 26.4 次，平均每 2.0 年一次。</p>
+<div class="demo" data-demo="moore-doubling">
+<p class="demo-fallback en">Interactive figure: transistor counts of 14 processors against steady doubling. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：比較 14 款處理器的電晶體數與穩定倍增的直線。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Moore’s law is an observation about an industry and its plans, not a law of nature. Two endpoints chosen by hand always give a neat number, which is why the demo also shows the error over all chips. The processors are also different in size and purpose, so read the trend, not the single dots.</p>
+<p class="zh">摩爾定律是對一個產業及其規劃的觀察，並不是自然定律。挑選兩個端點總能算出漂亮的數字，所以互動圖也列出全部晶片的誤差。這些處理器的大小與用途也不同，因此該看的是趨勢，而不是個別的點。</p>
+<div class="warn">
+<h4><span class="en">A “5 nm” chip has no 5 nm part</span><span class="zh">「5 奈米」晶片裡沒有 5 奈米的零件</span></h4>
+<p class="en">Until the mid-1990s the name of a process agreed with the length of the transistor gate. Since then the names have continued to shrink on paper. Intel’s 22 nm generation of 2011 had gates 26 nm long and wires with a half-pitch of 40 nm; for “5 nm” chips a gate pitch of 48 nm and a metal pitch of 36 nm were given (IEEE Spectrum, 2020). Treat the name as the label of a generation.</p>
+<p class="zh">在 1990 年代中期以前，製程名稱與電晶體的閘極長度一致。此後，名稱上的數字持續縮小，卻不再對應實際尺寸。Intel 2011 年的 22 nm 世代，閘極長度為 26 nm，導線的半間距為 40 nm；「5 nm」晶片則是閘極間距 48 nm、金屬間距 36 nm（IEEE Spectrum，2020）。請把這個名稱當成世代的代號。</p>
+</div>
+<h3><span class="en">Why the clock stopped</span><span class="zh">時脈為何停滯</span></h3>
+<p class="en">More transistors used to mean faster ones as well. The power of switching is $P=C\,V^2f$, with capacitance $C$, voltage $V$ and clock frequency $f$. Dennard et al. (1974) showed what happens when every length and the voltage shrink by the same factor $\kappa$: $C$ falls to $C/\kappa$, $V$ to $V/\kappa$, and $f$ can rise to $\kappa f$. Then</p>
+<p class="zh">過去，電晶體變多也代表變快。開關所耗的功率為 $P=C\,V^2f$，其中 $C$ 為電容、$V$ 為電壓、$f$ 為時脈頻率。Dennard 等人（1974）指出，若所有長度與電壓都以相同的倍數 $\kappa$ 縮小，$C$ 會降為 $C/\kappa$，$V$ 降為 $V/\kappa$，$f$ 則可提高到 $\kappa f$。於是</p>
+<div class="eq">$$P'=\frac{C}{\kappa}\cdot\frac{V^2}{\kappa^2}\cdot\kappa f=\frac{P}{\kappa^2}$$</div>
+<p class="en">Each transistor takes $1/\kappa^2$ of the area and uses $1/\kappa^2$ of the power, so the heat per area stays the same. This worked until the voltage could no longer fall, because leakage currents grew. Clock frequencies stopped rising quickly in the early 2000s (Horowitz, 2014). Since then, extra transistors have gone into more units working in parallel. Matrix multiplication, the core of neural networks, is the ideal customer for that.</p>
+<p class="zh">每個電晶體只占 $1/\kappa^2$ 的面積，也只耗 $1/\kappa^2$ 的功率，因此單位面積的發熱不變。這個做法一直有效，直到漏電流增加，電壓無法再降低為止。時脈頻率在 2000 年代初期便不再快速上升（Horowitz，2014）。從那時起，多出來的電晶體都用於增加平行運作的單元，而神經網路的核心，也就是矩陣乘法，正是最適合的工作。</p>
+<h3><span class="en">The memory wall</span><span class="zh">記憶體牆</span></h3>
+<p class="en">Parallel units must be fed. Gholami et al. (2024) report how peak values of server hardware grew over 20 years: compute by a factor of 3.0 every two years, memory bandwidth by 1.6, and the links between chips by 1.4.</p>
+<p class="zh">平行的單元需要資料餵養。Gholami 等人（2024）整理了 20 年來伺服器硬體峰值的成長：算力每兩年成長 3.0 倍，記憶體頻寬 1.6 倍，晶片之間的連線 1.4 倍。</p>
+<figure class="fig" id="fig-wall"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 282" role="img" aria-label="Growth over 20 years on a logarithmic axis: compute 59,000 times, memory bandwidth 110 times, links 29 times" data-zh-aria-label="20 年間的成長（對數座標）：算力 59,000 倍、記憶體頻寬 110 倍、連線 29 倍">
+<path class="ln-dim thin" d="M90 226L580 226"/><text x="82" y="230" class="t-end t-sm" data-bi>1</text><path class="ln-dim thin" d="M90 188L580 188"/><text x="82" y="192" class="t-end t-sm" data-bi>10</text><path class="ln-dim thin" d="M90 150L580 150"/><text x="82" y="154" class="t-end t-sm" data-bi>100</text><path class="ln-dim thin" d="M90 112L580 112"/><text x="82" y="116" class="t-end t-sm" data-bi>1,000</text><path class="ln-dim thin" d="M90 74L580 74"/><text x="82" y="78" class="t-end t-sm" data-bi>10,000</text><path class="ln-dim thin" d="M90 36L580 36"/><text x="82" y="40" class="t-end t-sm" data-bi>100,000</text><text x="90" y="244" class="t-mid t-sm" data-bi>0</text><text x="212.5" y="244" class="t-mid t-sm" data-bi>5</text><text x="335" y="244" class="t-mid t-sm" data-bi>10</text><text x="457.5" y="244" class="t-mid t-sm" data-bi>15</text><text x="580" y="244" class="t-mid t-sm" data-bi>20</text><text x="335" y="268" class="en t-mid">years</text><text x="335" y="268" class="zh t-mid">年</text><text x="62" y="22" class="en t-b">growth (times)</text><text x="62" y="22" class="zh t-b">成長倍數</text><path class="ln-2 thick" d="M90 226L580 44.7"/><path class="ln-1 thick" d="M90 226L580 148.4"/><path class="ln-3 thick" d="M90 226L580 170.5"/><text x="588" y="48.7" class="en t-2 t-b">compute ×59,000</text><text x="588" y="48.7" class="zh t-2 t-b">算力 ×59,000</text><text x="588" y="150.4" class="en t-1 t-b">memory ×110</text><text x="588" y="150.4" class="zh t-1 t-b">記憶體 ×110</text><text x="588" y="180.5" class="en t-3 t-b">links ×29</text><text x="588" y="180.5" class="zh t-3 t-b">晶片連線 ×29</text>
+</svg>
+</div><figcaption><span class="en">The published two-year factors, multiplied ten times. After 20 years compute has grown about 540 times more than memory bandwidth.</span><span class="zh">把論文中每兩年的倍數連乘十次。20 年後，算力的成長約為記憶體頻寬的 540 倍。</span></figcaption></figure>
+<p class="en">This gap is called the <b>memory wall</b>. A modern chip can multiply far faster than it can fetch the numbers to be multiplied. The roofline model below turns this sentence into a calculation.</p>
+<p class="zh">這個差距稱為<b>記憶體牆</b>（memory wall）。現代晶片做乘法的速度，遠快於取得乘數的速度。下文的 roofline 模型會把這句話變成一道計算題。</p>
+</section>
+
+<section id="scaling" data-extra>
+<h2><span class="en">Why models grew, and where the compute goes</span><span class="zh">模型為何變大，算力用在哪裡</span></h2>
+<p class="en">The compute used to train notable models doubled about every 20 months before 2010, in step with chips. Since then it has doubled about every 6 months (Sevilla et al., 2022). That is a factor of 4 each year against 1.4 for a two-year Moore’s law. The difference was paid for with more chips and longer training. Why would anyone pay it?</p>
+<p class="zh">2010 年以前，訓練重要模型所用的算力大約每 20 個月倍增，與晶片同步。此後則大約每 6 個月倍增（Sevilla 等人，2022），也就是每年 4 倍；兩年倍增的摩爾定律每年只有 1.4 倍。其中的差額，靠更多晶片與更長的訓練時間補足。為什麼有人願意付出這樣的代價？</p>
+<p class="en">Because the return could be predicted. Kaplan et al. (2020) found that the loss of a language model falls as a power law in the model size, the amount of data and the compute, over many orders of magnitude. Such regularities are called <b>scaling laws</b>. They allow a small experiment to forecast a large one.</p>
+<p class="zh">因為回報可以預測。Kaplan 等人（2020）發現，語言模型的損失會隨模型大小、資料量與算力呈冪律下降，範圍橫跨許多數量級。這類規律稱為<b>規模定律</b>（scaling law），讓人能用小型實驗預測大型實驗。</p>
+<p class="en">They also tell how to divide a budget. Training a model with $N$ parameters on $D$ tokens takes about $C\approx6ND$ operations: two for the forward pass of each weight and token, and about four for the backward pass. Hoffmann et al. (2022) found that $N$ and $D$ should grow in equal proportion. Their model Chinchilla has $N=70$ billion and $D=1.4$ trillion, so $D=20N$. As a rule of thumb this gives</p>
+<p class="zh">規模定律也告訴我們如何分配預算。用 $D$ 個 token 訓練有 $N$ 個參數的模型，大約需要 $C\approx6ND$ 次運算：每個權重與每個 token 的前向計算需要兩次，反向計算約四次。Hoffmann 等人（2022）發現，$N$ 與 $D$ 應該以相同比例成長。他們的模型 Chinchilla 有 $N=700$ 億個參數、$D=1.4$ 兆個 token，因此 $D=20N$。由此得到一個經驗法則</p>
+<div class="eq">$$C\approx6N\cdot20N=120N^2\quad\Longrightarrow\quad N\approx\sqrt{C/120}$$</div>
+<p class="en">For $C=10^{23}$ operations, $N\approx29$ billion and $D\approx0.58$ trillion tokens. With about the same compute, the earlier model Gopher had four times as many parameters and about a fifth of the data (280 billion, 300 billion tokens), and Chinchilla was better.</p>
+<p class="zh">若 $C=10^{23}$ 次運算，則 $N\approx290$ 億、$D\approx0.58$ 兆個 token。先前的 Gopher 用了差不多的算力，參數是 Chinchilla 的四倍，資料約為五分之一（2,800 億個參數、3,000 億個 token），表現卻不如 Chinchilla。</p>
+<div class="note">
+<h4><span class="en">The best model to train is not the best model to run</span><span class="zh">最適合訓練的模型，不一定最適合執行</span></h4>
+<p class="en">The rule minimises the loss for a given <i>training</i> budget. A model that will answer millions of requests is paid for again with each request. It then makes sense to train a smaller model on more data than the rule suggests. For a phone this is not even a choice: the size is fixed by the memory, and the data must make up for it.</p>
+<p class="zh">這個法則是在固定的<i>訓練</i>預算下讓損失最小。若模型要回答數百萬次請求，每次請求都要再付一次費用，這時用比法則建議更多的資料訓練較小的模型才合理。對手機而言甚至沒有選擇：模型大小由記憶體決定，只能靠資料來彌補。</p>
+</div>
+<h3><span class="en">Compute at the time of the answer</span><span class="zh">作答時的算力</span></h3>
+<p class="en">Training is not the only place to spend. With <b>test-time compute</b>, a model writes several attempts and keeps the best, or writes a long reasoning before the answer. Snell et al. (2024) found that on problems within reach of a small model, extra compute at the answer could beat a model 14 times larger with the same total number of operations. On the hardest problems it helped very little, and it pays less when a model is used very often.</p>
+<p class="zh">訓練並不是唯一可以投入算力的地方。採用<b>測試時算力</b>（test-time compute）時，模型會寫出多份答案再選出最好的，或在作答前先寫一長段推理。Snell 等人（2024）發現，對於小模型有能力處理的問題，在總運算量相同的情況下，把算力用在作答時可以勝過大 14 倍的模型。但對最困難的問題幫助很小；模型若被大量使用，效益也會降低。</p>
+<p class="en">For a device the price is time. A reasoning of 2,000 tokens takes 20 s at 100 tokens per second, but 133 s at 15 tokens per second. The speed of writing tokens therefore decides which methods are usable at all.</p>
+<p class="zh">對裝置而言，代價是時間。2,000 個 token 的推理過程，在每秒 100 個 token 時需要 20 秒，在每秒 15 個 token 時則要 133 秒。因此，寫出 token 的速度決定了哪些方法真的可用。</p>
+</section>
+
+<section id="why-device" data-extra>
+<h2><span class="en">From the cloud to the device</span><span class="zh">從雲端到裝置端</span></h2>
+<p class="en">A data centre has more of everything. Why run a model on a small, hot, battery-powered device?</p>
+<p class="zh">資料中心什麼都比較多。為什麼還要在又小又熱、靠電池供電的裝置上執行模型？</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Question</span><span class="zh">問題</span></th><th scope="col"><span class="en">Cloud</span><span class="zh">雲端</span></th><th scope="col"><span class="en">On the device</span><span class="zh">裝置端</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Where does the data go?</span><span class="zh">資料到哪裡去？</span></th><td><span class="en">It leaves the device and must be protected on the way and at the server.</span><span class="zh">資料離開裝置，傳輸途中與伺服器端都需要保護。</span></td><td><span class="en">It can stay where it was recorded.</span><span class="zh">可以留在原本記錄的地方。</span></td></tr>
+<tr><th scope="row"><span class="en">What delays the answer?</span><span class="zh">什麼會延遲回答？</span></th><td><span class="en">Round trip, upload, queue.</span><span class="zh">往返、上傳、排隊。</span></td><td><span class="en">Only the computation, but on slower hardware.</span><span class="zh">只有計算本身，但硬體較慢。</span></td></tr>
+<tr><th scope="row"><span class="en">What if there is no network?</span><span class="zh">沒有網路時？</span></th><td><span class="en">No service.</span><span class="zh">無法服務。</span></td><td><span class="en">Works as before.</span><span class="zh">照常運作。</span></td></tr>
+<tr><th scope="row"><span class="en">Who pays for one more request?</span><span class="zh">多一次請求由誰負擔？</span></th><td><span class="en">The provider, every time.</span><span class="zh">服務提供者，每次都要付。</span></td><td><span class="en">The user’s battery.</span><span class="zh">使用者的電池。</span></td></tr>
+<tr><th scope="row"><span class="en">How large can the model be?</span><span class="zh">模型可以多大？</span></th><td><span class="en">Hundreds of GB over several chips.</span><span class="zh">可用多顆晶片容納數百 GB。</span></td><td><span class="en">A few GB, shared with all other programs.</span><span class="zh">幾 GB，還要與其他程式共用。</span></td></tr>
+<tr><th scope="row"><span class="en">How is it updated?</span><span class="zh">如何更新？</span></th><td><span class="en">Once, for everybody.</span><span class="zh">更新一次，所有人適用。</span></td><td><span class="en">A large download for each device, on many kinds of hardware.</span><span class="zh">每台裝置都要下載大型檔案，硬體種類又多。</span></td></tr>
+</tbody></table></div>
+<p class="en">Distance alone sets a floor to the delay. Light in glass fibre travels at about 204,000 km/s (refractive index about 1.47). A server 3,000 km away cannot answer in less than $6000/204000\approx29$ ms, before any router or computation. A headset that must finish a frame every 11 ms cannot wait for that.</p>
+<p class="zh">單是距離就為延遲設下了下限。光在玻璃光纖中的速度約為每秒 204,000 公里（折射率約 1.47）。若伺服器在 3,000 公里外，即使不計路由器與計算，也不可能在 $6000/204000\approx29$ ms 內回應。每 11 ms 就要完成一張影格的頭戴裝置，等不了這麼久。</p>
+<h3><span class="en">A latency budget</span><span class="zh">延遲預算</span></h3>
+<p class="en">Write the waiting time as a sum. For an answer of $n$ tokens written at rate $r$,</p>
+<p class="zh">把等待時間寫成總和。若回答有 $n$ 個 token，寫出速度為 $r$，則</p>
+<div class="eq">$$t=\underbrace{t_{\mathrm{net}}+t_{\mathrm{up}}+t_{\mathrm{queue}}+t_{\mathrm{read}}}_{t_1}+\frac{n}{r}$$</div>
+<p class="en">Here $t_{\mathrm{net}}$ is the round trip, $t_{\mathrm{up}}$ the upload, $t_{\mathrm{queue}}$ the wait at the server and $t_{\mathrm{read}}$ the time to process the prompt. Their sum $t_1$ is the time to the first token. On the device the first three are zero, but $r$ is smaller. The device finishes first as long as</p>
+<p class="zh">其中 $t_{\mathrm{net}}$ 是往返時間、$t_{\mathrm{up}}$ 是上傳時間、$t_{\mathrm{queue}}$ 是在伺服器排隊的時間、$t_{\mathrm{read}}$ 是處理提示的時間；四者之和 $t_1$ 就是得到第一個 token 的時間。在裝置上，前三項為零，但 $r$ 較小。只要滿足下式，裝置就會先完成：</p>
+<div class="eq">$$n\lt\frac{t_1^{\mathrm{cloud}}-t_1^{\mathrm{device}}}{1/r_{\mathrm{device}}-1/r_{\mathrm{cloud}}}$$</div>
+<div class="demo" data-demo="edge-latency">
+<p class="demo-fallback en">Interactive figure: the waiting time of cloud and device, split into its parts. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把雲端與裝置端的等待時間拆成各個部分。需要啟用 JavaScript。</p>
+</div>
+<p class="en">With the starting values the limit is $(0.27-0.06)/(1/30-1/80)\approx10$ tokens. Speed alone therefore rarely decides for the device when the output is a long text. It does decide when the output is short (a label, a command, the next word on the keyboard), when the input is heavy (photos, video, sensor streams), or when there is a hard deadline. Privacy, cost and offline use are separate reasons and do not appear in the formula.</p>
+<p class="zh">依初始設定，界線是 $(0.27-0.06)/(1/30-1/80)\approx10$ 個 token。因此，當輸出是長篇文字時，單憑速度很少會選擇裝置端。但在以下情況，速度就會是決定因素：輸出很短（標籤、指令、鍵盤的下一個字）、輸入很大（照片、影片、感測器串流），或有嚴格的期限。隱私、成本與離線使用則是另外的理由，並未出現在公式中。</p>
+<p class="en">Many systems use both. A small model on the device handles frequent, simple and private requests, and passes the rest to a large model on a server. Apple described such a pair in 2024: a model of about 3 billion parameters on the device and a larger one in its data centres. The hard part of a hybrid is the decision itself: the small model has to know when it is not good enough, which is one of the metacognitive abilities from the <a href="#agi-levels">levels of AGI</a>.</p>
+<p class="zh">許多系統兩者並用。裝置上的小模型處理頻繁、簡單而私密的請求，其餘交給伺服器上的大模型。Apple 在 2024 年公布了這樣的組合：裝置上的模型約有 30 億個參數，資料中心則有更大的模型。混合架構的難處在於判斷本身：小模型必須知道自己何時不夠好，而這正是 <a href="#agi-levels">AGI 等級</a>一節提到的後設認知能力。</p>
+</section>
+
+<section id="roofline" data-extra>
+<h2><span class="en">Compute or bandwidth? The roofline model</span><span class="zh">受限於算力還是頻寬？roofline 模型</span></h2>
+<p class="en">Suppose a data sheet promises 40 TOPS. Will your network run at 40 TOPS? Usually not. The <b>roofline model</b> (Williams, Waterman and Patterson, 2009) explains why with two numbers of the machine and one of the program.</p>
+<p class="zh">假設規格表寫著 40 TOPS，你的網路真的能以 40 TOPS 執行嗎？通常不能。<b>roofline 模型</b>（Williams、Waterman 與 Patterson，2009）用機器的兩個數字與程式的一個數字說明原因。</p>
+<ul>
+<li><span class="en">$\pi$, the peak compute of the machine, in operations per second.</span><span class="zh">$\pi$：機器的峰值算力，單位是每秒運算數。</span></li>
+<li><span class="en">$\beta$, the peak bandwidth of its memory, in bytes per second.</span><span class="zh">$\beta$：記憶體的峰值頻寬，單位是每秒位元組數。</span></li>
+<li><span class="en">$I$, the <b>operational intensity</b> of the program: how many operations it does for each byte that it reads from or writes to external memory.</span><span class="zh">$I$：程式的<b>運算強度</b>（operational intensity），也就是每從外部記憶體讀寫一個位元組所做的運算數。</span></li>
+</ul>
+<p class="en">In one second the memory delivers $\beta$ bytes, which is work for $\beta I$ operations. The processor can do at most $\pi$. The smaller one wins:</p>
+<p class="zh">記憶體一秒可送來 $\beta$ 個位元組，足以進行 $\beta I$ 次運算；處理器最多只能做 $\pi$ 次。兩者較小的就是上限：</p>
+<div class="eq en">$$\boxed{\text{speed}\le\min(\pi,\;\beta I)}$$</div>
+<div class="eq zh">$$\boxed{\text{速度}\le\min(\pi,\;\beta I)}$$</div>
+<p class="en">Drawn on logarithmic axes this looks like a roof: a slope, then a flat part. They meet at the <b>ridge</b> $I^*=\pi/\beta$. Left of the ridge a program is <b>memory-bound</b>, and right of it <b>compute-bound</b>.</p>
+<p class="zh">畫在對數座標上，它就像一片屋頂：先是斜坡，再來是平坦的部分。兩者交於<b>屋脊點</b>（ridge）$I^*=\pi/\beta$。程式落在屋脊點左側時<b>受限於記憶體</b>，在右側則<b>受限於算力</b>。</p>
+<h3><span class="en">Three workloads</span><span class="zh">三種工作</span></h3>
+<p class="en"><b>Writing a token.</b> To produce one token, a language model uses each weight once, for one multiplication and one addition. A weight of $b$ bits is $b/8$ bytes, so $I=2/(b/8)=16/b$. At 8 bits that is 2 operations per byte.</p>
+<p class="zh"><b>寫出一個 token。</b>語言模型每產生一個 token，每個權重只用一次，做一次乘法與一次加法。$b$ 位元的權重是 $b/8$ 個位元組，因此 $I=2/(b/8)=16/b$。在 8 位元時，每個位元組只有 2 次運算。</p>
+<p class="en"><b>Reading a prompt.</b> All $m$ tokens of the prompt are known, so they can pass through a layer together. Each weight is fetched once and used $m$ times: $I=16m/b$. A long prompt therefore moves far to the right.</p>
+<p class="zh"><b>讀取提示。</b>提示中的 $m$ 個 token 都是已知的，可以一起通過每一層。每個權重只取一次，卻使用 $m$ 次：$I=16m/b$。因此提示越長，位置越靠右。</p>
+<p class="en"><b>A convolution.</b> A 3 × 3 layer from 64 to 64 channels on 256 × 256 positions does $2\cdot9\cdot64\cdot64\cdot256^2=4.83$ billion operations. At 8 bits it moves its 36,864 weights once, and its input and output of 4.19 MB each: 8.43 MB. That gives $I=573$.</p>
+<p class="zh"><b>卷積。</b>在 256 × 256 個位置上，由 64 個通道到 64 個通道的 3 × 3 卷積層，要做 $2\cdot9\cdot64\cdot64\cdot256^2=48.3$ 億次運算。在 8 位元時，它只需傳輸一次 36,864 個權重，再加上各 4.19 MB 的輸入與輸出，共 8.43 MB，因此 $I=573$。</p>
+<div class="demo" data-demo="edge-roofline">
+<p class="demo-fallback en">Interactive figure: the roofline of an adjustable device with three workloads. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：可調整的裝置 roofline，以及三種工作的位置。需要啟用 JavaScript。</p>
+</div>
+<p class="en">For the assumed device, $I^*=40\,000/60\approx667$ operations per byte. Writing at 8 bits has $I=2$ and reaches $60\cdot2=120$ billion operations per second, 0.3% of the promised 40 TOPS. The other 99.7% of the multipliers wait. Reading has $I=2m$, so it reaches the ridge from $m=334$ prompt tokens on ($666.7/2=333.3$); a shorter prompt is memory-bound as well. The A100 has $I^*=312\,000/2039\approx153$, so a single user leaves it almost idle as well. Servers escape by answering many users at once: every fetched weight is then used for all of them, just as in reading a prompt. A phone has only one user.</p>
+<p class="zh">對這台假設的裝置而言，$I^*=40\,000/60\approx667$ 次運算／位元組。以 8 位元寫出 token 時 $I=2$，速度為每秒 $60\cdot2=1200$ 億次運算，只有標示的 40 TOPS 的 0.3%；其餘 99.7% 的乘法器都在等待。讀取提示時 $I=2m$，因此提示至少要有 $m=334$ 個 token 才會抵達屋脊點（$666.7/2=333.3$），更短的提示同樣受限於記憶體。A100 的 $I^*=312\,000/2039\approx153$，若只服務一位使用者，同樣幾乎閒置。伺服器的解法是同時回答許多使用者：每次取來的權重都供所有人使用，就像讀取提示一樣。手機則只有一位使用者。</p>
+<p class="en">The roofline is an upper bound. Real programs stay below it, because the data does not arrive perfectly spaced and other blocks use the memory too. The bound is still useful: it tells which purchase or which optimisation cannot help.</p>
+<p class="zh">roofline 是上限。真實程式的速度會低於它，因為資料不會剛好準時到達，其他區塊也在使用記憶體。但這個上限依然有用：它告訴你哪些採購或最佳化一定沒有幫助。</p>
+<h3><span class="en">Energy tells the same story</span><span class="zh">能量也說明同一件事</span></h3>
+<p class="en">Horowitz (2014) compared the energy of basic operations in a 45 nm process; Han et al. (2015) list them as 3.7 pJ for a 32-bit multiplication, 0.9 pJ for an addition, 5 pJ for reading 32 bits from a small on-chip memory, and 640 pJ for reading 32 bits from external memory. Fetching a number from outside costs about 170 times as much as multiplying it. These values are old, and newer chips and memories need less. Take from them only the order of magnitude of the ratio.</p>
+<p class="zh">Horowitz（2014）比較了 45 nm 製程中基本運算的能量；Han 等人（2015）列出的數值為：32 位元乘法 3.7 pJ、加法 0.9 pJ、從晶片內的小型記憶體讀取 32 位元 5 pJ、從外部記憶體讀取 32 位元 640 pJ。從外部取得一個數字，所耗的能量約為乘法的 170 倍。這些是舊製程的數值，較新的晶片與記憶體都更省電，因此只宜參考比例的數量級。</p>
+<p class="en">At this old figure of 640 pJ for 4 bytes, reading 4 GB of weights would cost $4\times10^9\cdot160\,\mathrm{pJ}=0.64$ J for every token. A current phone needs less, so read this as a pessimistic estimate. What carries over is the proportion: the energy of reading grows with the number of bytes. When fetching a number costs far more than multiplying it, shrinking the bytes is worth more than shrinking the operations.</p>
+<p class="zh">若沿用每 4 個位元組 640 pJ 的舊數值，讀取 4 GB 的權重，每個 token 要花 $4\times10^9\cdot160\,\mathrm{pJ}=0.64$ J。現在的手機不需要這麼多，請把它視為偏高的估計。仍然成立的是比例關係：讀取的能量隨位元組數增加。既然取得一個數字遠比做乘法耗能，減少位元組就比減少運算更有價值。</p>
+</section>
+
+<section id="speed" data-extra>
+<h2><span class="en">Tokens per second</span><span class="zh">每秒 token 數</span></h2>
+<p class="en">Users notice two speeds: how long until the text starts, and how fast it continues. They belong to two phases with different limits.</p>
+<p class="zh">使用者感受得到兩種速度：文字多久才開始出現，以及之後寫得多快。兩者屬於不同的階段，受到不同的限制。</p>
+<figure class="fig" id="fig-phases"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 186" role="img" aria-label="Two phases: the prompt is read in one block, then tokens are written one at a time" data-zh-aria-label="兩個階段：先一次讀完提示，再逐一寫出 token">
+<rect class="s-1 box" x="20" y="56" width="236" height="58" rx="3"/><text x="138" y="82" class="en t-mid t-b">read all prompt tokens</text><text x="138" y="82" class="zh t-mid t-b">一次讀取所有提示 token</text><text x="138" y="101" class="en t-mid">weights fetched once</text><text x="138" y="101" class="zh t-mid">權重只取一次</text><path class="ln" d="M260 85L294 85M287.6 82.1L294 85L287.6 87.9"/><rect class="s-2 box" x="300" y="56" width="34" height="58" rx="3"/><rect class="s-2 box" x="344" y="56" width="34" height="58" rx="3"/><rect class="s-2 box" x="388" y="56" width="34" height="58" rx="3"/><rect class="s-2 box" x="432" y="56" width="34" height="58" rx="3"/><rect class="s-2 box" x="476" y="56" width="34" height="58" rx="3"/><rect class="s-2 box" x="520" y="56" width="34" height="58" rx="3"/><rect class="s-2 box" x="564" y="56" width="34" height="58" rx="3"/><rect class="s-2 box" x="608" y="56" width="34" height="58" rx="3"/><rect class="s-2 box" x="652" y="56" width="34" height="58" rx="3"/><text x="317" y="90" class="t-mid" data-bi>1</text><text x="361" y="90" class="t-mid" data-bi>2</text><text x="405" y="90" class="t-mid" data-bi>3</text><text x="449" y="90" class="t-mid" data-bi>4</text><text x="493" y="90" class="t-mid" data-bi>5</text><text x="537" y="90" class="t-mid" data-bi>6</text><text x="581" y="90" class="t-mid" data-bi>7</text><text x="625" y="90" class="t-mid" data-bi>8</text><text x="669" y="90" class="t-mid" data-bi>9</text><text x="138" y="38" class="en t-mid t-1 t-b">prefill: compute-bound</text><text x="138" y="38" class="zh t-mid t-1 t-b">prefill：受限於算力</text><text x="494" y="38" class="en t-mid t-2 t-b">decode: memory-bound</text><text x="494" y="38" class="zh t-mid t-2 t-b">decode：受限於記憶體</text><text x="494" y="138" class="en t-mid">all weights fetched again for every token</text><text x="494" y="138" class="zh t-mid">每個 token 都要重新取得全部權重</text><path class="ln-dim" d="M20 164L700 164M693.6 161.1L700 164L693.6 166.9"/><text x="700" y="182" class="en t-end t-dim">time</text><text x="700" y="182" class="zh t-end t-dim">時間</text><path class="ln-2 dash" d="M278 60L278 158"/><text x="272" y="150" class="en t-end t-2">first token</text><text x="272" y="150" class="zh t-end t-2">第一個 token</text>
+</svg>
+</div><figcaption><span class="en">The two phases of answering, for a prompt of some hundred tokens or more. The English names prefill and decode are common in software and papers.</span><span class="zh">回答的兩個階段（提示有數百個 token 以上時）。prefill 與 decode 是軟體與論文中常見的名稱。</span></figcaption></figure>
+<p class="en">Attention needs the keys and values of all earlier tokens. Computing them again for each new token would be wasteful, so they are stored in the <b>KV cache</b>. The price is memory that grows with the text. For $L$ layers, $h$ key/value heads of dimension $d_h$, and 2 bytes for each number, one token adds</p>
+<p class="zh">注意力機制需要先前所有 token 的 key 與 value。若每個新 token 都重新計算一次就太浪費，因此把它們存進 <b>KV 快取</b>（KV cache）。代價是記憶體用量會隨文字增長。若有 $L$ 層、$h$ 個維度為 $d_h$ 的 key/value 頭，每個數字占 2 個位元組，則每個 token 會增加</p>
+<div class="eq en">$$k=2\cdot L\cdot h\cdot d_h\cdot2\ \text{bytes}$$</div>
+<div class="eq zh">$$k=2\cdot L\cdot h\cdot d_h\cdot2\ \text{位元組}$$</div>
+<p class="en">The first 2 stands for key and value. Llama 3 8B has $L=32$, $h=8$ and $d_h=4096/32=128$, so $k=131$ kB for each token, and 1.07 GB for 8,192 tokens. This model has 32 query heads but only 8 key/value heads. Sharing them in this way is called grouped-query attention (Ainslie et al., 2023) and makes the cache four times smaller.</p>
+<p class="zh">第一個 2 代表 key 與 value 兩者。Llama 3 8B 的 $L=32$、$h=8$、$d_h=4096/32=128$，因此每個 token 需要 $k=131$ kB，8,192 個 token 則為 1.07 GB。這個模型有 32 個 query 頭，卻只有 8 個 key/value 頭。這種共用方式稱為分組查詢注意力（grouped-query attention，Ainslie 等人，2023），讓快取縮小為四分之一。</p>
+<p class="en">To write one token, the processor reads all $N$ weights of $b$ bits and the cache of the $c$ tokens so far. The bandwidth $\beta$ therefore sets the limit</p>
+<p class="zh">每寫出一個 token，處理器要讀取全部 $N$ 個 $b$ 位元的權重，以及目前 $c$ 個 token 的快取。因此頻寬 $\beta$ 決定了上限</p>
+<div class="eq">$$\boxed{r\le\frac{\beta}{N\,b/8+c\,k}}$$</div>
+<p class="en">With the assumed 60 GB/s, 8 billion weights at 4 bits and a short context, this is $60/4=15$ tokens per second, and at 16 bits only $60/16=3.75$. The number of TOPS does not appear.</p>
+<p class="zh">假設頻寬為 60 GB/s，有 80 億個 4 位元的權重，且上下文很短，上限為每秒 $60/4=15$ 個 token；若為 16 位元，只有 $60/16=3.75$ 個。TOPS 完全沒有出現在式子裡。</p>
+<div class="demo" data-demo="edge-tokens">
+<p class="demo-fallback en">Interactive figure: the upper limit of the writing speed for three models. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：三種模型寫出速度的上限。需要啟用 JavaScript。</p>
+</div>
+<p class="en">What does the formula say about a real product? Apple reported about 30 tokens per second for its model of about 3 billion parameters at 3.7 bits on an iPhone 15 Pro (2024, before further speed-up by guessing tokens ahead). The weights take $3\cdot3.7/8\approx1.39$ GB, so if every weight is read from external memory for every token, 30 tokens per second require at least $30\cdot1.39\approx42$ GB/s, without the cache. This is not a test of the formula, because the report does not state the bandwidth of the phone. It does show that a real device needs tens of GB/s for this job, the same order as the 60 GB/s assumed here.</p>
+<p class="zh">把這個公式用在真實產品上，會得到什麼？Apple 公布其約 30 億個參數、3.7 位元的模型，在 iPhone 15 Pro 上每秒約可寫出 30 個 token（2024 年，尚未使用預先猜測 token 的加速方法）。權重占 $3\cdot3.7/8\approx1.39$ GB，因此，若每個 token 都要從外部記憶體讀取全部權重，每秒 30 個 token 至少需要 $30\cdot1.39\approx42$ GB/s，還不含快取。這並不能驗證公式，因為報告沒有說明手機的記憶體頻寬；但它顯示真實裝置做這件工作需要每秒數十 GB，與本章假設的 60 GB/s 屬於同一個數量級。</p>
+<div class="warn">
+<h4><span class="en">The formula assumes that every weight is used</span><span class="zh">這個公式假設每個權重都會用到</span></h4>
+<p class="en">Mixture-of-experts models use only a part of their weights for each token. Count the active weights for the speed, but all weights for the memory they occupy.</p>
+<p class="zh">混合專家（mixture of experts）模型在每個 token 只使用部分權重。估算速度時，計入有使用的權重；估算占用的記憶體時，則要計入全部權重。</p>
+</div>
+</section>
+
+<section id="quantisation" data-extra>
+<h2><span class="en">Quantisation: fewer bits for each weight</span><span class="zh">量化：讓每個權重使用更少位元</span></h2>
+<p class="en">The speed limit contains the number of bits $b$. Trained weights are usually stored with 16 bits. How many are needed?</p>
+<p class="zh">速度上限的公式裡有位元數 $b$。訓練好的權重通常以 16 位元儲存。實際上需要幾個位元？</p>
+<p class="en"><b>Quantisation</b> replaces each weight by the nearest of a few equally spaced levels. With a symmetric scheme of $b$ bits, the largest absolute weight fixes the step $s$, and only a small integer $q$ is stored:</p>
+<p class="zh"><b>量化</b>（quantisation）是把每個權重換成少數等距階層中最接近的一個。在 $b$ 位元的對稱量化中，步長 $s$ 由絕對值最大的權重決定，只需儲存一個小整數 $q$：</p>
+<div class="eq">$$s=\frac{\max_i|w_i|}{2^{b-1}-1},\qquad q_i=\mathrm{round}\!\left(\frac{w_i}{s}\right),\qquad \hat w_i=s\,q_i$$</div>
+<p class="en">Take four weights and 4 bits. The largest absolute value is 0.84, so $s=0.84/7=0.12$.</p>
+<p class="zh">以四個權重、4 位元為例。最大的絕對值為 0.84，因此 $s=0.84/7=0.12$。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Weight</span><span class="zh">權重</span></th><th scope="col" data-bi>w / s</th><th scope="col" data-bi>q</th><th scope="col" data-bi>ŵ</th><th scope="col"><span class="en">Error w − ŵ</span><span class="zh">誤差 w − ŵ</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>0.62</th><td data-bi>5.17</td><td data-bi>5</td><td data-bi>0.60</td><td data-bi>0.02</td></tr>
+<tr><th scope="row" data-bi>−0.31</th><td data-bi>−2.58</td><td data-bi>−3</td><td data-bi>−0.36</td><td data-bi>0.05</td></tr>
+<tr><th scope="row" data-bi>0.05</th><td data-bi>0.42</td><td data-bi>0</td><td data-bi>0.00</td><td data-bi>0.05</td></tr>
+<tr><th scope="row" data-bi>−0.84</th><td data-bi>−7.00</td><td data-bi>−7</td><td data-bi>−0.84</td><td data-bi>0.00</td></tr>
+</tbody></table></div>
+<p class="en">No error exceeds half a step, 0.06. The small weight 0.05 has vanished, which is typical: a uniform grid serves large weights better than small ones, relative to their size.</p>
+<p class="zh">所有誤差都不超過半個步長，也就是 0.06。小權重 0.05 消失了，這很典型：相對於自身大小，等距的格點對大權重較有利，對小權重較不利。</p>
+<div class="derive">
+<h4><span class="en">Why one bit is worth 6 dB</span><span class="zh">為什麼一個位元值 6 dB</span></h4>
+<p class="en">If the step is small, the error is spread evenly between $-s/2$ and $s/2$. Its variance is</p>
+<p class="zh">若步長很小，誤差會均勻分布在 $-s/2$ 與 $s/2$ 之間，其變異數為</p>
+<div class="eq">$$\frac1s\int_{-s/2}^{s/2}e^2\,de=\frac{s^2}{12}$$</div>
+<p class="en">Let the weights have standard deviation $\sigma$ and mean zero, and let the grid cover $\pm4\sigma$ so that nothing is cut off. With many levels, $s\approx8\sigma/2^b$, and the signal-to-noise ratio is</p>
+<p class="zh">假設權重的平均為零、標準差為 $\sigma$，格點涵蓋 $\pm4\sigma$，沒有權重超出範圍。階數夠多時，$s\approx8\sigma/2^b$，訊雜比為</p>
+<div class="eq">$$\begin{aligned}\mathrm{SNR}&amp;=10\log_{10}\frac{\sigma^2}{s^2/12}=10\log_{10}\frac{12\cdot2^{2b}}{64}\\&amp;\approx6.02\,b-7.3\ \mathrm{dB}\end{aligned}$$</div>
+<p class="en">One more bit halves the step, divides the noise power by four, and adds 6.02 dB. With only 2 to 4 bits the assumptions no longer hold well, and the gain differs from this value. The constant depends on how far the grid must reach: one outlier at $8\sigma$ doubles the step and costs a whole bit.</p>
+<p class="zh">多一個位元，步長減半，雜訊功率變為四分之一，訊雜比增加 6.02 dB。只有 2 到 4 位元時，上述假設不再準確，增加量會偏離這個數值。常數項取決於格點必須涵蓋多遠：只要有一個位於 $8\sigma$ 的離群值，步長就會加倍，等於損失一整個位元。</p>
+</div>
+<div class="demo" data-demo="edge-quantise">
+<p class="demo-fallback en">Interactive figure: synthetic weights are rounded to 2 to 8 bits. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把人工產生的權重捨入成 2 到 8 位元。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The usual remedy is to give each small group of weights its own step. With 32 weights in a group and 16 bits for the step, this costs $16/32=0.5$ bit for each weight. In the demo it gains 6.8 dB at 4 bits, about as much as a whole extra bit. The amount depends on the weights: over 500 random samples of the same kind, nine out of ten gained between 6.5 and 11.6 dB.</p>
+<p class="zh">常見的解法是讓每一小組權重各有自己的步長。若每組 32 個權重，步長用 16 位元儲存，則每個權重多花 $16/32=0.5$ 位元。在互動圖中，4 位元時可以提高 6.8 dB，約等於多用整整一個位元。提高多少取決於權重：以相同方式產生 500 組隨機權重，其中九成提高 6.5 至 11.6 dB。</p>
+<h3><span class="en">What it does to the model</span><span class="zh">對模型的影響</span></h3>
+<p class="en">The error of a single weight is not what counts; the error of the output is. Two families of methods deal with it (Nagel et al., 2021).</p>
+<p class="zh">重要的不是單一權重的誤差，而是輸出的誤差。處理方法分為兩類（Nagel 等人，2021）。</p>
+<ul>
+<li><span class="en"><b>Post-training quantisation</b> starts from a finished model and needs little or no data. Eight bits are often almost free. GPTQ (Frantar et al., 2022) reaches 3 to 4 bits for large language models by adjusting the weights that are still to be rounded so that they compensate for the errors already made. AWQ (Lin et al., 2023) finds the roughly 1% of weights that matter most, judged by the activations, and protects them.</span><span class="zh"><b>訓練後量化</b>（post-training quantisation）從已完成的模型出發，只需少量資料或完全不需要。8 位元通常幾乎沒有損失。GPTQ（Frantar 等人，2022）調整尚未捨入的權重，補償已經產生的誤差，讓大型語言模型降到 3 至 4 位元。AWQ（Lin 等人，2023）則依活化值找出最重要的約 1% 權重，加以保護。</span></li>
+<li><span class="en"><b>Quantisation-aware training</b> simulates the rounding during training, so that the network learns to live with it (Jacob et al., 2017). It costs more and allows fewer bits.</span><span class="zh"><b>量化感知訓練</b>（quantisation-aware training）在訓練時模擬捨入，讓網路學會適應（Jacob 等人，2017）。成本較高，但可以使用更少位元。</span></li>
+</ul>
+<p class="en">Quantisation helps three times: the model takes less memory, it is read faster, and reading costs less energy. It does not shrink the cache, unless the cache is quantised too. Always measure the final task, not only the noise: two models with the same signal-to-noise ratio can differ in quality.</p>
+<p class="zh">量化有三重好處：模型占用的記憶體較少、讀取較快、讀取耗能也較低。但它不會縮小快取，除非快取也一併量化。請務必在最終任務上評估，而不是只看雜訊：訊雜比相同的兩個模型，品質仍可能不同。</p>
+</section>
+
+<section id="smaller" data-extra>
+<h2><span class="en">Other ways to fit a model into a device</span><span class="zh">把模型放進裝置的其他方法</span></h2>
+<h3><span class="en">One base model, many adapters</span><span class="zh">一個基礎模型，多個轉接器</span></h3>
+<p class="en">A phone needs a model that summarises, one that corrects text, one that sorts messages. Three models of 1.5 GB each would fill the memory. Low-rank adaptation, <b>LoRA</b> (Hu et al., 2021), keeps one frozen matrix $W$ and adds a small correction for each task:</p>
+<p class="zh">手機需要能寫摘要的模型、修改文字的模型，還有整理訊息的模型。三個各 1.5 GB 的模型就會占滿記憶體。低秩調適 <b>LoRA</b>（Hu 等人，2021）保留一個凍結的矩陣 $W$，再為每項任務加上小小的修正：</p>
+<div class="eq">$$W'=W+\frac{\alpha}{r}BA,\qquad B\in\R^{d_{\mathrm{out}}\times r},\quad A\in\R^{r\times d_{\mathrm{in}}}$$</div>
+<p class="en">For $d_{\mathrm{in}}=d_{\mathrm{out}}=4096$ and rank $r=16$, the pair has $16\cdot8192=131{,}072$ numbers against 16.8 million in $W$, or 0.78%.</p>
+<p class="zh">若 $d_{\mathrm{in}}=d_{\mathrm{out}}=4096$，秩 $r=16$，這對矩陣共有 $16\cdot8192=131{,}072$ 個數字，而 $W$ 有 1,680 萬個，只占 0.78%。</p>
+<figure class="fig" id="fig-lora"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 190" role="img" aria-label="One frozen base model with three small exchangeable adapters" data-zh-aria-label="一個凍結的基礎模型搭配三個可替換的小型轉接器">
+<rect class="s-1 box" x="30" y="30" width="240" height="130" rx="3"/><text x="150" y="88" class="en t-mid t-b">base model, frozen</text><text x="150" y="88" class="zh t-mid t-b">基礎模型（凍結）</text><text x="150" y="108" class="en t-mid">stays in memory</text><text x="150" y="108" class="zh t-mid">常駐於記憶體</text><text x="300" y="102" class="t-mid t-lg t-b" data-bi>+</text><rect class="s-2 dash box" x="330" y="58" width="60" height="74" rx="3"/><text x="360" y="100" class="t-mid t-i t-lg" data-bi>BA</text><text x="360" y="152" class="en t-mid">active</text><text x="360" y="152" class="zh t-mid">使用中</text><path class="ln" d="M500 95L398 95M404.4 97.9L398 95L404.4 92.1"/><text x="450" y="84" class="en t-mid">load</text><text x="450" y="84" class="zh t-mid">載入</text><rect class="s-2 box" x="510" y="30" width="150" height="34" rx="3"/><text x="585" y="52" class="en t-mid">summary</text><text x="585" y="52" class="zh t-mid">摘要</text><rect class="s-3 box" x="510" y="76" width="150" height="34" rx="3"/><text x="585" y="98" class="en t-mid">correction</text><text x="585" y="98" class="zh t-mid">修改文字</text><rect class="s-4 box" x="510" y="122" width="150" height="34" rx="3"/><text x="585" y="144" class="en t-mid">sorting</text><text x="585" y="144" class="zh t-mid">分類</text>
+</svg>
+</div><figcaption><span class="en">Changing the task means loading megabytes instead of gigabytes. The tasks are examples.</span><span class="zh">切換任務時載入的是 MB 等級的檔案，而不是 GB 等級。圖中的任務僅為舉例。</span></figcaption></figure>
+<p class="en">Apple’s report from 2024 describes this design: rank-16 adapters of some tens of megabytes on a base of about 3 billion parameters. Another adapter, trained for all tasks, recovers part of the quality that quantisation had cost. Adapters for diffusion models work the same way; see <a href="06-diffusion-models.html">Chapter 6</a> and <a href="../assignments/hw3.html">HW3</a>.</p>
+<p class="zh">Apple 2024 年的報告描述了這種設計：在約 30 億個參數的基礎模型上，搭配秩為 16、大小為數十 MB 的轉接器；另有一種不分任務的轉接器，用來補回量化造成的部分品質損失。擴散模型的轉接器原理相同，請見<a href="06-diffusion-models.html">第 6 章</a>與 <a href="../assignments/hw3.html">HW3</a>。</p>
+<h3><span class="en">A small model that learned from a large one</span><span class="zh">向大模型學習的小模型</span></h3>
+<p class="en">In <b>distillation</b> (Hinton et al., 2015) a small student is trained to imitate the output probabilities of a large teacher. These carry more information than the correct answer alone: a picture of a dog that is “90% dog, 9% wolf, 1% car” also teaches that dogs resemble wolves.</p>
+<p class="zh">在<b>知識蒸餾</b>（distillation，Hinton 等人，2015）中，小型的學生模型學習模仿大型教師模型的輸出機率。這些機率比標準答案含有更多資訊：一張狗的照片若得到「90% 狗、9% 狼、1% 汽車」，也同時教會學生狗與狼相似。</p>
+<h3><span class="en">Guess ahead, then check</span><span class="zh">先猜測，再檢查</span></h3>
+<p class="en">Reading many tokens together is cheap and writing them one by one is slow. <b>Speculative decoding</b> (Leviathan et al., 2022) uses this. A small draft model proposes $\gamma$ tokens. The large model checks all of them in one pass, keeps those before the first rejection, and adds one token of its own. The rule for accepting is chosen so that the distribution of the output does not change. If each proposal is accepted with probability $a$, independently of the others, one pass yields on average</p>
+<p class="zh">一次讀取許多 token 很便宜，逐一寫出則很慢。<b>推測解碼</b>（speculative decoding，Leviathan 等人，2022）利用了這一點。小型的草稿模型先提出 $\gamma$ 個 token，大模型再用一次計算檢查全部，保留第一個被拒絕者之前的 token，並自行補上一個。接受規則經過設計，不會改變輸出的分布。若每個提議被接受的機率為 $a$ 且彼此獨立，則每次計算平均得到</p>
+<div class="eq en">$$\frac{1-a^{\gamma+1}}{1-a}\ \text{tokens}$$</div>
+<div class="eq zh">$$\frac{1-a^{\gamma+1}}{1-a}\ \text{個 token}$$</div>
+<p class="en">With $a=0.8$ and $\gamma=4$ this is 3.36. If a draft token costs a tenth of a large one, the pass costs $1+4\cdot0.1=1.4$, and the gain is $3.36/1.4=2.4$ times. With $a=0.5$ it is only 1.4 times. A poor guesser saves little.</p>
+<p class="zh">若 $a=0.8$、$\gamma=4$，結果為 3.36。若草稿模型每個 token 的成本是大模型的十分之一，一次計算的成本為 $1+4\cdot0.1=1.4$，因此速度提高為 $3.36/1.4=2.4$ 倍。若 $a=0.5$，則只有 1.4 倍。猜得不準，就省不了多少。</p>
+<h3><span class="en">Image generation is limited differently</span><span class="zh">影像生成受到不同的限制</span></h3>
+<p class="en">A diffusion model runs the same network again for each step. Its convolutions reuse the weights at every position, so it lies much further right on the roofline than a language model that writes. More TOPS help here, and so does every step saved. SnapFusion (Li et al., 2023) combined a leaner network with distillation of the steps, from 50 down to 8, and generated an image on a phone in less than two seconds. How the number of steps is reduced is explained in <a href="06-diffusion-models.html">Chapter 6</a>.</p>
+<p class="zh">擴散模型的每一步都要重新執行同一個網路。其中的卷積會在每個位置重複使用權重，因此在 roofline 上遠比寫出文字的語言模型靠右。增加 TOPS 在這裡有幫助，減少每一步也有幫助。SnapFusion（Li 等人，2023）結合更精簡的網路與步數蒸餾，把步數從 50 降到 8，在手機上不到兩秒就能生成一張影像。如何減少步數，請見<a href="06-diffusion-models.html">第 6 章</a>。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Method</span><span class="zh">方法</span></th><th scope="col"><span class="en">What it reduces</span><span class="zh">減少什麼</span></th><th scope="col"><span class="en">What it costs</span><span class="zh">代價</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Quantisation</span><span class="zh">量化</span></th><td><span class="en">bytes for each weight</span><span class="zh">每個權重的位元組數</span></td><td><span class="en">rounding noise</span><span class="zh">捨入雜訊</span></td></tr>
+<tr><th scope="row"><span class="en">Distillation, smaller model</span><span class="zh">知識蒸餾、較小的模型</span></th><td><span class="en">number of weights</span><span class="zh">權重數量</span></td><td><span class="en">a new training; less knowledge stored</span><span class="zh">需要重新訓練；儲存的知識較少</span></td></tr>
+<tr><th scope="row"><span class="en">Grouped-query attention</span><span class="zh">分組查詢注意力</span></th><td><span class="en">cache for each token</span><span class="zh">每個 token 的快取</span></td><td><span class="en">a change of the architecture</span><span class="zh">需要改變架構</span></td></tr>
+<tr><th scope="row"><span class="en">LoRA adapters</span><span class="zh">LoRA 轉接器</span></th><td><span class="en">copies of the model</span><span class="zh">模型的份數</span></td><td><span class="en">one training for each task</span><span class="zh">每項任務都要訓練一次</span></td></tr>
+<tr><th scope="row"><span class="en">Speculative decoding</span><span class="zh">推測解碼</span></th><td><span class="en">passes of the large model for each token</span><span class="zh">每個 token 所需的大模型計算次數</span></td><td><span class="en">memory for the draft model</span><span class="zh">草稿模型占用的記憶體</span></td></tr>
+<tr><th scope="row"><span class="en">Fewer diffusion steps</span><span class="zh">減少擴散步數</span></th><td><span class="en">runs of the network</span><span class="zh">網路的執行次數</span></td><td><span class="en">distillation training; sometimes variety</span><span class="zh">需要蒸餾訓練；有時會損失多樣性</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: does this assistant fit?</span><span class="zh">手算例題：這個助理放得下嗎？</span></h2>
+<p class="en">An assistant has 3 billion weights, 28 layers, and 8 key/value heads of dimension 128. The device has 40 TOPS, 60 GB/s and 3 GB of free memory. The prompt has 1,024 tokens, the context may grow to 4,096, and the cache uses 2 bytes for each number. All values are assumptions, and all speeds below are upper limits.</p>
+<p class="zh">某個助理模型有 30 億個權重、28 層，以及 8 個維度為 128 的 key/value 頭。裝置有 40 TOPS、60 GB/s 與 3 GB 的可用記憶體。提示有 1,024 個 token，上下文最長 4,096 個 token，快取的每個數字占 2 個位元組。以上皆為假設值，以下速度都是上限。</p>
+<ol class="algo">
+<li><p class="en">Size of the weights at 16, 8 and 4 bits.</p>
+<p class="zh">權重在 16、8、4 位元時的大小。</p>
+<div class="eq">$$3\cdot\tfrac{16}{8}=6\ \mathrm{GB},\qquad3\cdot\tfrac88=3\ \mathrm{GB},\qquad3\cdot\tfrac48=1.5\ \mathrm{GB}$$</div>
+</li>
+<li><p class="en">Cache for one token, and for the full context.</p>
+<p class="zh">每個 token 的快取，以及完整上下文的快取。</p>
+<div class="eq">$$\begin{aligned}k&amp;=2\cdot28\cdot8\cdot128\cdot2=114\,688\ \mathrm{B}\\4096\,k&amp;=0.47\ \mathrm{GB}\end{aligned}$$</div>
+<p class="en">Eight bits would need 3.47 GB and do not fit. Four bits need 1.97 GB and do.</p>
+<p class="zh">8 位元需要 3.47 GB，放不下；4 位元需要 1.97 GB，放得下。</p>
+</li>
+<li><p class="en">Time to read the prompt at 4 bits. Compute needs</p>
+<p class="zh">4 位元時讀取提示的時間。計算需要</p>
+<div class="eq">$$\frac{2\cdot3\times10^9\cdot1024}{40\times10^{12}}=0.154\ \mathrm{s}$$</div>
+<p class="en">and fetching the weights once needs $1.5/60=0.025$ s. The larger one counts: this phase is compute-bound.</p>
+<p class="zh">取得一次權重則需要 $1.5/60=0.025$ s。以較大者為準：這個階段受限於算力。</p>
+</li>
+<li><p class="en">Speed of writing, with an empty and with a full context.</p>
+<p class="zh">寫出速度，分別為上下文全空與全滿的情況。</p>
+<div class="eq">$$\frac{60}{1.5}=40,\qquad\frac{60}{1.97}\approx30\ \mathrm{tokens/s}$$</div>
+</li>
+<li><p class="en">Check the bound on compute. At 40 tokens per second the model does $2\cdot3\times10^9\cdot40=0.24\times10^{12}$ operations per second, 0.6% of the peak. Writing is memory-bound.</p>
+<p class="zh">檢查算力的限制。每秒 40 個 token 時，模型每秒做 $2\cdot3\times10^9\cdot40=0.24\times10^{12}$ 次運算，只有峰值的 0.6%。寫出階段受限於記憶體。</p>
+</li>
+<li><p class="en">Memory energy with the 45 nm figure of 160 pJ per byte: $1.97\times10^9\cdot160\,\mathrm{pJ}\approx0.32$ J for each token at full context.</p>
+<p class="zh">以 45 nm 製程每位元組 160 pJ 估算記憶體能量：上下文全滿時，每個 token 為 $1.97\times10^9\cdot160\,\mathrm{pJ}\approx0.32$ J。</p>
+</li>
+</ol>
+<p class="en">An answer of 300 tokens then takes about 10 s at full context. Which change helps most? Doubling the TOPS shortens the start by 0.08 s and changes nothing afterwards. Doubling the bandwidth halves the 10 s.</p>
+<p class="zh">因此在上下文全滿時，300 個 token 的回答約需 10 秒。哪一種改進最有幫助？TOPS 加倍只讓開頭縮短 0.08 秒，之後毫無改變；頻寬加倍則能把 10 秒減半。</p>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">A program beats every human at one board game and can do nothing else. Where does it stand in the table of Morris et al.?</p>
+<p class="zh">某個程式在一種棋類上勝過所有人，但其他什麼都不會。它在 Morris 等人的表格中屬於哪一格？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Superhuman AGI (ASI), because no human can beat it.</span><span class="zh">超越人類的 AGI（ASI），因為沒有人能勝過它。</span></div><div class="why"><span class="en">That cell requires superhuman performance over a wide range of tasks.</span><span class="zh">那一格要求在廣泛的任務上都超越人類。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Level 5 narrow AI.</span><span class="zh">第 5 級的專用 AI。</span></div><div class="why"><span class="en">Its performance is at the top and its generality is minimal. Both axes must be stated.</span><span class="zh">它的表現位於頂端，通用性則最低。兩個軸都必須說明。</span></div></li>
+<li><div class="opt"><span class="en">Level 1, because it fails at most tasks.</span><span class="zh">第 1 級，因為它在大多數任務上都失敗。</span></div><div class="why"><span class="en">Failing at other tasks makes it narrow. It does not lower the performance on its own task.</span><span class="zh">在其他任務上失敗，代表它是專用系統，並不會降低它在自身任務上的表現。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">Transistor counts double every two years. By what factor do they grow in ten years?</p>
+<p class="zh">電晶體數每兩年倍增，十年會成長幾倍？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">10</span><span class="zh">10</span></div><div class="why"><span class="en">This would be a doubling time of about three years.</span><span class="zh">這相當於約三年倍增一次。</span></div></li>
+<li><div class="opt"><span class="en">20</span><span class="zh">20</span></div><div class="why"><span class="en">Doublings multiply. They do not add up to $2\times10$.</span><span class="zh">倍增是相乘，不是相加成 $2\times10$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">32</span><span class="zh">32</span></div><div class="why"><span class="en">$10/2=5$ doublings give $2^5=32$.</span><span class="zh">$10/2=5$ 次倍增，得到 $2^5=32$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">A device has 20 TOPS and 50 GB/s. A layer does 100 operations for each byte. What is its highest possible speed?</p>
+<p class="zh">某裝置有 20 TOPS 與 50 GB/s，某一層每個位元組做 100 次運算。它的最高速度是多少？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">5 TOPS</span><span class="zh">5 TOPS</span></div><div class="why"><span class="en">$50\times10^9\cdot100=5\times10^{12}$, below the peak. The ridge lies at 400 operations per byte, so the layer is memory-bound.</span><span class="zh">$50\times10^9\cdot100=5\times10^{12}$，低於峰值。屋脊點在每位元組 400 次運算，因此這一層受限於記憶體。</span></div></li>
+<li><div class="opt"><span class="en">20 TOPS</span><span class="zh">20 TOPS</span></div><div class="why"><span class="en">This needs at least 400 operations per byte.</span><span class="zh">要達到這個速度，每個位元組至少要有 400 次運算。</span></div></li>
+<li><div class="opt"><span class="en">25 TOPS</span><span class="zh">25 TOPS</span></div><div class="why"><span class="en">The two limits do not add. The smaller one holds.</span><span class="zh">兩個上限不能相加，應取較小者。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q"><p class="en">A model of 7 billion weights at 4 bits runs with 70 GB/s and a short context. What is the upper limit of its writing speed?</p>
+<p class="zh">有 70 億個 4 位元權重的模型，在 70 GB/s 的頻寬與很短的上下文下執行。寫出速度的上限是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">10 tokens/s</span><span class="zh">每秒 10 個 token</span></div><div class="why"><span class="en">This takes one byte for each weight. Four bits are half a byte.</span><span class="zh">這是把每個權重當成 1 個位元組。4 位元只有半個位元組。</span></div></li>
+<li><div class="opt"><span class="en">2.5 tokens/s</span><span class="zh">每秒 2.5 個 token</span></div><div class="why"><span class="en">This divides 70 by 28, as if each weight took 4 bytes.</span><span class="zh">這是用 70 除以 28，把每個權重當成 4 個位元組。</span></div></li>
+<li data-correct><div class="opt"><span class="en">20 tokens/s</span><span class="zh">每秒 20 個 token</span></div><div class="why"><span class="en">The weights take $7\cdot4/8=3.5$ GB, and $70/3.5=20$.</span><span class="zh">權重占 $7\cdot4/8=3.5$ GB，而 $70/3.5=20$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">A uniform quantiser goes from 8 to 6 bits with the same range. What happens to the signal-to-noise ratio?</p>
+<p class="zh">均勻量化器在相同範圍下從 8 位元降到 6 位元，訊雜比會如何變化？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">It falls by 25%, like the number of bits.</span><span class="zh">下降 25%，與位元數相同。</span></div><div class="why"><span class="en">Decibels are logarithmic. Each bit subtracts a fixed amount.</span><span class="zh">分貝是對數單位，每少一個位元就減去固定的量。</span></div></li>
+<li data-correct><div class="opt"><span class="en">It falls by about 12 dB.</span><span class="zh">下降約 12 dB。</span></div><div class="why"><span class="en">The step becomes 4 times larger and the noise power 16 times: $10\log_{10}16\approx12$ dB.</span><span class="zh">步長變為 4 倍，雜訊功率變為 16 倍：$10\log_{10}16\approx12$ dB。</span></div></li>
+<li><div class="opt"><span class="en">It falls by about 6 dB.</span><span class="zh">下降約 6 dB。</span></div><div class="why"><span class="en">That is the loss for one bit. Two bits are gone.</span><span class="zh">這是少一個位元的損失，此處少了兩個位元。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">A chatbot on a phone writes slowly. The new model of the phone doubles the TOPS and keeps the memory. What should you expect?</p>
+<p class="zh">手機上的聊天機器人寫得很慢。新款手機的 TOPS 加倍，記憶體則不變。你應該預期什麼？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Text appears twice as fast.</span><span class="zh">文字出現的速度加倍。</span></div><div class="why"><span class="en">Writing is memory-bound, and the bandwidth has not changed.</span><span class="zh">寫出階段受限於記憶體，而頻寬沒有改變。</span></div></li>
+<li><div class="opt"><span class="en">No difference at all.</span><span class="zh">完全沒有差別。</span></div><div class="why"><span class="en">Reading a long prompt is compute-bound and does become faster.</span><span class="zh">讀取長提示受限於算力，確實會變快。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Long prompts are read faster, and the writing speed stays about the same.</span><span class="zh">長提示讀得較快，寫出速度則大致不變。</span></div><div class="why"><span class="en">The two phases have different limits.</span><span class="zh">兩個階段受到不同的限制。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7" data-multi>
+<div class="quiz-q"><p class="en">For which tasks does the latency budget favour the device? (Several answers.)</p>
+<p class="zh">從延遲預算來看，哪些工作適合放在裝置端？（多選）</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">Suggesting the next word while someone types.</span><span class="zh">在使用者打字時建議下一個字。</span></div><div class="why"><span class="en">The output is one token and is needed at once. The round trip would dominate.</span><span class="zh">輸出只有一個 token，而且立刻就要。往返時間會占大部分。</span></div></li>
+<li><div class="opt"><span class="en">Writing a report of 3,000 words overnight.</span><span class="zh">在夜間寫一份 3,000 字的報告。</span></div><div class="why"><span class="en">The output is long and nobody is waiting. The larger and faster server is the better place.</span><span class="zh">輸出很長，又沒有人在等。交給更大、更快的伺服器較好。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Improving every frame of a 60 frames/s video.</span><span class="zh">改善每秒 60 張的影片中的每一張影格。</span></div><div class="why"><span class="en">Raw video at 1920 × 1080 and 3 bytes per pixel is 373 MB/s to upload, with 16.7 ms for each frame.</span><span class="zh">以 1920 × 1080、每像素 3 位元組計算，未壓縮的影片每秒要上傳 373 MB，而每張影格只有 16.7 ms。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Detecting a wake word in a continuous microphone signal.</span><span class="zh">在持續的麥克風訊號中偵測喚醒詞。</span></div><div class="why"><span class="en">The output is a single yes or no, and the input never stops. It would also have to leave the device all day.</span><span class="zh">輸出只有是或否，輸入卻永不停止；若放在雲端，聲音還得整天傳出裝置。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">Why can a server write at a good efficiency although a single user is memory-bound there too?</p>
+<p class="zh">單一使用者在伺服器上同樣受限於記憶體，為什麼伺服器仍能有效率地寫出文字？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">It answers many users in one batch, so each fetched weight is used many times.</span><span class="zh">它把許多使用者的請求合併成一批，讓每次取得的權重重複使用多次。</span></div><div class="why"><span class="en">This raises the operations per byte and moves the work to the right on the roofline.</span><span class="zh">這會提高每個位元組的運算數，使工作在 roofline 上往右移。</span></div></li>
+<li><div class="opt"><span class="en">Its processors do not need to read the weights from memory.</span><span class="zh">它的處理器不必從記憶體讀取權重。</span></div><div class="why"><span class="en">Large models do not fit in on-chip memory there either.</span><span class="zh">在伺服器上，大型模型同樣放不進晶片內的記憶體。</span></div></li>
+<li><div class="opt"><span class="en">Its language models use no KV cache.</span><span class="zh">它的語言模型不使用 KV 快取。</span></div><div class="why"><span class="en">They do use one, and with many users the caches take much of the memory.</span><span class="zh">它們同樣使用快取，而且使用者越多，快取占用的記憶體就越多。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">New problems are often found where fields overlap. Depth gives judgement and breadth gives connections.</span><span class="zh">新問題常出現在領域的重疊處。深度帶來判斷力，廣度帶來連結。</span></li>
+<li><span class="en">Levels of AGI combine performance with generality. A claim needs evidence on both, and the degree of autonomy remains a separate human decision.</span><span class="zh">AGI 的等級同時考量表現與通用性。任何主張都需要兩方面的證據；自主程度則是另一項由人做出的決定。</span></li>
+<li><span class="en">Transistor counts have doubled about every two years since 1971. Clock speed stopped rising quickly in the early 2000s, and memory bandwidth has grown far more slowly than compute.</span><span class="zh">自 1971 年以來，電晶體數約每兩年倍增。時脈在 2000 年代初期不再快速上升，記憶體頻寬的成長則遠慢於算力。</span></li>
+<li><span class="en">The device is chosen for privacy, offline use, cost and short delays. The cloud is chosen for large models and long outputs. Many systems combine them.</span><span class="zh">選擇裝置端是為了隱私、離線使用、成本與低延遲；選擇雲端是為了大型模型與長篇輸出。許多系統兩者並用。</span></li>
+<li><span class="en">Roofline: the speed is at most $\min(\pi,\beta I)$. Reading a long prompt is compute-bound, and writing tokens is memory-bound.</span><span class="zh">roofline：速度不超過 $\min(\pi,\beta I)$。讀取長提示受限於算力，寫出 token 受限於記憶體。</span></li>
+<li><span class="en">The writing speed is at most the bandwidth divided by the bytes of weights and cache read for each token.</span><span class="zh">寫出速度的上限，等於頻寬除以每個 token 要讀取的權重與快取位元組數。</span></li>
+<li><span class="en">Quantisation reduces those bytes. Each bit is worth about 6 dB, and a separate step for each group limits the damage of outliers.</span><span class="zh">量化可以減少這些位元組。每個位元約值 6 dB；讓每組各有步長，可以限制離群值的影響。</span></li>
+<li><span class="en">Adapters, distillation, speculative decoding and fewer diffusion steps each remove a different cost.</span><span class="zh">轉接器、知識蒸餾、推測解碼與減少擴散步數，各自降低不同的成本。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Artificial general intelligence (AGI)</th><td data-bi lang="zh-Hant">通用人工智慧（AGI）</td><td><span class="en">AI that performs well over a wide range of tasks, described here by levels.</span><span class="zh">能在廣泛任務上表現良好的 AI，本章以等級描述。</span></td></tr>
+<tr><th scope="row" data-bi>Performance / generality</th><td data-bi lang="zh-Hant">表現／通用性</td><td><span class="en">Depth on one task, and breadth over tasks.</span><span class="zh">單一任務上的深度，以及跨任務的廣度。</span></td></tr>
+<tr><th scope="row" data-bi>Metacognitive task</th><td data-bi lang="zh-Hant">後設認知任務</td><td><span class="en">A task about one’s own ability, such as learning a skill or asking for help.</span><span class="zh">與自身能力有關的任務，例如學習技能或求助。</span></td></tr>
+<tr><th scope="row" data-bi>Autonomy</th><td data-bi lang="zh-Hant">自主程度</td><td><span class="en">The amount of control that people hand over to a system.</span><span class="zh">人交給系統的控制權多寡。</span></td></tr>
+<tr><th scope="row" data-bi>Moore’s law</th><td data-bi lang="zh-Hant">摩爾定律</td><td><span class="en">Observation that transistor counts double about every two years.</span><span class="zh">電晶體數約每兩年倍增的觀察。</span></td></tr>
+<tr><th scope="row" data-bi>Dennard scaling</th><td data-bi lang="zh-Hant">Dennard 縮放</td><td><span class="en">Shrinking lengths and voltage together so that power per area stays constant.</span><span class="zh">同時縮小長度與電壓，使單位面積功率不變。</span></td></tr>
+<tr><th scope="row" data-bi>Memory wall</th><td data-bi lang="zh-Hant">記憶體牆</td><td><span class="en">The growing gap between compute and memory bandwidth.</span><span class="zh">算力與記憶體頻寬之間日益擴大的差距。</span></td></tr>
+<tr><th scope="row" data-bi>System on a chip (SoC)</th><td data-bi lang="zh-Hant">系統單晶片</td><td><span class="en">Several specialised processors on one chip that share a memory.</span><span class="zh">同一晶片上共用記憶體的多種專用處理器。</span></td></tr>
+<tr><th scope="row" data-bi>NPU</th><td data-bi lang="zh-Hant">神經網路處理器</td><td><span class="en">Processor block built for the matrix operations of neural networks.</span><span class="zh">專為神經網路矩陣運算設計的處理器區塊。</span></td></tr>
+<tr><th scope="row" data-bi>Edge device / on-device</th><td data-bi lang="zh-Hant">邊緣裝置／裝置端</td><td><span class="en">Computation at the place where the data arises, not in a data centre.</span><span class="zh">在資料產生的地方計算，而不是在資料中心。</span></td></tr>
+<tr><th scope="row" data-bi>Inference</th><td data-bi lang="zh-Hant">推論</td><td><span class="en">Running a trained model.</span><span class="zh">執行訓練好的模型。</span></td></tr>
+<tr><th scope="row" data-bi>Scaling law</th><td data-bi lang="zh-Hant">規模定律</td><td><span class="en">Regular fall of the loss with model size, data and compute.</span><span class="zh">損失隨模型大小、資料與算力規律下降的關係。</span></td></tr>
+<tr><th scope="row" data-bi>Test-time compute</th><td data-bi lang="zh-Hant">測試時算力</td><td><span class="en">Extra computation spent while answering.</span><span class="zh">作答時額外投入的計算。</span></td></tr>
+<tr><th scope="row" data-bi>Operational intensity</th><td data-bi lang="zh-Hant">運算強度</td><td><span class="en">Operations for each byte moved to or from external memory.</span><span class="zh">每讀寫一個外部記憶體位元組所做的運算數。</span></td></tr>
+<tr><th scope="row" data-bi>Roofline / ridge</th><td data-bi lang="zh-Hant">roofline 模型／屋脊點</td><td><span class="en">Speed limit from peak compute and bandwidth, and the point where both are equal.</span><span class="zh">由峰值算力與頻寬決定的速度上限，以及兩者相等的點。</span></td></tr>
+<tr><th scope="row" data-bi>Prefill / decode</th><td data-bi lang="zh-Hant">讀取提示／寫出 token</td><td><span class="en">The two phases of answering in a language model.</span><span class="zh">語言模型回答時的兩個階段。</span></td></tr>
+<tr><th scope="row" data-bi>KV cache</th><td data-bi lang="zh-Hant">KV 快取</td><td><span class="en">Stored keys and values of earlier tokens.</span><span class="zh">先前 token 的 key 與 value 的儲存空間。</span></td></tr>
+<tr><th scope="row" data-bi>Quantisation</th><td data-bi lang="zh-Hant">量化</td><td><span class="en">Rounding values to a small number of levels.</span><span class="zh">把數值捨入成少數幾個階。</span></td></tr>
+<tr><th scope="row" data-bi>LoRA adapter</th><td data-bi lang="zh-Hant">LoRA 轉接器</td><td><span class="en">Small low-rank correction added to a frozen matrix.</span><span class="zh">加在凍結矩陣上的低秩小型修正。</span></td></tr>
+<tr><th scope="row" data-bi>Distillation</th><td data-bi lang="zh-Hant">知識蒸餾</td><td><span class="en">Training a small model to imitate a large one.</span><span class="zh">訓練小模型模仿大模型。</span></td></tr>
+<tr><th scope="row" data-bi>Speculative decoding</th><td data-bi lang="zh-Hant">推測解碼</td><td><span class="en">A small model proposes tokens and a large one checks them together.</span><span class="zh">由小模型提出 token，再由大模型一次檢查。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>M. R. Morris, J. Sohl-Dickstein, N. Fiedel, T. Warkentin, A. Dafoe, A. Faust, C. Farabet and S. Legg. Levels of AGI for Operationalizing Progress on the Path to AGI. 2023, revised 2025. <a href="https://arxiv.org/abs/2311.02462">arXiv:2311.02462</a></li>
+<li>Computer History Museum. 1958: All semiconductor “solid circuit” is demonstrated. <a href="https://www.computerhistory.org/siliconengine/all-semiconductor-solid-circuit-is-demonstrated/">The Silicon Engine</a></li>
+<li>Computer History Museum. 1965: “Moore’s Law” predicts the future of integrated circuits. <a href="https://www.computerhistory.org/siliconengine/moores-law-predicts-the-future-of-integrated-circuits/">The Silicon Engine</a></li>
+<li>Intel. Intel Chips: timeline poster (years, transistor counts and line widths, 1971 to 2006). 2012. <a href="https://intel.la/content/dam/www/public/us/en/documents/corporate-information/history-intel-chips-timeline-poster.pdf">PDF</a></li>
+<li>Apple. Apple unleashes M1. 2020. <a href="https://www.apple.com/newsroom/2020/11/apple-unleashes-m1/">Press release</a></li>
+<li>Apple. Apple reinvents the phone with iPhone. 2007. <a href="https://www.apple.com/newsroom/2007/01/09Apple-Reinvents-the-Phone-with-iPhone/">Press release</a></li>
+<li>NVIDIA. NVIDIA Blackwell platform arrives to power a new era of computing. 2024. <a href="https://nvidianews.nvidia.com/news/nvidia-blackwell-platform-arrives-to-power-a-new-era-of-computing">Press release</a></li>
+<li>NVIDIA. Corporate timeline (GPU, 1999). <a href="https://www.nvidia.com/en-us/about-nvidia/corporate-timeline/">Web page</a></li>
+<li>NVIDIA. A100 Tensor Core GPU, specifications. <a href="https://www.nvidia.com/en-us/data-center/a100/">Web page</a></li>
+<li>N. P. Jouppi et al. In-Datacenter Performance Analysis of a Tensor Processing Unit. 2017. <a href="https://arxiv.org/abs/1704.04760">arXiv:1704.04760</a></li>
+<li>ITU-R. FAQ on International Mobile Telecommunications (IMT). 2021. <a href="https://www.itu.int/en/ITU-R/Documents/ITU-R-FAQ-IMT_2021.pdf">PDF</a></li>
+<li>JEDEC. JEDEC Publishes New and Updated Standards for Low Power Memory Devices Used in 5G and AI Applications (JESD209-5B, LPDDR5X). Press release, 2021. <a href="https://www.design-reuse.com/news/10499-jedec-publishes-new-and-updated-standards-for-low-power-memory-devices-used-in-5g-and-ai-applications/">Copy at Design &amp; Reuse</a></li>
+<li>S. K. Moore. A Better Way to Measure Progress in Semiconductors. IEEE Spectrum, 2020. <a href="https://spectrum.ieee.org/a-better-way-to-measure-progress-in-semiconductors">Article</a></li>
+<li>R. H. Dennard, F. H. Gaensslen, H.-N. Yu, V. L. Rideout, E. Bassous and A. R. LeBlanc. Design of ion-implanted MOSFET’s with very small physical dimensions. IEEE Journal of Solid-State Circuits 9(5):256–268, 1974. <a href="https://doi.org/10.1109/JSSC.1974.1050511">doi:10.1109/JSSC.1974.1050511</a></li>
+<li>M. Horowitz. Computing’s energy problem (and what we can do about it). ISSCC, pp. 10–14, 2014. <a href="https://doi.org/10.1109/ISSCC.2014.6757323">doi:10.1109/ISSCC.2014.6757323</a></li>
+<li>S. Han, J. Pool, J. Tran and W. J. Dally. Learning both Weights and Connections for Efficient Neural Networks. 2015. <a href="https://arxiv.org/abs/1506.02626">arXiv:1506.02626</a></li>
+<li>A. Gholami, Z. Yao, S. Kim, C. Hooper, M. W. Mahoney and K. Keutzer. AI and Memory Wall. 2024. <a href="https://arxiv.org/abs/2403.14123">arXiv:2403.14123</a></li>
+<li>J. Sevilla, L. Heim, A. Ho, T. Besiroglu, M. Hobbhahn and P. Villalobos. Compute Trends Across Three Eras of Machine Learning. 2022. <a href="https://arxiv.org/abs/2202.05924">arXiv:2202.05924</a></li>
+<li>J. Kaplan et al. Scaling Laws for Neural Language Models. 2020. <a href="https://arxiv.org/abs/2001.08361">arXiv:2001.08361</a></li>
+<li>J. Hoffmann et al. Training Compute-Optimal Large Language Models. 2022. <a href="https://arxiv.org/abs/2203.15556">arXiv:2203.15556</a></li>
+<li>C. Snell, J. Lee, K. Xu and A. Kumar. Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters. 2024. <a href="https://arxiv.org/abs/2408.03314">arXiv:2408.03314</a></li>
+<li>S. Williams, A. Waterman and D. Patterson. Roofline: An Insightful Visual Performance Model for Multicore Architectures. Communications of the ACM 52(4), 2009. <a href="https://doi.org/10.1145/1498765.1498785">doi:10.1145/1498765.1498785</a>; technical report <a href="https://www2.eecs.berkeley.edu/Pubs/TechRpts/2008/EECS-2008-134.html">UCB/EECS-2008-134</a></li>
+<li>Llama Team. The Llama 3 Herd of Models. 2024. <a href="https://arxiv.org/abs/2407.21783">arXiv:2407.21783</a></li>
+<li>J. Ainslie, J. Lee-Thorp, M. de Jong, Y. Zemlyanskiy, F. Lebrón and S. Sanghai. GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints. 2023. <a href="https://arxiv.org/abs/2305.13245">arXiv:2305.13245</a></li>
+<li>Apple. Introducing Apple’s On-Device and Server Foundation Models. 2024. <a href="https://machinelearning.apple.com/research/introducing-apple-foundation-models">Article</a>; report: Apple Intelligence Foundation Language Models. <a href="https://arxiv.org/abs/2407.21075">arXiv:2407.21075</a></li>
+<li>M. Nagel, M. Fournarakis, R. A. Amjad, Y. Bondarenko, M. van Baalen and T. Blankevoort. A White Paper on Neural Network Quantization. 2021. <a href="https://arxiv.org/abs/2106.08295">arXiv:2106.08295</a></li>
+<li>B. Jacob et al. Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference. 2017. <a href="https://arxiv.org/abs/1712.05877">arXiv:1712.05877</a></li>
+<li>E. Frantar, S. Ashkboos, T. Hoefler and D. Alistarh. GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers. 2022. <a href="https://arxiv.org/abs/2210.17323">arXiv:2210.17323</a></li>
+<li>J. Lin et al. AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration. 2023. <a href="https://arxiv.org/abs/2306.00978">arXiv:2306.00978</a></li>
+<li>E. J. Hu et al. LoRA: Low-Rank Adaptation of Large Language Models. 2021. <a href="https://arxiv.org/abs/2106.09685">arXiv:2106.09685</a></li>
+<li>G. Hinton, O. Vinyals and J. Dean. Distilling the Knowledge in a Neural Network. 2015. <a href="https://arxiv.org/abs/1503.02531">arXiv:1503.02531</a></li>
+<li>Y. Leviathan, M. Kalman and Y. Matias. Fast Inference from Transformers via Speculative Decoding. 2022. <a href="https://arxiv.org/abs/2211.17192">arXiv:2211.17192</a></li>
+<li>Y. Li et al. SnapFusion: Text-to-Image Diffusion Model on Mobile Devices within Two Seconds. 2023. <a href="https://arxiv.org/abs/2306.00980">arXiv:2306.00980</a></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

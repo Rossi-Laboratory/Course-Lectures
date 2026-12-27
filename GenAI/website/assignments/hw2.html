@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="作業 2：Pix2Pix｜生成式人工智慧">Assignment 2: Pix2Pix | Generative AI</title>
+<meta name="description" content="Guide to assignment 2: Pix2Pix on CIFAR-10. Task, starter notebook, checks for training and evaluation, report questions, with interactive figures." data-zh-content="作業 2 指引：以 CIFAR-10 實作 Pix2Pix。題目、起始 notebook、訓練與評估的檢查方法、報告問題，附互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/hw2.js"></script>
+</head>
+<body data-page="hw2">
+<main id="main" style="--ch:2">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Assignment 2</span><span class="zh">作業 2</span></p>
+<h1><span class="en">Pix2Pix on CIFAR-10</span><span class="zh">以 CIFAR-10 實作 Pix2Pix</span></h1>
+<p class="en lead">You build the two networks of Pix2Pix, train them against each other on 300 small pictures, and measure the result. This guide explains what is asked, what the starter notebook leaves to you, and how to find out whether each part really works.</p>
+<p class="zh lead">你要建立 Pix2Pix 的兩個網路，用 300 張小影像讓它們互相對抗訓練，再量測結果。本指引說明題目的要求、起始 notebook 留給你完成的部分，以及如何確認每個部分真的有作用。</p>
+</header>
+
+<section id="objectives" data-slides="2, 4">
+<h2><span class="en">What you will practise</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Build a generator and a discriminator whose shapes and value ranges fit together.</span><span class="zh">建立形狀與數值範圍能互相配合的生成器與判別器。</span></li>
+<li><span class="en">Follow the two alternating training steps and say which network each one changes.</span><span class="zh">掌握兩個交替的訓練步驟，並說明每一步改變哪個網路。</span></li>
+<li><span class="en">Test whether every term of a loss reaches the network it is meant to train.</span><span class="zh">測試損失的每一項是否都傳到它要訓練的網路。</span></li>
+<li><span class="en">Judge the output with PSNR, SSIM, LPIPS and with your eyes, against a sensible baseline.</span><span class="zh">以 PSNR、SSIM、LPIPS 與肉眼評斷輸出，並與合理的基準比較。</span></li>
+</ul>
+<p class="en">This page contains no solutions. Where a decision is yours, it says so.</p>
+<p class="zh">本頁不提供解答。需要由你決定的地方，文中會明白指出。</p>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>The two-player game and its losses (<a href="../chapters/04-gan-principles.html">Chapter 4</a>), Pix2Pix, U-Net and PatchGAN (<a href="../chapters/05-gan-applications.html">Chapter 5</a>), encoders and decoders (<a href="../chapters/03-autoencoder.html">Chapter 3</a>).</p>
+<p class="zh"><b>先備知識</b>兩個網路的對抗與損失（<a href="../chapters/04-gan-principles.html">第 4 章</a>）、Pix2Pix、U-Net 與 PatchGAN（<a href="../chapters/05-gan-applications.html">第 5 章</a>）、編碼器與解碼器（<a href="../chapters/03-autoencoder.html">第 3 章</a>）。</p></div>
+<div><p class="en"><b>You hand in</b>The notebook (.ipynb) and a report with four answers (PDF). Introduced in week 6, due in week 8. Upload on E3.</p>
+<p class="zh"><b>繳交內容</b>Notebook（.ipynb）與回答四個問題的報告（PDF）。第 6 週說明，第 8 週截止。請上傳至 E3。</p></div>
+<div><p class="en"><b>Starter file</b><code>pix2pix.ipynb</code>, named on slide 5. You may work in Colab or on your own computer; the code expects a CUDA GPU.</p>
+<p class="zh"><b>起始檔案</b><code>pix2pix.ipynb</code>，見投影片第 5 頁。可使用 Colab 或自己的電腦，程式碼需要支援 CUDA 的 GPU。</p></div>
+</div>
+</section>
+
+<section id="task" data-slides="3">
+<h2><span class="en">The task in one picture</span><span class="zh">一張圖看懂題目</span></h2>
+<p class="en">Pix2Pix learns from <em>pairs</em>: an input $x$ and the target $y$ that belongs to it. The generator $G$ turns $x$ into a picture $G(x)$. The discriminator $D$ always sees two pictures together, the input and either the target or the generated one, and judges whether the pair is real. It does not give one verdict but a map of scores, one for each patch.</p>
+<p class="zh">Pix2Pix 從<em>成對</em>的資料學習：輸入 $x$ 與對應的目標 $y$。生成器 $G$ 把 $x$ 轉成影像 $G(x)$。判別器 $D$ 一次看兩張影像，也就是輸入加上目標或生成影像，再判斷這一對是否為真。它給出的不是單一結論，而是一張分數圖，每個區塊一個分數。</p>
+<figure class="fig" id="fig-pipeline"><div class="fig-scroll" style="--min:44rem"><svg viewBox="0 0 720 232" role="img" aria-label="The input goes through the generator; the discriminator sees the input together with either the generated picture or the target and returns a map of scores" data-zh-aria-label="輸入經過生成器；判別器同時看輸入與生成影像或目標，並輸出一張分數圖"><rect class="f-panel" x="8" y="70" width="96" height="56"/><text x="56" y="94" class="en t-mid t-b">Input x</text><text x="56" y="94" class="zh t-mid t-b">輸入 x</text><text x="56" y="113" class="t-mid t-sm" data-bi>3 × 64 × 64</text><path class="ln" fill="none" d="M106 98L158 98"/><path class="ln" fill="none" d="M151.7 95L158 98L151.7 101"/><rect class="s-a" x="160" y="70" width="120" height="56"/><text x="220" y="94" class="en t-mid t-b">Generator G</text><text x="220" y="94" class="zh t-mid t-b">生成器 G</text><text x="220" y="113" class="t-mid t-sm" data-bi>U-Net</text><path class="ln" fill="none" d="M282 98L334 98"/><path class="ln" fill="none" d="M327.7 95L334 98L327.7 101"/><rect class="s-2" x="336" y="70" width="106" height="56"/><text x="389" y="94" class="en t-mid t-b">Generated G(x)</text><text x="389" y="94" class="zh t-mid t-b">生成 G(x)</text><text x="389" y="113" class="t-mid t-sm" data-bi>3 × 64 × 64</text><rect class="f-panel" x="336" y="164" width="106" height="56"/><text x="389" y="188" class="en t-mid t-b">Target y</text><text x="389" y="188" class="zh t-mid t-b">目標 y</text><text x="389" y="207" class="t-mid t-sm" data-bi>3 × 64 × 64</text><path class="ln-3" fill="none" d="M389 128L389 162"/><path class="ln-3" fill="none" d="M392 155.7L389 162L386 155.7"/><path class="ln-3" fill="none" d="M389 162L389 128"/><path class="ln-3" fill="none" d="M386 134.3L389 128L392 134.3"/><text x="420" y="150" class="t-mid t-3 t-b" data-bi>L1</text><path class="ln" fill="none" d="M56 68L56 34L500 34"/><text x="278" y="24" class="en t-mid t-sm">the input goes into every pair</text><text x="278" y="24" class="zh t-mid t-sm">輸入會放進每一對</text><path class="ln" fill="none" d="M500 34L500 68"/><path class="ln" fill="none" d="M503 61.7L500 68L497 61.7"/><path class="ln" fill="none" d="M444 98L468 98"/><path class="ln" fill="none" d="M461.7 95L468 98L461.7 101"/><path class="ln dash" fill="none" d="M444 192L500 192"/><path class="ln dash" fill="none" d="M500 192L500 128"/><path class="ln" fill="none" d="M497 134.3L500 128L503 134.3"/><rect class="s-a" x="470" y="70" width="112" height="56"/><text x="526" y="94" class="en t-mid t-b">Discriminator D</text><text x="526" y="94" class="zh t-mid t-b">判別器 D</text><text x="526" y="113" class="t-mid t-sm" data-bi>PatchGAN</text><text x="560" y="186" class="en t-mid t-sm">one pair</text><text x="560" y="186" class="zh t-mid t-sm">每次只看</text><text x="560" y="202" class="en t-mid t-sm">at a time</text><text x="560" y="202" class="zh t-mid t-sm">其中一對</text><path class="ln" fill="none" d="M584 98L620 98"/><path class="ln" fill="none" d="M613.7 95L620 98L613.7 101"/><rect class="s-2 ln thin" x="624" y="58" width="20" height="20"/><rect class="s-3 ln thin" x="624" y="78" width="20" height="20"/><rect class="s-3 ln thin" x="624" y="98" width="20" height="20"/><rect class="s-3 ln thin" x="624" y="118" width="20" height="20"/><rect class="s-3 ln thin" x="644" y="58" width="20" height="20"/><rect class="s-2 ln thin" x="644" y="78" width="20" height="20"/><rect class="s-3 ln thin" x="644" y="98" width="20" height="20"/><rect class="s-3 ln thin" x="644" y="118" width="20" height="20"/><rect class="s-3 ln thin" x="664" y="58" width="20" height="20"/><rect class="s-3 ln thin" x="664" y="78" width="20" height="20"/><rect class="s-2 ln thin" x="664" y="98" width="20" height="20"/><rect class="s-3 ln thin" x="664" y="118" width="20" height="20"/><rect class="s-3 ln thin" x="684" y="58" width="20" height="20"/><rect class="s-3 ln thin" x="684" y="78" width="20" height="20"/><rect class="s-3 ln thin" x="684" y="98" width="20" height="20"/><rect class="s-2 ln thin" x="684" y="118" width="20" height="20"/><text x="664" y="160" class="en t-mid t-sm">map of scores</text><text x="664" y="160" class="zh t-mid t-sm">分數圖</text></svg></div><figcaption><span class="en">The parts of the homework. The shaded boxes G and D are the networks you define. L1 compares the generated picture with the target pixel by pixel. The 4 × 4 map is only a sketch; its real size depends on your layers.</span><span class="zh">作業的各個部分。上色的 G 與 D 是你要定義的網路。L1 逐像素比較生成影像與目標。4 × 4 的分數圖只是示意，實際大小取決於你的網路層。</span></figcaption></figure>
+<div class="eq">$$\min_G\max_D\;\E_{x,y}\big[\log D(x,y)\big]+\E_{x}\big[\log\big(1-D(x,G(x))\big)\big]+\lambda\,\E_{x,y}\big[\norm{y-G(x)}_1\big]$$</div>
+<p class="en">In practice the generator raises $\log D(x,G(x))$ instead of lowering $\log(1-D(x,G(x)))$; <a href="../chapters/04-gan-principles.html">Chapter 4</a> explains why. The published method uses $\lambda=100$, and so does the starter. The L1 term asks for the right overall picture; the adversarial term asks for details that look real in every patch. L1 alone tends to give blurry results.</p>
+<p class="zh">實作時，生成器改為提高 $\log D(x,G(x))$，而不是降低 $\log(1-D(x,G(x)))$，原因見<a href="../chapters/04-gan-principles.html">第 4 章</a>。原論文使用 $\lambda=100$，起始檔案也相同。L1 項要求整體畫面正確，對抗項則要求每個區塊的細節看起來真實。只用 L1 容易得到模糊的結果。</p>
+<h3><span class="en">Which translation is learned here?</span><span class="zh">這裡學的是哪一種轉換？</span></h3>
+<p class="en">The starter sets the target equal to the input, “for simplicity”. The network therefore learns to return the picture it was given, and a real pair is the same picture twice. That makes the data easy to prepare, and it has two consequences for how you read your results:</p>
+<p class="zh">起始檔案為了簡化，把目標設成與輸入相同，因此網路學的是把收到的影像原樣傳回，而真實的影像對就是同一張影像出現兩次。這讓資料容易準備，也對解讀結果有兩個影響：</p>
+<ul>
+<li><span class="en">There is a trivial best answer. The untouched input has an L1 loss of 0, an SSIM of 1, an LPIPS of 0 and a PSNR without upper limit. Name this baseline when you report your numbers.</span><span class="zh">存在一個不費力的最佳解：未經處理的輸入，L1 損失為 0、SSIM 為 1、LPIPS 為 0，PSNR 則沒有上限。報告數字時請寫出這個基準。</span></li>
+<li><span class="en">Good scores show that the picture survived the trip through the network. They do not show that the model can translate between two kinds of pictures, such as sketch to photograph.</span><span class="zh">分數高代表影像通過網路後仍保持完整，並不代表模型能在兩種影像之間轉換，例如由草圖產生照片。</span></li>
+</ul>
+<p class="en">If you would like to use a real translation task, ask on E3 first whether that is accepted.</p>
+<p class="zh">如果想改用真正的轉換任務，請先在 E3 詢問是否可行。</p>
+</section>
+
+<section id="setup" data-slides="2-3">
+<h2><span class="en">Data and settings</span><span class="zh">資料與設定</span></h2>
+<p class="en">CIFAR-10 has ten classes of 32 × 32 colour pictures: 5,000 training and 1,000 test pictures per class. You choose three classes and take 100 pictures of each, or more. The starter enlarges them to 64 × 64, which adds pixels but no detail, so even a perfect result looks soft. It then maps the values from [0, 1] to [−1, 1].</p>
+<p class="zh">CIFAR-10 有十個類別的 32 × 32 彩色影像，每類有 5,000 張訓練影像與 1,000 張測試影像。你要選三個類別，每類取 100 張以上。起始檔案把影像放大到 64 × 64，像素變多但細節沒有增加，因此完美的結果看起來也會偏柔和。接著把數值由 [0, 1] 轉換到 [−1, 1]。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Setting</span><span class="zh">設定</span></th><th scope="col"><span class="en">Value</span><span class="zh">數值</span></th><th scope="col"><span class="en">Where it comes from</span><span class="zh">出處</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Training pictures</span><span class="zh">訓練影像</span></th><td><span class="en">3 classes × 100 = 300, or more</span><span class="zh">3 類 × 100 = 300 張以上</span></td><td><span class="en">Slide 3</span><span class="zh">投影片第 3 頁</span></td></tr>
+<tr><th scope="row"><span class="en">Batch size</span><span class="zh">批次大小</span></th><td><span class="en">4, so 75 batches per epoch with 300 pictures</span><span class="zh">4，300 張時每個 epoch 有 75 個批次</span></td><td><span class="en">Starter</span><span class="zh">起始檔案</span></td></tr>
+<tr><th scope="row"><span class="en">Epochs</span><span class="zh">epoch 數</span></th><td><span class="en">100 or more. The loop in the starter is preset to 1,000. Set the number yourself, at least 100, and report it.</span><span class="zh">100 以上。起始檔案的迴圈預設為 1,000。請自行設定，至少 100，並寫在報告中。</span></td><td><span class="en">Slide 3</span><span class="zh">投影片第 3 頁</span></td></tr>
+<tr><th scope="row"><span class="en">Optimiser</span><span class="zh">最佳化方法</span></th><td><span class="en">Adam, learning rate 0.0002, β₁ = 0.5, β₂ = 0.999, for both networks</span><span class="zh">兩個網路都用 Adam，學習率 0.0002，β₁ = 0.5，β₂ = 0.999</span></td><td><span class="en">Starter; same as in the paper</span><span class="zh">起始檔案，與論文相同</span></td></tr>
+<tr><th scope="row"><span class="en">Evaluation pictures</span><span class="zh">評估影像</span></th><td><span class="en">100, for PSNR, SSIM and LPIPS</span><span class="zh">100 張，計算 PSNR、SSIM 與 LPIPS</span></td><td><span class="en">Slide 3</span><span class="zh">投影片第 3 頁</span></td></tr>
+<tr><th scope="row"><span class="en">Pictures to show</span><span class="zh">展示影像</span></th><td><span class="en">4 per class, 12 in total, with titles</span><span class="zh">每類 4 張，共 12 張，附標題</span></td><td><span class="en">Slides 3 and 8</span><span class="zh">投影片第 3 與 8 頁</span></td></tr>
+</tbody></table></div>
+<p class="en">100 epochs are 7,500 updates of each network, 1,000 epochs are 75,000. Time one epoch before you decide. In Colab, save the weights and the lists of losses to a place that outlives the session.</p>
+<p class="zh">100 個 epoch 等於每個網路更新 7,500 次，1,000 個 epoch 則是 75,000 次。決定之前，先量測一個 epoch 要多久。使用 Colab 時，請把權重與損失紀錄存到工作階段結束後仍會保留的地方。</p>
+</section>
+
+<section id="starter" data-slides="5">
+<h2><span class="en">The starter notebook</span><span class="zh">起始 notebook</span></h2>
+<p class="en">The notebook already contains the imports, the loading of the data, the optimisers and a training loop. The parts marked TODO are yours.</p>
+<p class="zh">Notebook 已包含匯入、資料載入、最佳化器與訓練迴圈。標示 TODO 的部分由你完成。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Part</span><span class="zh">部分</span></th><th scope="col"><span class="en">What the surrounding code expects</span><span class="zh">周圍的程式碼要求什麼</span></th><th scope="col"><span class="en">What you decide</span><span class="zh">由你決定</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi><code>selected_classes</code>, <code>selected_class_indices</code></th><td><span class="en">The second one is compared with the labels of the data set, which are integers from 0 to 9.</span><span class="zh">第二個變數會與資料集的標籤比較，標籤是 0 到 9 的整數。</span></td><td><span class="en">Which three classes. <code>cifar10_train.classes</code> shows the names in label order.</span><span class="zh">選哪三個類別。<code>cifar10_train.classes</code> 會依標籤順序列出名稱。</span></td></tr>
+<tr><th scope="row" data-bi><code>UNetGenerator</code></th><td><span class="en">4 × 3 × 64 × 64 in, the same shape out, values in the range of the targets.</span><span class="zh">輸入 4 × 3 × 64 × 64，輸出形狀相同，數值範圍與目標一致。</span></td><td><span class="en">Depth, channels, normalisation, how the skip connections are made.</span><span class="zh">深度、通道數、正規化方式，以及跳接的做法。</span></td></tr>
+<tr><th scope="row" data-bi><code>PatchGANDiscriminator</code></th><td><span class="en">Two pictures stacked along the channels: 4 × 6 × 64 × 64 in. A map with one channel out, each value a probability.</span><span class="zh">兩張影像沿通道方向疊合，輸入為 4 × 6 × 64 × 64。輸出單一通道的分數圖，每個值都是機率。</span></td><td><span class="en">Number of layers, and with it the patch size.</span><span class="zh">層數，也就決定了區塊大小。</span></td></tr>
+<tr><th scope="row"><span class="en">Loss plot</span><span class="zh">損失圖</span></th><td><span class="en"><code>g_losses</code> and <code>d_losses</code> hold one average per epoch.</span><span class="zh"><code>g_losses</code> 與 <code>d_losses</code> 每個 epoch 存一個平均值。</span></td><td><span class="en">Axes, labels, and whether to record more than these two numbers.</span><span class="zh">座標軸、標籤，以及是否記錄這兩個數值以外的資訊。</span></td></tr>
+<tr><th scope="row" data-bi><code>evaluate</code></th><td><span class="en">Prints three averages.</span><span class="zh">印出三個平均值。</span></td><td><span class="en">Which 100 pictures, and which value range each metric receives.</span><span class="zh">用哪 100 張影像，以及各指標收到的數值範圍。</span></td></tr>
+<tr><th scope="row" data-bi><code>inference_and_visualize</code></th><td><span class="en">Shows 4 results for each class.</span><span class="zh">每個類別顯示 4 個結果。</span></td><td><span class="en">Which pictures, and what stands next to them.</span><span class="zh">展示哪些影像，以及旁邊放什麼作對照。</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">Places where many get stuck</span><span class="zh">常見的卡關之處</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Place</span><span class="zh">位置</span></th><th scope="col"><span class="en">What you see</span><span class="zh">看到的現象</span></th><th scope="col"><span class="en">How to find out</span><span class="zh">如何確認</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Class selection</span><span class="zh">類別選擇</span></th><td><span class="en">The loop scans the whole training set and the subset is empty or too small.</span><span class="zh">迴圈掃過整個訓練集，子集卻是空的或數量不足。</span></td><td><span class="en">Print the length of the subset and the count per class. Names are not indices.</span><span class="zh">印出子集長度與各類數量。名稱不等於索引。</span></td></tr>
+<tr><th scope="row"><span class="en">Skip connections</span><span class="zh">跳接</span></th><td><span class="en"><code>forward</code> hands a single tensor from the encoder to the decoder. Early layers are then out of the decoder’s reach.</span><span class="zh"><code>forward</code> 只把一個張量由編碼器交給解碼器，解碼器因此接觸不到前面的層。</span></td><td><span class="en">Mark in your own drawing where each skip starts and ends. You may restructure the class; input and output must stay the same.</span><span class="zh">在自己畫的圖上標出每條跳接的起點與終點。類別結構可以調整，但輸入與輸出必須維持不變。</span></td></tr>
+<tr><th scope="row"><span class="en">Generator output</span><span class="zh">生成器輸出</span></th><td><span class="en">The result is grey or can never reach dark or bright values.</span><span class="zh">結果偏灰，或永遠到不了很暗或很亮的數值。</span></td><td><span class="en">Compare minimum and maximum of output and target.</span><span class="zh">比較輸出與目標的最小值與最大值。</span></td></tr>
+<tr><th scope="row"><span class="en">Discriminator output</span><span class="zh">判別器輸出</span></th><td><span class="en">An error in <code>BCELoss</code>. On the GPU the message can be hard to read.</span><span class="zh"><code>BCELoss</code> 發生錯誤，在 GPU 上訊息可能不易理解。</span></td><td><span class="en"><code>BCELoss</code> takes probabilities. Print the smallest and largest output, and run one batch on the CPU for a clearer message.</span><span class="zh"><code>BCELoss</code> 接受的是機率。印出輸出的最小與最大值，並在 CPU 上執行一個批次，以取得較清楚的訊息。</span></td></tr>
+<tr><th scope="row"><span class="en">Generator loss</span><span class="zh">生成器損失</span></th><td><span class="en">The curve looks reasonable, but only part of the loss has an effect.</span><span class="zh">曲線看起來合理，但只有部分損失真的有作用。</span></td><td><span class="en">Use the gradient test in <a href="#training">the next section</a>.</span><span class="zh">使用<a href="#training">下一節</a>的梯度測試。</span></td></tr>
+<tr><th scope="row"><span class="en">Metrics and pictures</span><span class="zh">指標與影像</span></th><td><span class="en">False colours, or scores that are too good or too poor.</span><span class="zh">色彩錯誤，或分數好得或差得不合理。</span></td><td><span class="en">Check the value range, see <a href="#evaluation">the section on evaluation</a>.</span><span class="zh">檢查數值範圍，見<a href="#evaluation">評估一節</a>。</span></td></tr>
+<tr><th scope="row"><span class="en">Order of the cells</span><span class="zh">儲存格順序</span></th><td><span class="en">It works today and fails after a restart.</span><span class="zh">今天能執行，重新啟動後卻失敗。</span></td><td><span class="en">Restart and run all cells from the top, with a small number of epochs.</span><span class="zh">重新啟動，並以較少的 epoch 由上而下執行全部儲存格。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="training" data-slides="5-6">
+<h2><span class="en">Training: two steps, two directions</span><span class="zh">訓練：兩個步驟、兩個方向</span></h2>
+<p class="en">Each batch is used for two updates. They use the same networks but send their gradients to different places.</p>
+<p class="zh">每個批次用於兩次更新。兩次都用到相同的網路，但梯度要送往不同的地方。</p>
+<figure class="fig" id="fig-steps"><div class="fig-row" style="--min:15rem"><div><svg viewBox="0 0 308 164" role="img" aria-label="Discriminator step: the gradient reaches D and stops before the generated picture" data-zh-aria-label="判別器步驟：梯度到達 D，並在生成影像之前停止"><rect class="f-panel" x="6" y="50" width="66" height="44"/><text x="39" y="77" class="t-mid t-b" data-bi>G</text><rect class="s-2" x="116" y="50" width="76" height="44"/><text x="154" y="77" class="t-mid t-b" data-bi>G(x)</text><rect class="s-a" x="236" y="50" width="66" height="44"/><text x="269" y="77" class="t-mid t-b" data-bi>D</text><path class="ln" fill="none" d="M74 64L113 64"/><path class="ln" fill="none" d="M106.7 61L113 64L106.7 67"/><path class="ln" fill="none" d="M194 64L233 64"/><path class="ln" fill="none" d="M226.7 61L233 64L226.7 67"/><text x="154" y="30" class="en t-mid t-sm">forward: values</text><text x="154" y="30" class="zh t-mid t-sm">前向：數值</text><path class="ln-2 dash" fill="none" d="M269 98L269 126"/><path class="ln-2 dash" fill="none" d="M269 126L269 98"/><path class="ln-2" fill="none" d="M266 104.3L269 98L272 104.3"/><path class="ln-2 thick" d="M206 116L206 136"/><path class="ln-2 dash" fill="none" d="M269 126L206 126"/><text x="154" y="154" class="en t-mid t-sm t-2">gradient stays in D and stops here</text><text x="154" y="154" class="zh t-mid t-sm t-2">梯度留在 D，到此為止</text></svg>
+<p class="en"><b>Discriminator step.</b> D learns to tell the pairs apart. G must not change, so the generated picture is treated as fixed data.</p>
+<p class="zh"><b>判別器步驟。</b>D 學習分辨兩種影像對。G 不應改變，因此生成影像被視為固定的資料。</p></div><div><svg viewBox="0 0 308 164" role="img" aria-label="Generator step: the gradient of the score passes through D and the generated picture into G" data-zh-aria-label="生成器步驟：分數的梯度穿過 D 與生成影像，進入 G"><rect class="s-a" x="6" y="50" width="66" height="44"/><text x="39" y="77" class="t-mid t-b" data-bi>G</text><rect class="s-2" x="116" y="50" width="76" height="44"/><text x="154" y="77" class="t-mid t-b" data-bi>G(x)</text><rect class="f-panel" x="236" y="50" width="66" height="44"/><text x="269" y="77" class="t-mid t-b" data-bi>D</text><path class="ln" fill="none" d="M74 64L113 64"/><path class="ln" fill="none" d="M106.7 61L113 64L106.7 67"/><path class="ln" fill="none" d="M194 64L233 64"/><path class="ln" fill="none" d="M226.7 61L233 64L226.7 67"/><text x="154" y="30" class="en t-mid t-sm">forward: values</text><text x="154" y="30" class="zh t-mid t-sm">前向：數值</text><path class="ln-2 dash" fill="none" d="M269 98L269 126"/><path class="ln-2 dash" fill="none" d="M269 126L154 126L39 126L39 98"/><path class="ln-2" fill="none" d="M36 104.3L39 98L42 104.3"/><text x="154" y="146" class="en t-mid t-sm t-2">gradient passes through D to G</text><text x="154" y="146" class="zh t-mid t-sm t-2">梯度穿過 D 到達 G</text></svg>
+<p class="en"><b>Generator step.</b> G learns what would raise the score. D is not updated, but the gradient has to travel through it.</p>
+<p class="zh"><b>生成器步驟。</b>G 學習如何提高分數。D 不更新，但梯度必須穿過它。</p></div></div><figcaption><span class="en">Solid arrows: values. Dashed arrows: gradients of the adversarial loss. The shaded network is the one being updated. The L1 term, not drawn, goes to G directly from the generated picture.</span><span class="zh">實線箭頭為數值，虛線箭頭為對抗損失的梯度。上色的網路是正在更新的一方。圖中未畫的 L1 項直接由生成影像傳到 G。</span></figcaption></figure>
+<p class="en">In PyTorch, a tensor made with <code>detach()</code> carries the same numbers but is cut off from the computation that produced it. That is useful in one of the two steps. Everything built from such a tensor is cut off as well.</p>
+<p class="zh">在 PyTorch 中，用 <code>detach()</code> 得到的張量數值相同，但與產生它的計算過程切斷了連結。這在兩個步驟的其中一步很有用。由這種張量組成的任何東西，也同樣被切斷。</p>
+<h3><span class="en">Test the signal before a long run</span><span class="zh">長時間訓練之前先測試訊號</span></h3>
+<p class="en">A loss value can be computed, printed and plotted without having any influence on a network. Run these tests on the notebook with your two networks filled in, for a single batch, before you train for hours.</p>
+<p class="zh">損失值可以被計算、印出、畫成圖，卻對網路毫無影響。填入你的兩個網路後，請先用一個批次執行以下測試，再進行長時間訓練。</p>
+<ol class="algo">
+<li><span class="en"><b>One term at a time.</b> Clear the gradients of the generator. Run <code>backward()</code> on the adversarial part of its loss alone, exactly as the training loop computes it. Look at <code>.grad</code> of a few generator weights. If it is <code>None</code> or all zeros, this term does not train the generator. Repeat with the L1 part, after a new forward pass.</span><span class="zh"><b>一次只看一項。</b>先清除生成器的梯度，只對生成器損失的對抗部分執行 <code>backward()</code>，計算方式要與訓練迴圈完全相同。查看幾個生成器權重的 <code>.grad</code>：如果是 <code>None</code> 或全為零，這一項就沒有在訓練生成器。重新做一次前向計算後，再對 L1 部分重複相同的測試。</span></li>
+<li><span class="en"><b>Switch one term off.</b> With fresh networks and optimisers, set the L1 weight to 0 and take a few steps. Compare the generator weights before and after. If nothing has moved, ask what the other term contributed.</span><span class="zh"><b>關掉其中一項。</b>重新建立網路與最佳化器，把 L1 權重設為 0，執行幾個步驟，比較生成器權重的前後差異。如果完全沒有變動，想想另一項到底貢獻了什麼。</span></li>
+<li><span class="en"><b>Read the code backwards.</b> Start at the loss, go to each tensor it uses, and find the line where that tensor was made. Continue until you arrive at the generator, or at a cut.</span><span class="zh"><b>倒著讀程式。</b>從損失開始，找出它用到的每個張量是在哪一行產生的，一路往回追，直到抵達生成器或某個切斷點。</span></li>
+</ol>
+<p class="en">Do the same for the discriminator step, where the opposite should hold: the generator receives nothing. If a test fails, repair the step so that it matches the figure above, and describe in your report what you found, how you tested it and what changed.</p>
+<p class="zh">判別器步驟也請測試一次，結果應該相反：生成器不會收到任何梯度。如果測試沒有通過，請修正該步驟，使它與上圖一致，並在報告中說明你發現了什麼、如何測試，以及修改後有何不同。</p>
+<h3><span class="en">What a loss curve can and cannot tell</span><span class="zh">損失曲線能說明什麼，不能說明什麼</span></h3>
+<p class="en">The next figure trains a toy: a generator with 31 weights and a discriminator with 65, on single numbers instead of pictures. The target can lie on either of two branches. L1 is indifferent between them and everything in between; only the adversarial term pushes the output onto a branch. What happens when that push never arrives?</p>
+<p class="zh">下面的互動圖訓練一個玩具模型：生成器有 31 個權重，判別器有 65 個，資料是單一數值而非影像。目標可能落在兩個分支之一。對 L1 來說，兩個分支與其間的任何位置幾乎沒有差別，只有對抗項會把輸出推向某個分支。如果這股推力從未到達，會發生什麼事？</p>
+<div class="demo" data-demo="hw2-signal">
+<p class="demo-fallback en">Interactive figure: train a toy conditional GAN with and without the adversarial gradient and compare the losses. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：訓練一個玩具條件式 GAN，比較對抗梯度有無到達時的損失。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Why does λ not matter in the cut case? Adam divides each step by the recent size of the gradient. If only one term arrives, multiplying it by 10 changes the gradient and the divisor alike. λ sets a balance, and a balance needs two sides. So a generator that does not react to λ is itself a symptom.</p>
+<p class="zh">為什麼訊號被切斷時，λ 就沒有影響？Adam 會把每一步除以近期梯度的大小。如果只有一項到達，乘以 10 會同時放大梯度與除數。λ 調整的是平衡，而平衡需要兩端。因此，生成器對 λ 沒有反應，本身就是一種徵兆。</p>
+<p class="en">Two habits help with your own curves. Record the adversarial part and the L1 part of the generator loss separately, because with λ = 100 their sum hides both. And do not expect both curves to fall as in ordinary training: the two losses are linked, and a falling discriminator loss often means a harder time for the generator. A discriminator that answers 0.5 everywhere has a loss of $\ln 2\approx0.693$ in the starter’s formula.</p>
+<p class="zh">解讀自己的曲線時，有兩個好習慣。第一，把生成器損失的對抗部分與 L1 部分分開記錄，因為 λ = 100 時，總和會把兩者都掩蓋。第二，不要期待兩條曲線像一般訓練那樣同時下降：兩個損失互相牽動，判別器損失下降時，生成器往往更吃力。依起始檔案的公式，判別器若處處回答 0.5，損失為 $\ln 2\approx0.693$。</p>
+</section>
+
+<section id="patches" data-slides="5">
+<h2><span class="en">How large is a patch?</span><span class="zh">區塊有多大？</span></h2>
+<p class="en">One score of a PatchGAN depends only on a limited part of the picture, its <em>receptive field</em>. It grows with every layer: a layer with kernel size $k$ adds $(k-1)$ times the product of all earlier strides. The paper uses 70 × 70 patches for pictures of 256 × 256. Yours have 64 × 64. <a href="../chapters/05-gan-applications.html">Chapter 5</a> explains the idea of judging patches.</p>
+<p class="zh">PatchGAN 的一個分數只取決於影像的有限範圍，稱為<em>感受野</em>（receptive field）。每多一層就會變大：核大小為 $k$ 的一層，會增加 $(k-1)$ 乘以前面所有步幅的乘積。論文對 256 × 256 的影像使用 70 × 70 的區塊，而你的影像是 64 × 64。以區塊判斷真假的概念見<a href="../chapters/05-gan-applications.html">第 5 章</a>。</p>
+<div class="demo" data-demo="hw2-patch">
+<p class="demo-fallback en">Interactive figure: choose the layers of a patch discriminator and see how much of a picture one score covers. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：選擇區塊判別器的層數，觀察一個分數涵蓋多少影像。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Is a discriminator that sees the whole picture still a judge of patches? Decide which size suits 64 × 64 pictures, calculate it for your layers by hand, and give the number in your report.</p>
+<p class="zh">看得到整張影像的判別器，還算是在判斷區塊嗎？請決定適合 64 × 64 影像的大小，手算你的網路層所對應的數值，並寫在報告中。</p>
+</section>
+
+<section id="evaluation" data-slides="7-8">
+<h2><span class="en">Evaluation: numbers and pictures</span><span class="zh">評估：數字與影像</span></h2>
+<h3><span class="en">Which pictures?</span><span class="zh">用哪些影像？</span></h3>
+<p class="en">The sheet asks for 100 evaluation pictures but does not say which. The starter loads only the training split (<code>train=True</code>). Scores on pictures used for training tell you how well the model fits them; scores on unseen pictures tell you whether it generalises. The test split has 1,000 pictures per class. State your choice, and how you divide 100 among three classes. If in doubt, ask on E3.</p>
+<p class="zh">題目要求 100 張評估影像，但沒有指定是哪些。起始檔案只載入訓練資料（<code>train=True</code>）。用訓練過的影像計分，反映的是模型對它們的擬合程度；用沒看過的影像計分，才能知道是否能泛化。測試資料每類有 1,000 張。請寫明你的選擇，以及 100 張如何分配到三個類別。若有疑問，請在 E3 詢問。</p>
+<h3><span class="en">What each metric expects</span><span class="zh">各指標需要什麼輸入</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Metric</span><span class="zh">指標</span></th><th scope="col"><span class="en">Better is</span><span class="zh">較佳方向</span></th><th scope="col"><span class="en">Expects</span><span class="zh">需要的輸入</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>PSNR</th><td><span class="en">higher</span><span class="zh">越高越好</span></td><td><span class="en">Arrays and the true <code>data_range</code></span><span class="zh">陣列與正確的 <code>data_range</code></span></td></tr>
+<tr><th scope="row" data-bi>SSIM</th><td><span class="en">higher, at most 1</span><span class="zh">越高越好，最大為 1</span></td><td><span class="en"><code>data_range</code> (required for floating-point data) and <code>channel_axis</code> for colour</span><span class="zh"><code>data_range</code>（浮點資料必須指定），彩色影像還要 <code>channel_axis</code></span></td></tr>
+<tr><th scope="row" data-bi>LPIPS</th><td><span class="en">lower</span><span class="zh">越低越好</span></td><td><span class="en">Tensors N × 3 × H × W, scaled to [−1, 1]</span><span class="zh">N × 3 × H × W 的張量，數值範圍 [−1, 1]</span></td></tr>
+</tbody></table></div>
+<p class="en">The <code>data_range</code> is the distance between the smallest and largest <em>possible</em> value, not between those that happen to occur. Plain picture arrays usually keep the channels last; PyTorch puts them before height and width. What each metric stands for is part of question HW2.2; you met all three in <a href="hw1.html">Assignment 1</a>.</p>
+<p class="zh"><code>data_range</code> 是<em>可能</em>出現的最大值與最小值的差，而不是實際出現的值的差。一般影像陣列把通道放在最後，PyTorch 則放在高與寬之前。各指標代表什麼意義屬於問題 HW2.2；這三個指標在<a href="hw1.html">作業 1</a> 都出現過。</p>
+<h3><span class="en">One range from start to end</span><span class="zh">從頭到尾使用一致的範圍</span></h3>
+<p class="en">Your tensors lie in [−1, 1]. Plotting expects floating-point colours in [0, 1], or integers from 0 to 255. What happens if you forget to map them back?</p>
+<p class="zh">你的張量介於 [−1, 1]。繪圖時，浮點色彩應介於 [0, 1]，整數則為 0 到 255。如果忘了轉換回來，會發生什麼事？</p>
+<div class="demo" data-demo="hw2-range">
+<p class="demo-fallback en">Interactive figure: the same picture mapped back, clipped and wrapped, with PSNR for two data ranges. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：同一張影像經過轉回、截斷與環繞的樣子，以及兩種資料範圍下的 PSNR。需要啟用 JavaScript。</p>
+</div>
+<p class="en">If your own results show such colours, first plot an untouched input picture with the same function. If it looks wrong too, the display is at fault and not the model. The same trick tests the metrics: compare a picture with itself, then with a slightly disturbed copy.</p>
+<p class="zh">如果你的結果出現這類色彩，先用同一個函式畫出未處理的輸入影像。如果它也不對，問題就在顯示方式，而不是模型。同樣的方法也能測試指標：先拿影像與自己比較，再與稍微擾動過的版本比較。</p>
+<p class="en">One more decision: dropout and batch normalisation behave differently in training mode and evaluation mode. The paper deliberately keeps the training behaviour when generating, many other models do not. Choose one, use it for all results, and say which.</p>
+<p class="zh">還有一個決定：dropout 與批次正規化在訓練模式與評估模式下的行為不同。論文在生成時刻意保留訓練時的行為，許多其他模型則不這麼做。請選定一種，所有結果一致使用，並在報告中說明。</p>
+</section>
+
+<section id="checkpoints">
+<h2><span class="en">Check your work step by step</span><span class="zh">逐步檢查成果</span></h2>
+<p class="en">Go down this list in order. Each row takes minutes and can save a night of training.</p>
+<p class="zh">請依序檢查。每一列只需幾分鐘，卻可能省下一整晚的訓練。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Stage</span><span class="zh">階段</span></th><th scope="col"><span class="en">Test</span><span class="zh">測試</span></th><th scope="col"><span class="en">It is right if</span><span class="zh">正確時的結果</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Data</span><span class="zh">資料</span></th><td><span class="en">Print subset length, counts per class, shape, minimum and maximum of one batch. Show a few pictures with class names.</span><span class="zh">印出子集長度、各類數量，以及一個批次的形狀、最小值與最大值。顯示幾張附類別名稱的影像。</span></td><td><span class="en">300 and 100 / 100 / 100 (or your larger numbers); 4 × 3 × 64 × 64; within [−1, 1]; names fit the pictures.</span><span class="zh">300 與 100 / 100 / 100（或你選的更大數量）；4 × 3 × 64 × 64；介於 [−1, 1]；名稱與影像相符。</span></td></tr>
+<tr><th scope="row"><span class="en">Generator</span><span class="zh">生成器</span></th><td><span class="en">Send one batch through the untrained network.</span><span class="zh">讓一個批次通過未訓練的網路。</span></td><td><span class="en">Same shape as the input, a range that can cover the targets.</span><span class="zh">形狀與輸入相同，數值範圍能涵蓋目標。</span></td></tr>
+<tr><th scope="row"><span class="en">Discriminator</span><span class="zh">判別器</span></th><td><span class="en">Send one pair through. Compare the size of the map with your calculation.</span><span class="zh">讓一對影像通過，並把分數圖的大小與你的計算比較。</span></td><td><span class="en">One channel, more than one score, all values between 0 and 1.</span><span class="zh">單一通道、超過一個分數，所有數值介於 0 與 1。</span></td></tr>
+<tr><th scope="row"><span class="en">Gradients</span><span class="zh">梯度</span></th><td><span class="en">The tests of <a href="#training">the training section</a>.</span><span class="zh">執行<a href="#training">訓練一節</a>的測試。</span></td><td><span class="en">Discriminator step: nothing reaches G. Generator step: both terms reach G.</span><span class="zh">判別器步驟：沒有梯度到達 G。生成器步驟：兩項都到達 G。</span></td></tr>
+<tr><th scope="row"><span class="en">Capacity</span><span class="zh">擬合能力</span></th><td><span class="en">Train on a single batch for a few hundred steps.</span><span class="zh">只用一個批次訓練數百步。</span></td><td><span class="en">L1 falls clearly and the output resembles the batch. If not, a long run will not help.</span><span class="zh">L1 明顯下降，輸出接近該批次。若非如此，訓練再久也沒有用。</span></td></tr>
+<tr><th scope="row"><span class="en">Metrics</span><span class="zh">指標</span></th><td><span class="en">Compare a picture with itself, then with disturbed copies.</span><span class="zh">拿影像與自己比較，再與擾動後的版本比較。</span></td><td><span class="en">SSIM 1, LPIPS 0, PSNR infinite; then all three get worse as the disturbance grows.</span><span class="zh">SSIM 為 1、LPIPS 為 0、PSNR 無限大；擾動變大時三者都變差。</span></td></tr>
+<tr><th scope="row"><span class="en">Full run</span><span class="zh">完整訓練</span></th><td><span class="en">Save sample pictures every few epochs, always from the same inputs.</span><span class="zh">每隔幾個 epoch 儲存範例影像，並固定使用相同輸入。</span></td><td><span class="en">The pictures improve in step with the L1 curve.</span><span class="zh">影像隨著 L1 曲線一起改善。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="report" data-slides="3, 6-9">
+<h2><span class="en">The four report questions</span><span class="zh">四個報告問題</span></h2>
+<p class="en">The questions below come from the sheet. The hints say what evidence to collect, not what to answer.</p>
+<p class="zh">以下問題出自題目，提示說明應蒐集哪些證據，而不是答案。</p>
+<h3><span class="en">HW2.1 Training curves</span><span class="zh">HW2.1 訓練曲線</span></h3>
+<p class="en">Plot generator and discriminator loss against the epoch. Your curves do not have to look like the sample on slide 6: networks, classes and training steps differ. Label the axes, state the number of epochs, and comment on what you see. If you recorded the two parts of the generator loss, show them. Can you tell from the picture alone that both terms work, or do you need the gradient test as well?</p>
+<p class="zh">畫出生成器與判別器損失隨 epoch 的變化。你的曲線不必與第 6 頁的範例相同，因為網路、類別與訓練步驟都可能不同。請標示座標軸、寫明 epoch 數，並說明你觀察到什麼。如果分別記錄了生成器損失的兩個部分，也請一併呈現。只看圖能判斷兩項都有作用嗎？還是也需要梯度測試？</p>
+<h3><span class="en">HW2.2 Quantitative result</span><span class="zh">HW2.2 量化結果</span></h3>
+<p class="en">Print the three averages and explain in your own words what each metric stands for. Give the number of pictures, the split and the value range, or nobody can interpret your numbers. Look for a picture where two metrics disagree: it explains the difference better than a definition. Where do your numbers stand in relation to the untouched input?</p>
+<p class="zh">印出三個平均值，並用自己的話解釋各指標的意義。請寫明影像數量、使用的資料分割與數值範圍，否則別人無法解讀你的數字。試著找出兩個指標意見不同的影像，它比定義更能說明差別。與未處理的輸入相比，你的數字處於什麼位置？</p>
+<h3><span class="en">HW2.3 Qualitative result</span><span class="zh">HW2.3 質性結果</span></h3>
+<p class="en">Show four results for each of the three classes, with titles. Put input and output next to each other, otherwise the reader cannot judge the change. Say how you chose the pictures: at random, the first four, or the best ones. Include a failure and describe where in the picture it occurs.</p>
+<p class="zh">三個類別各展示四個結果，並附上標題。請把輸入與輸出並排，否則讀者無法判斷差異。說明影像是如何挑選的：隨機、前四張，還是效果最好的。也請放入一個失敗的例子，並描述問題出現在影像的哪個部分。</p>
+<h3><span class="en">HW2.4 Pix2Pix and older methods</span><span class="zh">HW2.4 Pix2Pix 與較早的方法</span></h3>
+<p class="en">Name the methods you compare with; “older methods” is open. Then compare along the same points for each: which data they need, what their loss rewards, how stable the training is, how varied the outputs are for one input, and what they cost. <a href="../chapters/05-gan-applications.html">Chapter 5</a> and the introduction of the paper are good starting points. Support a claim with your own experiment where you can, for example with a run that uses only one of the two loss terms.</p>
+<p class="zh">先寫明你要比較哪些方法，因為「較早的方法」並未限定範圍。接著以相同的面向逐一比較：需要什麼資料、損失鼓勵什麼、訓練是否穩定、同一輸入的輸出有多少變化，以及成本。<a href="../chapters/05-gan-applications.html">第 5 章</a>與論文的引言是很好的起點。可以的話，用自己的實驗支持論點，例如只使用其中一個損失項訓練一次。</p>
+<p class="en">Slide 3 also asks for a short discussion of the performance of the model and the difficulties you met.</p>
+<p class="zh">投影片第 3 頁還要求簡短討論模型表現與遇到的困難。</p>
+</section>
+
+<section id="hand-in" data-slides="2-3">
+<h2><span class="en">Before you hand in</span><span class="zh">繳交前檢查</span></h2>
+<ul>
+<li><span class="en">The notebook runs from top to bottom after a restart, and its saved outputs come from that run.</span><span class="zh">Notebook 重新啟動後能由上而下執行完畢，且儲存的輸出來自該次執行。</span></li>
+<li><span class="en">It contains the loss curves, the three averages and the twelve pictures.</span><span class="zh">內容包含損失曲線、三個平均值與十二張影像。</span></li>
+<li><span class="en">The gradient test has been done, and changes to the supplied code are marked with a comment and a reason.</span><span class="zh">已完成梯度測試；對原有程式碼的修改都有註解並說明理由。</span></li>
+<li><span class="en">Classes, number of pictures, epochs, evaluation split, value range and random seed are stated.</span><span class="zh">已寫明類別、影像數量、epoch 數、評估資料、數值範圍與隨機種子。</span></li>
+<li><span class="en">The report is a PDF and answers HW2.1 to HW2.4, with your own explanations.</span><span class="zh">報告為 PDF，以自己的說明回答 HW2.1 到 HW2.4。</span></li>
+<li><span class="en">You hand in both files, .ipynb and PDF, on time. Each day of delay costs one point, and after three days nothing is accepted.</span><span class="zh">準時繳交 .ipynb 與 PDF 兩個檔案。每遲交一天扣一分，超過三天不予受理。</span></li>
+</ul>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考資料</span></h2>
+<ul class="refs" data-bi>
+<li>P. Isola, J.-Y. Zhu, T. Zhou, A. A. Efros. Image-to-Image Translation with Conditional Adversarial Networks. CVPR, 2017. <a href="https://arxiv.org/abs/1611.07004">arXiv:1611.07004</a></li>
+<li>O. Ronneberger, P. Fischer, T. Brox. U-Net: Convolutional Networks for Biomedical Image Segmentation. MICCAI, 2015. <a href="https://arxiv.org/abs/1505.04597">arXiv:1505.04597</a></li>
+<li>R. Zhang, P. Isola, A. A. Efros, E. Shechtman, O. Wang. The Unreasonable Effectiveness of Deep Features as a Perceptual Metric. CVPR, 2018. <a href="https://arxiv.org/abs/1801.03924">arXiv:1801.03924</a></li>
+<li>A. Krizhevsky. <a href="https://www.cs.toronto.edu/~kriz/cifar.html">The CIFAR-10 dataset</a></li>
+<li>PyTorch documentation. <a href="https://docs.pytorch.org/docs/stable/generated/torch.Tensor.detach.html">torch.Tensor.detach</a>, <a href="https://docs.pytorch.org/docs/stable/generated/torch.nn.BCELoss.html">torch.nn.BCELoss</a></li>
+<li>scikit-image documentation. <a href="https://scikit-image.org/docs/stable/api/skimage.metrics.html">skimage.metrics</a></li>
+<li>R. Zhang et al. <a href="https://github.com/richzhang/PerceptualSimilarity">lpips</a></li>
+<li>Matplotlib documentation. <a href="https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.imshow.html">pyplot.imshow</a></li>
+</ul>
+<p class="en">This page follows the slides of assignment 2 and the starter notebook. All figures were drawn for this site. The remarks on the notebook come from reading the code and the documentation; the notebook was not run.</p>
+<p class="zh">本頁依作業 2 的投影片與起始 notebook 編寫，所有圖片皆為本網站重新繪製。關於 notebook 的說明來自閱讀程式碼與官方文件，並未實際執行。</p>
+</section>
+
+</main>
+</body>
+</html>

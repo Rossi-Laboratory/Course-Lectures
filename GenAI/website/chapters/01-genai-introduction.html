@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="生成式 AI 導論｜生成式人工智慧">Introduction to Generative AI | Generative AI</title>
+<meta name="description" content="What makes a model generative, how text and pictures are built piece by piece, modalities, prompt writing, tools, embodied AI, and limits." data-zh-content="什麼是生成模型、文字與影像如何逐步生成、多種模態、提示的寫法、工具、具身 AI 與限制。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/01-genai-introduction.js"></script>
+</head>
+<body data-page="01-genai-introduction">
+<main id="main" style="--ch:1">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 1</span><span class="zh">第 1 章</span></p>
+<h1><span class="en">Introduction to Generative AI</span><span class="zh">生成式 AI 導論</span></h1>
+<p class="en lead">There are more possible texts of 100 words than atoms in the universe, and almost all of them are nonsense. How can a machine find one that makes sense, and do the same for pictures, sound and code? This chapter explains the principle behind generation, shows how prompts steer it, and ends with what such systems still cannot do.</p>
+<p class="zh lead">一百個詞能排出的文章，比宇宙中的原子還多，而且幾乎全是胡言亂語。機器如何從中找出一篇讀得通的文章？影像、聲音與程式碼又如何？本章說明生成的基本原理，介紹提示如何引導生成，最後談這類系統仍然做不到的事。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Say what makes a model generative, and place generative AI among AI, machine learning and deep learning.</span><span class="zh">說明什麼樣的模型算是生成模型，並指出生成式 AI 與 AI、機器學習、深度學習的關係。</span></li>
+<li><span class="en">Explain how text and pictures are produced piece by piece, and what temperature and top-k change.</span><span class="zh">說明文字與影像如何一小塊一小塊地產生，以及溫度與 top-k 改變了什麼。</span></li>
+<li><span class="en">Compute the probability of a sentence under a small language model by hand.</span><span class="zh">針對一個小型語言模型，手算一個句子的機率。</span></li>
+<li><span class="en">Describe three ways to join modalities: a shared space, one common sequence, and tools called by a language model.</span><span class="zh">描述結合多種模態的三種方式：共享空間、同一條序列，以及由語言模型呼叫工具。</span></li>
+<li><span class="en">Write a prompt with a task, context, constraints and examples, and test it fairly.</span><span class="zh">寫出包含任務、背景、限制與例子的提示，並公平地測試它。</span></li>
+<li><span class="en">Tell embodied from disembodied AI, and name the main limits of today’s systems with their causes.</span><span class="zh">分辨具身與非具身 AI，並說出目前系統的主要限制及其成因。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Probability, conditional probability and logarithms. No knowledge of neural networks is needed.</p>
+<p class="zh"><b>先備知識</b>機率、條件機率與對數。不需要神經網路的背景。</p>
+</div>
+<div><p class="en"><b>Where to go next</b>The families of generative models: <a href="02-generative-models.html">Chapter 2</a>. How language models learn to see: <a href="11-vlm-lmm.html">Chapter 11</a>.</p>
+<p class="zh"><b>接下來</b>各種生成模型：<a href="02-generative-models.html">第 2 章</a>。語言模型如何學會看圖：<a href="11-vlm-lmm.html">第 11 章</a>。</p>
+</div>
+</div>
+</section>
+
+<section id="big-bang" data-slides="3-10">
+<h2><span class="en">Why so much, so suddenly?</span><span class="zh">為什麼突然出現這麼多？</span></h2>
+<p class="en">From about 539 million years ago, and within a few tens of millions of years, most of the large animal groups appear in the fossil record. The lecture opens with this Cambrian explosion as a picture of what happened to AI: after decades of slow change, many kinds of system appeared within a few years. A comparison explains nothing by itself, so ask what changed.</p>
+<p class="zh">大約從 5.39 億年前起，在數千萬年之內，多數主要的動物類群相繼出現在化石紀錄中。講義以這場寒武紀大爆發來比喻 AI 的發展：緩慢演變數十年之後，短短幾年內就出現了許多種系統。比喻本身不是解釋，所以要問的是：究竟什麼改變了？</p>
+<p class="en">One answer is a common building block. The <b>Transformer</b> (Vaswani and colleagues, 2017) was designed for machine translation. It takes a sequence of small units called <b>tokens</b>, lets every token look at the others through attention, and predicts the next one. Nothing in this design depends on language. Whatever can be cut into a sequence can be fed to it.</p>
+<p class="zh">其中一個答案是共用的零件。<b>Transformer</b>（Vaswani 等人，2017）原本是為機器翻譯而設計。它接收一串稱為 <b>token</b> 的小單位，透過注意力機制讓每個 token 參考其他 token，再預測下一個。這個設計並不依賴語言，凡是能切成序列的東西都可以輸入。</p>
+<figure class="fig" id="fig-one-architecture"><div class="fig-scroll" style="--min:40rem"><svg viewBox="0 0 720 218" role="img" aria-label="Text, pictures and proteins are cut into tokens and enter the same type of network" data-zh-aria-label="文字、影像與蛋白質都切成 token，送進同一類網路"><text x="8" y="30" class="en t-b">Text</text><text x="8" y="30" class="zh t-b">文字</text><text x="8" y="50" class="en t-dim">words, parts of words</text><text x="8" y="50" class="zh t-dim">詞或詞的一部分</text><path class="ln" fill="none" d="M150 31L184 31M177.0 27.2L184 31L177.0 34.8"/><rect class="s-1" x="192" y="22" width="18" height="18" rx="3"/><rect class="s-1" x="214" y="22" width="18" height="18" rx="3"/><rect class="s-1" x="236" y="22" width="18" height="18" rx="3"/><rect class="s-1" x="258" y="22" width="18" height="18" rx="3"/><rect class="s-1" x="280" y="22" width="18" height="18" rx="3"/><rect class="s-1" x="302" y="22" width="18" height="18" rx="3"/><path class="ln" fill="none" d="M330 31L396 80M392.6 72.7L396 80L388.1 78.9"/><text x="8" y="100" class="en t-b">Picture</text><text x="8" y="100" class="zh t-b">影像</text><text x="8" y="120" class="en t-dim">patches or codes</text><text x="8" y="120" class="zh t-dim">區塊或編碼</text><path class="ln" fill="none" d="M150 101L184 101M177.0 97.2L184 101L177.0 104.8"/><rect class="s-2" x="192" y="92" width="18" height="18" rx="3"/><rect class="s-2" x="214" y="92" width="18" height="18" rx="3"/><rect class="s-2" x="236" y="92" width="18" height="18" rx="3"/><rect class="s-2" x="258" y="92" width="18" height="18" rx="3"/><rect class="s-2" x="280" y="92" width="18" height="18" rx="3"/><rect class="s-2" x="302" y="92" width="18" height="18" rx="3"/><path class="ln" fill="none" d="M330 101L396 107M389.4 102.5L396 107L388.7 110.2"/><text x="8" y="170" class="en t-b">Protein</text><text x="8" y="170" class="zh t-b">蛋白質</text><text x="8" y="190" class="en t-dim">amino acids</text><text x="8" y="190" class="zh t-dim">胺基酸</text><path class="ln" fill="none" d="M150 171L184 171M177.0 167.2L184 171L177.0 174.8"/><rect class="s-3" x="192" y="162" width="18" height="18" rx="3"/><rect class="s-3" x="214" y="162" width="18" height="18" rx="3"/><rect class="s-3" x="236" y="162" width="18" height="18" rx="3"/><rect class="s-3" x="258" y="162" width="18" height="18" rx="3"/><rect class="s-3" x="280" y="162" width="18" height="18" rx="3"/><rect class="s-3" x="302" y="162" width="18" height="18" rx="3"/><path class="ln" fill="none" d="M330 171L396 134M388.0 134.1L396 134L391.8 140.8"/><rect class="f-panel2" x="400" y="62" width="130" height="90" rx="5"/><text x="465" y="102" class="en t-mid">attention</text><text x="465" y="102" class="zh t-mid">注意力</text><text x="465" y="122" class="en t-mid">layers</text><text x="465" y="122" class="zh t-mid">層層堆疊</text><path class="ln" fill="none" d="M534 80L572 31M564.7 34.2L572 31L570.7 38.9"/><text x="580" y="36" class="en ">next word</text><text x="580" y="36" class="zh ">下一個詞</text><path class="ln" fill="none" d="M534 107L572 101M564.5 98.3L572 101L565.7 105.9"/><text x="580" y="106" class="en ">label, or next patch</text><text x="580" y="106" class="zh ">類別，或下一塊影像</text><path class="ln" fill="none" d="M534 134L572 171M569.6 163.4L572 171L564.3 168.9"/><text x="580" y="176" class="en ">3-D structure</text><text x="580" y="176" class="zh ">三維結構</text></svg></div><figcaption><span class="en">One type of network, several kinds of data. The networks differ in detail and are trained separately; what they share is the input as a sequence and the use of attention.</span><span class="zh">同一類網路，多種資料。各網路的細節不同，也分別訓練；共通點在於輸入是序列，並使用注意力機制。</span></figcaption></figure>
+<p class="en">The lecture gives protein structure as an example. AlphaFold (Jumper and colleagues, 2021) takes an amino-acid sequence together with related sequences and predicts the position of the atoms; many of its blocks are built from attention. The lecture also follows the authors of the Transformer paper. Among the companies that they helped to found are NEAR (blockchain, 2018), Cohere (language models, 2019) and Inceptive (biotechnology, 2021).</p>
+<p class="zh">講義以蛋白質結構為例。AlphaFold（Jumper 等人，2021）輸入胺基酸序列與相關序列，預測各原子的位置，其中許多模組由注意力構成。講義也介紹了 Transformer 論文作者後來的發展。他們參與創辦的公司包括 NEAR（區塊鏈，2018）、Cohere（語言模型，2019）與 Inceptive（生物科技，2021）。</p>
+<p class="en">The other two ingredients are <b>data</b> that needs no labels, because the next word of a text is its own answer, and <b>computing power</b>, which has grown for years (see <a href="#limits">the last section</a>). Together they led to the assistants shown in the lecture, such as ChatGPT, Gemini, Copilot and Claude. Product names will change; the three ingredients are what to remember.</p>
+<p class="zh">另外兩個要素，一是不需要標籤的<b>資料</b>，因為文章的下一個詞就是現成的答案；二是多年來持續成長的<b>計算能力</b>（見<a href="#limits">最後一節</a>）。三者合起來，才有了講義中展示的 ChatGPT、Gemini、Copilot、Claude 等助理。產品名稱會變，值得記住的是這三個要素。</p>
+<p class="en">The lecture orders the field in stages: systems with one modality, systems with several, systems with a body, and, as a hope for the future, general intelligence. This chapter follows that order. A timeline with checked dates is in <a href="11-vlm-lmm.html#embodied">Chapter 11</a>.</p>
+<p class="zh">講義把這個領域分成幾個階段：單一模態的系統、多模態的系統、擁有身體的系統，以及作為未來期望的通用人工智慧。本章依此順序進行。日期經過核對的時間軸在<a href="11-vlm-lmm.html#embodied">第 11 章</a>。</p>
+</section>
+
+<section id="what-is-generative" data-slides="12-17">
+<h2><span class="en">What makes a model generative?</span><span class="zh">什麼樣的模型算是生成模型？</span></h2>
+<p class="en">Four terms are often used as if they meant the same. Each of the first three contains the next.</p>
+<p class="zh">有四個詞常被混用。前三個由大到小，一個包含一個。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Term</span><span class="zh">名稱</span></th><th scope="col"><span class="en">Idea</span><span class="zh">想法</span></th><th scope="col"><span class="en">Example outside the next term</span><span class="zh">不屬於下一層的例子</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Artificial intelligence</span><span class="zh">人工智慧（AI）</span></th><td><span class="en">Computers doing tasks that used to need human intelligence, by any method</span><span class="zh">讓電腦完成過去需要人類智慧的工作，方法不限</span></td><td><span class="en">A route planner with hand-written search rules (a heuristic algorithm)</span><span class="zh">以人工撰寫的搜尋規則規劃路線（啟發式演算法）</span></td></tr>
+<tr><th scope="row"><span class="en">Machine learning</span><span class="zh">機器學習（ML）</span></th><td><span class="en">Rules are not written by hand but fitted to examples</span><span class="zh">規則不由人撰寫，而是從例子中學得</span></td><td><span class="en">A decision tree for loan applications</span><span class="zh">審核貸款的決策樹</span></td></tr>
+<tr><th scope="row"><span class="en">Deep learning</span><span class="zh">深度學習（DL）</span></th><td><span class="en">Machine learning with networks of many layers</span><span class="zh">使用多層網路的機器學習</span></td><td><span class="en">A network that labels X-ray images</span><span class="zh">替 X 光影像分類的網路</span></td></tr>
+<tr><th scope="row"><span class="en">Generative AI</span><span class="zh">生成式 AI（GenAI）</span></th><td><span class="en">Models that produce new objects with many parts: a text, a picture, a voice</span><span class="zh">能產生由許多部分組成的新物件：文章、影像、語音</span></td><td><span class="en">—</span><span class="zh">—</span></td></tr>
+</tbody></table></div>
+<figure class="fig" id="fig-nested"><div class="fig-scroll" style="--min:36rem"><svg viewBox="0 0 720 250" role="img" aria-label="Nested sets: AI contains machine learning, which contains deep learning; generative AI lies mostly inside deep learning" data-zh-aria-label="巢狀集合：AI 包含機器學習，機器學習包含深度學習；生成式 AI 大部分位於深度學習之內"><rect class="f-panel ln" x="6" y="6" width="708" height="238" rx="14"/><text x="22" y="30" class="en t-b">Artificial intelligence</text><text x="22" y="30" class="zh t-b">人工智慧</text><text x="22" y="52" class="en t-dim">search, rules</text><text x="22" y="52" class="zh t-dim">搜尋、規則</text><rect class="f-paper ln" x="150" y="34" width="550" height="200" rx="12"/><text x="166" y="58" class="en t-b">Machine learning</text><text x="166" y="58" class="zh t-b">機器學習</text><text x="166" y="80" class="en t-dim">decision trees</text><text x="166" y="80" class="zh t-dim">決策樹</text><rect class="s-1 ln" x="320" y="62" width="366" height="160" rx="10"/><text x="520" y="86" class="en t-b">Deep learning</text><text x="520" y="86" class="zh t-b">深度學習</text><text x="520" y="106" class="en t-dim">image classifiers</text><text x="520" y="106" class="zh t-dim">影像分類器</text><rect class="s-2 ln-2" x="236" y="122" width="420" height="82" rx="40"/><text x="500" y="158" class="en t-b t-mid">Generative AI</text><text x="500" y="158" class="zh t-b t-mid">生成式 AI</text><text x="500" y="180" class="en t-mid">language models, GANs, diffusion</text><text x="500" y="180" class="zh t-mid">語言模型、GAN、擴散模型</text><text x="252" y="168" class="en ">n-grams</text><text x="252" y="168" class="zh ">n-gram</text></svg></div><figcaption><span class="en">Generative AI (orange) lies mostly inside deep learning, where the lecture places it. The part that sticks out holds older generative models without a neural network, such as the counting model below.</span><span class="zh">生成式 AI（橘色）大部分位於深度學習之內，也就是講義所放的位置。突出的部分是不使用神經網路的早期生成模型，例如下文的計數模型。</span></figcaption></figure>
+<h3><span class="en">Judging and producing</span><span class="zh">判斷與產生</span></h3>
+<p class="en">A <b>discriminative</b> model answers a question about a given object $x$: is this mail spam? It learns $p(y\mid x)$, and its output $y$ is small, one label or one number. A <b>generative</b> model learns how the objects themselves are distributed, $p(x)$, or $p(x\mid c)$ for a condition $c$ such as a request. It can then <b>sample</b>: produce an $x$ that was not in the training set but could have been.</p>
+<p class="zh"><b>判別式</b>模型針對給定的物件 $x$ 回答問題，例如這封信是不是垃圾郵件。它學的是 $p(y\mid x)$，輸出 $y$ 很小，只是一個標籤或一個數值。<b>生成</b>模型學的是物件本身如何分布，也就是 $p(x)$，或在條件 $c$（例如一項要求）之下的 $p(x\mid c)$。因此它可以<b>取樣</b>：產生一個不在訓練集中、卻很像會出現在其中的 $x$。</p>
+<figure class="fig" id="fig-two-tasks"><div class="fig-row" style="--min:15rem">
+<div><svg viewBox="0 0 230 170" role="img" aria-label="Two groups of points and a line between them" data-zh-aria-label="兩群資料點與中間的分界線"><rect class="f-paper ln-dim" x="2" y="2" width="226" height="166" rx="4"/><circle class="f-1" cx="40" cy="120" r="5"/><circle class="f-1" cx="58" cy="96" r="5"/><circle class="f-1" cx="70" cy="128" r="5"/><circle class="f-1" cx="52" cy="142" r="5"/><circle class="f-1" cx="84" cy="112" r="5"/><circle class="f-1" cx="92" cy="136" r="5"/><rect class="f-3" x="135" y="45" width="10" height="10"/><rect class="f-3" x="153" y="65" width="10" height="10"/><rect class="f-3" x="167" y="37" width="10" height="10"/><rect class="f-3" x="181" y="61" width="10" height="10"/><rect class="f-3" x="145" y="83" width="10" height="10"/><rect class="f-3" x="187" y="85" width="10" height="10"/><path class="ln-2 thick" d="M66 14L172 158"/></svg>
+<p class="en"><b>Discriminative.</b> The model keeps only the border. New points receive a label.</p>
+<p class="zh"><b>判別式。</b>模型只需要記住分界線，新的點會得到一個標籤。</p>
+</div>
+<div><svg viewBox="0 0 230 170" role="img" aria-label="Two groups of points, each surrounded by contour lines, with new points drawn from them" data-zh-aria-label="兩群資料點各由等高線包圍，並從中抽出新的點"><rect class="f-paper ln-dim" x="2" y="2" width="226" height="166" rx="4"/><ellipse class="ln-1" fill="none" cx="66" cy="122" rx="44" ry="30" transform="rotate(-35 66 122)"/><ellipse class="ln-1" fill="none" cx="66" cy="122" rx="28" ry="18" transform="rotate(-35 66 122)"/><ellipse class="ln-3" fill="none" cx="168" cy="68" rx="44" ry="30" transform="rotate(-20 168 68)"/><ellipse class="ln-3" fill="none" cx="168" cy="68" rx="28" ry="18" transform="rotate(-20 168 68)"/><circle class="f-1" cx="40" cy="120" r="3.5"/><circle class="f-1" cx="58" cy="96" r="3.5"/><circle class="f-1" cx="70" cy="128" r="3.5"/><circle class="f-1" cx="52" cy="142" r="3.5"/><circle class="f-1" cx="84" cy="112" r="3.5"/><circle class="f-1" cx="92" cy="136" r="3.5"/><rect class="f-3" x="136.5" y="46.5" width="7" height="7"/><rect class="f-3" x="154.5" y="66.5" width="7" height="7"/><rect class="f-3" x="168.5" y="38.5" width="7" height="7"/><rect class="f-3" x="182.5" y="62.5" width="7" height="7"/><rect class="f-3" x="146.5" y="84.5" width="7" height="7"/><rect class="f-3" x="188.5" y="86.5" width="7" height="7"/><path class="ln-2 thick" d="M58 108L66 116M58 116L66 108"/><path class="ln-2 thick" d="M72 138L80 146M72 146L80 138"/><path class="ln-2 thick" d="M168 76L176 84M168 84L176 76"/><path class="ln-2 thick" d="M158 52L166 60M158 60L166 52"/></svg>
+<p class="en"><b>Generative.</b> The model knows where the data lies. Crosses are new samples.</p>
+<p class="zh"><b>生成式。</b>模型知道資料分布在哪裡。叉號是新抽出的樣本。</p>
+</div>
+</div><figcaption><span class="en">The same data, two tasks.</span><span class="zh">同樣的資料，兩種任務。</span></figcaption></figure>
+<p class="en">The objects are <b>structured</b>: a text consists of words, a picture of pixels, a voice recording of samples. Their parts must fit together. That is what makes producing them hard, as the next section shows with one number.</p>
+<p class="zh">這些物件都有<b>結構</b>：文章由文字組成，影像由像素組成，語音由取樣點組成，而且各部分必須彼此相合。這正是生成困難的原因，下一節用一個數字來說明。</p>
+</section>
+
+<section id="huge-space" data-slides="18-19">
+<h2><span class="en">Choosing from a space without end</span><span class="zh">從近乎無限的空間中選擇</span></h2>
+<p class="en">“Please write an article of 100 words.” Suppose only 1,000 common words are allowed. Each position can be filled in 1,000 ways, independently of the others, so the number of possible articles is</p>
+<p class="zh">「請寫一篇一百個詞的文章。」假設只能用 1,000 個常用詞。每個位置都有 1,000 種填法，且互不影響，因此可能的文章數是</p>
+<div class="eq">$$\underbrace{1000\times1000\times\cdots\times1000}_{100}=1000^{100}=10^{300}$$</div>
+<p class="en">The number of atoms in the observable universe is estimated at about $10^{80}$. Even if every one of them had tested $10^{18}$ articles per second since the Big Bang, only about $10^{116}$ would have been read. The fraction $10^{116}/10^{300}=10^{-184}$ is zero for every practical purpose. In general, $L$ positions with $V$ choices each give</p>
+<p class="zh">可觀測宇宙的原子數估計約為 $10^{80}$。即使每個原子從大霹靂以來每秒都讀 $10^{18}$ 篇文章，也只讀得完約 $10^{116}$ 篇。比例 $10^{116}/10^{300}=10^{-184}$，實際上等於零。一般來說，$L$ 個位置各有 $V$ 種選擇，總數為</p>
+<div class="eq">$$V^L=10^{\,L\log_{10}V}$$</div>
+<div class="demo" data-demo="gen-space">
+<p class="demo-fallback en">Interactive figure: compare the number of possible texts with the number of atoms and with the number of possible pictures. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：比較可能的文章數、原子數與可能的影像數。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Two conclusions follow. First, a model cannot store a list of all good articles, nor search through all articles; it must <b>construct</b> one. Second, it cannot have seen most good articles during training either, so it must <b>generalise</b> from parts that it has seen. Both problems become manageable if the object is built from small pieces.</p>
+<p class="zh">由此得到兩個結論。第一，模型不可能存下所有好文章的清單，也不可能搜遍所有文章，只能自己<b>構築</b>一篇。第二，大多數的好文章也不可能在訓練時見過，因此模型必須由見過的片段<b>推廣</b>。只要把物件拆成小塊逐一建構，這兩個問題都會變得容易處理。</p>
+</section>
+
+<section id="function" data-slides="20-22,26-28">
+<h2><span class="en">Generation as a function</span><span class="zh">把生成看成函數</span></h2>
+<p class="en">From outside, a generative system is a function. A chatbot maps text to text. A text-to-image system such as DALL·E 2 maps a description to a picture. Inside is a network with parameters $\theta$, often billions of them; for a chatbot it is usually a Transformer.</p>
+<p class="zh">從外面看，生成系統就是一個函數。聊天機器人把文字對應到文字；DALL·E 2 之類的文生圖系統把描述對應到影像。裡面是一個帶有參數 $\theta$ 的網路，參數常有數十億個；聊天機器人用的通常是 Transformer。</p>
+<p class="en">One detail is missing. A function gives the same output for the same input, yet the same request can produce many different pictures. The missing input is <b>randomness</b>. With the condition $c$ (the prompt) and random numbers $\varepsilon$:</p>
+<p class="zh">這裡少了一個細節。函數對相同的輸入必定給出相同的輸出，但同一項要求卻能得到許多不同的影像。少掉的輸入就是<b>隨機性</b>。以 $c$ 表示條件（提示），$\varepsilon$ 表示亂數：</p>
+<div class="eq en">$$\boxed{\;x=f_\theta(c,\varepsilon)\;}\qquad\text{so that}\quad x\sim p_\theta(x\mid c)$$</div>
+<div class="eq zh">$$\boxed{\;x=f_\theta(c,\varepsilon)\;}\qquad\text{使得}\quad x\sim p_\theta(x\mid c)$$</div>
+<figure class="fig" id="fig-function"><div class="fig-scroll" style="--min:36rem"><svg viewBox="0 0 720 170" role="img" aria-label="A prompt and random numbers enter a function; different random numbers give different pictures" data-zh-aria-label="提示與亂數輸入函數；不同的亂數得到不同的影像"><rect class="s-1" x="8" y="24" width="210" height="44" rx="5"/><text x="113" y="51" class="en t-mid ">“a house on a hill”</text><text x="113" y="51" class="zh t-mid ">「山丘上的房子」</text><text x="113" y="86" class="en t-mid t-dim">condition c</text><text x="113" y="86" class="zh t-mid t-dim">條件 c</text><rect class="s-2" x="8" y="108" width="210" height="38" rx="5"/><text x="113" y="132" class="en t-mid ">random numbers ε</text><text x="113" y="132" class="zh t-mid ">亂數 ε</text><path class="ln" fill="none" d="M222 46L284 72M279.0 65.7L284 72L276.0 72.8"/><path class="ln" fill="none" d="M222 127L284 100M276.0 99.3L284 100L279.1 106.3"/><rect class="f-panel2" x="290" y="52" width="110" height="68" rx="5"/><text x="345" y="91" class="en t-mid t-lg t-i">f</text><text x="345" y="91" class="zh t-mid t-lg t-i">f</text><path class="ln" fill="none" d="M404 86L440 86M433.0 82.2L440 86L433.0 89.8"/><rect class="f-paper ln" x="448" y="38" width="80" height="96" rx="3"/><path class="s-3 ln-3" d="M449 118Q488 98 527 118L527 133L449 133Z"/><rect class="f-2" x="470" y="88" width="20" height="18" rx="0"/><path class="f-ink" d="M466 89L480 75L494 89Z"/><text x="488" y="154" class="t-mid" data-bi>ε = 1</text><rect class="f-paper ln" x="538" y="38" width="80" height="96" rx="3"/><path class="s-3 ln-3" d="M539 118Q578 84 617 114L617 133L539 133Z"/><rect class="f-2" x="582" y="74" width="20" height="18" rx="0"/><path class="f-ink" d="M578 75L592 61L606 75Z"/><text x="578" y="154" class="t-mid" data-bi>ε = 2</text><rect class="f-paper ln" x="628" y="38" width="80" height="96" rx="3"/><path class="s-3 ln-3" d="M629 118Q668 106 707 110L707 133L629 133Z"/><rect class="f-2" x="640" y="96" width="20" height="18" rx="0"/><path class="f-ink" d="M636 97L650 83L664 97Z"/><text x="668" y="154" class="t-mid" data-bi>ε = 3</text></svg></div><figcaption><span class="en">One prompt, three draws of the random numbers, three pictures. A program that fixes the seed of its random numbers makes the result repeatable.</span><span class="zh">一個提示、三組亂數、三張影像。程式若固定亂數的種子，結果就能重現。</span></figcaption></figure>
+<h3><span class="en">The same view of applications</span><span class="zh">用同樣的觀點看應用</span></h3>
+<p class="en">The lecture lists systems for law, chip manufacturing, finance and hiring. Written as functions they look alike: a question goes in and a legal opinion comes out; machine data becomes a map of a wafer; a report becomes a forecast; a pile of applications becomes a shortlist. The view helps to ask the right questions. What goes in? What comes out? What data taught the function? Who checks the output, and what happens to a person if it is wrong?</p>
+<p class="zh">講義列出法律、晶片製造、金融與徵才的系統。寫成函數後，它們看來都一樣：輸入問題，輸出法律意見；輸入機台資料，輸出晶圓圖；輸入報表，輸出預測；輸入一疊履歷，輸出入選名單。這個觀點有助於問對問題：輸入是什麼？輸出是什麼？用什麼資料教出這個函數？誰檢查輸出？萬一出錯，會對人造成什麼影響？</p>
+<div class="note"><h4><span class="en">Reading a market forecast</span><span class="zh">如何閱讀市場預測</span></h4>
+<p class="en">The lecture also shows a ranking of AI websites by traffic (May 2024) and a market forecast. The company Grand View Research (2024) estimated the US market at 5.26 billion dollars in 2024 and expected growth of 36.3% a year until 2030. Six such years multiply the start by $1.363^6\approx6.4$, which gives about 33.7 billion. The arithmetic is right, but the result is only as good as the assumed rate, and nobody has measured the future. Quote such numbers with source and year, or leave them out.</p>
+<p class="zh">講義也展示了依流量排名的 AI 網站（2024 年 5 月）與一份市場預測。Grand View Research（2024）估計 2024 年美國市場為 52.6 億美元，並預期到 2030 年每年成長 36.3%。連續六年相當於乘以 $1.363^6\approx6.4$，約為 337 億美元。算術沒有錯，但結果只和假設的成長率一樣可靠，而未來是沒有人量測過的。引用這類數字時要註明來源與年份，否則就不要引用。</p>
+</div>
+</section>
+
+<section id="next-token" data-slides="30-31">
+<h2><span class="en">Text: a word chain</span><span class="zh">文字：接龍遊戲</span></h2>
+<p class="en">How does a language model construct an article out of $10^{300}$ possibilities? It plays a word chain. Given the text so far, it computes a probability for every possible next token, draws one, appends it, and starts again. For the question “What is a diffusion model?” the answer may grow like this: “A diffusion model” … “is a” … “model that” … until a special token says “end”.</p>
+<p class="zh">語言模型如何在 $10^{300}$ 種可能中構築出一篇文章？它玩的是文字接龍。看著目前為止的文字，它為每一個可能的下一個 token 算出機率，抽出一個、接到後面，再重新開始。對「擴散模型是什麼？」這個問題，回答可能這樣逐步長出來：「擴散模型」……「是一種」……「模型」……直到出現代表結束的特殊 token。</p>
+<figure class="fig" id="fig-chain"><div class="fig-scroll" style="--min:40rem"><svg viewBox="0 0 720 176" role="img" aria-label="The loop of autoregressive generation" data-zh-aria-label="自迴歸生成的迴圈"><rect class="s-1" x="6" y="58" width="46" height="36" rx="5"/><text x="29" y="81" class="en t-mid ">The</text><text x="29" y="81" class="zh t-mid ">貓</text><rect class="s-1" x="56" y="58" width="46" height="36" rx="5"/><text x="79" y="81" class="en t-mid ">cat</text><text x="79" y="81" class="zh t-mid ">坐</text><rect class="s-1" x="106" y="58" width="46" height="36" rx="5"/><text x="129" y="81" class="en t-mid ">sat</text><text x="129" y="81" class="zh t-mid ">在</text><rect class="ln-2 dash" fill="none" x="156" y="58" width="40" height="36" rx="5"/><text x="8" y="46" class="en t-dim">text so far</text><text x="8" y="46" class="zh t-dim">目前的文字</text><path class="ln" fill="none" d="M202 76L234 76M227.0 72.2L234 76L227.0 79.8"/><rect class="f-panel2" x="240" y="50" width="110" height="52" rx="5"/><text x="295" y="81" class="en t-mid ">model</text><text x="295" y="81" class="zh t-mid ">模型</text><path class="ln" fill="none" d="M354 76L388 76M381.0 72.2L388 76L381.0 79.8"/><text x="396" y="28" class="en t-dim">probabilities</text><text x="396" y="28" class="zh t-dim">機率</text><text x="440" y="56" class="en t-end">on</text><text x="440" y="56" class="zh t-end">牆</text><rect class="f-2" x="448" y="43" width="78" height="16" rx="2"/><text x="534" y="56" class="" data-bi>0.60</text><text x="440" y="82" class="en t-end">under</text><text x="440" y="82" class="zh t-end">樹</text><rect class="s-1" x="448" y="69" width="32.5" height="16" rx="2"/><text x="488.5" y="82" class="" data-bi>0.25</text><text x="440" y="108" class="en t-end">.</text><text x="440" y="108" class="zh t-end">書</text><rect class="s-1" x="448" y="95" width="19.5" height="16" rx="2"/><text x="475.5" y="108" class="" data-bi>0.15</text><path class="ln" fill="none" d="M580 76L612 76M605.0 72.2L612 76L605.0 79.8"/><rect class="s-2" x="618" y="58" width="90" height="36" rx="5"/><text x="663" y="81" class="en t-mid ">on</text><text x="663" y="81" class="zh t-mid ">牆</text><text x="663" y="46" class="en t-mid t-dim">draw one</text><text x="663" y="46" class="zh t-mid t-dim">抽出一個</text><path class="ln-2" fill="none" d="M663 98L663 150L176 150L176 102M171.500 110L176 102L180.500 110"/><text x="380" y="142" class="en t-mid">append, then repeat</text><text x="380" y="142" class="zh t-mid">接上去，再重複一次</text></svg></div><figcaption><span class="en">Autoregressive generation. The probabilities are invented for the drawing.</span><span class="zh">自迴歸生成。圖中的機率為示意。</span></figcaption></figure>
+<p class="en">This is no approximation. The chain rule of probability says that every distribution over sequences can be written as a product of next-token distributions:</p>
+<p class="zh">這並不是近似。機率的連鎖律指出，任何序列的分布都能寫成「下一個 token」分布的乘積：</p>
+<div class="eq">$$\boxed{\;p(w_1,\dots,w_L)=\prod_{t=1}^{L}p(w_t\mid w_1,\dots,w_{t-1})\;}$$</div>
+<p class="en">A model that generates in this way is called <b>autoregressive</b>: its own output becomes its next input. One choice among $V^L$ has become $L$ choices among $V$. For the example that is 100 decisions among 1,000 words.</p>
+<p class="zh">以這種方式生成的模型稱為<b>自迴歸</b>（autoregressive）模型：自己的輸出成為下一次的輸入。於是「在 $V^L$ 種中選一種」變成「做 $L$ 次、每次在 $V$ 種中選一種」。以前面的例子來說，就是 100 次決定，每次從 1,000 個詞中挑選。</p>
+<h3><span class="en">Where the probabilities come from</span><span class="zh">機率從哪裡來</span></h3>
+<p class="en">The simplest model counts. How often does each word follow the last $k$ words? Shannon already produced sentences from word frequencies of this kind in 1948. Such an <b>n-gram</b> model is a true generative model without any neural network. You can train one here.</p>
+<p class="zh">最簡單的模型就是計數。在前 $k$ 個詞之後，各個詞出現了幾次？Shannon 在 1948 年就用這類詞頻造出句子。這種 <b>n-gram</b> 模型不需要神經網路，卻是貨真價實的生成模型。你可以在這裡訓練一個。</p>
+<div class="demo" data-demo="gen-ngram">
+<p class="demo-fallback en">Interactive figure: a small n-gram language model writes text word by word. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：小型 n-gram 語言模型逐詞寫出文字。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Counting reaches its limit quickly. With 1,000 words there are $1000^3=10^9$ contexts of three words, and most never occur in any text. A context that was not counted has no prediction. A neural network replaces the table by a function with shared parameters. Similar contexts give similar predictions, even if the exact words were never seen, and the context can span thousands of tokens.</p>
+<p class="zh">計數很快就會碰到極限。1,000 個詞有 $1000^3=10^9$ 種三詞上文，大多數從未出現在任何文章裡，而沒數過的上文就沒有預測可言。神經網路把這張表換成一個共用參數的函數：相似的上文會得到相似的預測，即使確切的詞從沒見過也行，而且上文可以長達數千個 token。</p>
+<h3><span class="en">How a chatbot is trained</span><span class="zh">聊天機器人如何訓練</span></h3>
+<ol class="algo">
+<li><p class="en"><b>Pre-training.</b> The network reads a large amount of text and learns to give the actual next token a high probability. It minimises the average of $-\log p(w_t\mid w_1,\dots,w_{t-1})$. No labels are needed.</p>
+<p class="zh"><b>預訓練。</b>網路閱讀大量文字，學習讓實際出現的下一個 token 得到高機率，也就是最小化 $-\log p(w_t\mid w_1,\dots,w_{t-1})$ 的平均。這個階段不需要標籤。</p>
+</li>
+<li><p class="en"><b>Instruction tuning.</b> It continues on pairs like those in the lecture: “What is AI?” with an explanation, “Write a poem.” with a poem, a word with its translation. The model learns that a question should be answered, not continued with more questions.</p>
+<p class="zh"><b>指令微調。</b>接著用講義中那樣的成對資料訓練：「AI 是什麼？」配上說明，「寫一首詩」配上一首詩，一個詞配上翻譯。模型由此學會：遇到問題要回答，而不是接著寫出更多問題。</p>
+</li>
+<li><p class="en"><b>Learning from preferences.</b> People compare answers, and the model is tuned towards the preferred ones. In the InstructGPT study (Ouyang and colleagues, 2022) people preferred the answers of a tuned model with 1.3 billion parameters to those of the untuned GPT-3 with 175 billion.</p>
+<p class="zh"><b>從偏好學習。</b>由人比較不同的回答，再把模型調向較受歡迎的一方。在 InstructGPT 的研究中（Ouyang 等人，2022），比起未經調整、有 1,750 億個參數的 GPT-3，人們更喜歡調整過、只有 13 億個參數的模型所給的回答。</p>
+</li>
+</ol>
+<p class="en">At <b>inference</b> the parameters stay fixed. The model has to answer requests that it never saw, by building a new sentence token by token.</p>
+<p class="zh">到了<b>推論</b>階段，參數固定不變。模型必須逐一產生 token，組成新的句子，回答從未見過的要求。</p>
+<h3><span class="en">Temperature and top-k</span><span class="zh">溫度與 top-k</span></h3>
+<p class="en">The network outputs a score $s_i$ for each token $i$. The <b>temperature</b> $\tau$ decides how much the differences count:</p>
+<p class="zh">網路為每個 token $i$ 輸出一個分數 $s_i$。<b>溫度</b> $\tau$ 決定分數差距的影響有多大：</p>
+<div class="eq">$$p_i=\frac{\exp(s_i/\tau)}{\sum_j\exp(s_j/\tau)}$$</div>
+<p class="en">At $\tau=1$ the model’s own distribution is used. For $\tau\to0$ the best token always wins; for large $\tau$ all tokens become equally likely. In the counting model the scores are $s_i=\log n_i$, so the probabilities are proportional to $n_i^{1/\tau}$. <b>Top-k</b> sampling cuts off everything but the $k$ most likely tokens before drawing. Always taking the best token is not the best way to write: Holtzman and colleagues (2020) showed that it leads to bland and repetitive text. For a fact or a calculation a low temperature is sensible, for ideas a higher one.</p>
+<p class="zh">$\tau=1$ 時使用模型原本的分布。$\tau\to0$ 時，分數最高的 token 永遠勝出；$\tau$ 很大時，所有 token 的機率趨於相同。在計數模型中 $s_i=\log n_i$，因此機率與 $n_i^{1/\tau}$ 成正比。<b>Top-k</b> 取樣則在抽取之前，只留下機率最高的 $k$ 個 token。每次都選最可能的 token 並不是最好的寫法：Holtzman 等人（2020）指出，這樣會得到平淡而重複的文字。問事實或計算時適合低溫度，想點子時可以高一些。</p>
+<div class="warn"><h4><span class="en">Fluent is not the same as true</span><span class="zh">通順不等於正確</span></h4>
+<p class="en">Training rewards <em>likely</em> text. The lecture’s example answer calls a diffusion model a “continuous Markov chain process”. That sounds right, but the best-known version, DDPM (Ho and colleagues, 2020), is a Markov chain with 1,000 separate steps; a version in continuous time exists as well and is described by a differential equation. A sentence that sounds right but is not supported is called a <b>hallucination</b>. It is no malfunction of the word chain; it is the word chain doing its job without knowing the fact.</p>
+<p class="zh">訓練所獎勵的是<em>可能出現</em>的文字。講義的示範回答說擴散模型是「連續的馬可夫鏈過程」，聽起來沒問題，但最知名的 DDPM（Ho 等人，2020）是由 1,000 個分開的步驟構成的馬可夫鏈；連續時間的版本也存在，用微分方程描述。聽來正確卻沒有根據的句子稱為<b>幻覺</b>（hallucination）。這不是接龍故障，而是接龍在不知道事實的情況下照常運作。</p>
+</div>
+</section>
+
+<section id="pixels" data-slides="32-33">
+<h2><span class="en">Pictures: a pixel chain</span><span class="zh">影像：像素接龍</span></h2>
+<p class="en">A picture is not a sequence, but it can be read as one: from the top left, row by row, like a page. Then the same recipe applies. Predict the first pixel, draw it, predict the second given the first, and so on.</p>
+<p class="zh">影像不是序列，但可以當成序列來讀：從左上角開始，一列（row）接一列，就像讀一頁文字。接著就能套用同樣的做法：預測第一個像素並抽出來，再根據第一個預測第二個，依此類推。</p>
+<figure class="fig" id="fig-raster"><div class="fig-scroll" style="--min:38rem"><svg viewBox="0 0 720 170" role="img" aria-label="A four by four picture is read row by row into a sequence; the next pixel is predicted from the earlier ones" data-zh-aria-label="四乘四的影像逐列讀成序列；由先前的像素預測下一個"><rect class="px-1 ln thin" x="14" y="20" width="32" height="32"/><rect class="px-1 ln thin" x="46" y="20" width="32" height="32"/><rect class="px-3 ln thin" x="78" y="20" width="32" height="32"/><rect class="px-3 ln thin" x="110" y="20" width="32" height="32"/><rect class="px-1 ln thin" x="14" y="52" width="32" height="32"/><rect class="px-2 ln thin" x="46" y="52" width="32" height="32"/><rect class="px-2 ln thin" x="78" y="52" width="32" height="32"/><rect class="px-3 ln thin" x="110" y="52" width="32" height="32"/><rect class="px-0 ln thin" x="14" y="84" width="32" height="32"/><rect class="s-2 ln-2" x="46" y="84" width="32" height="32" rx="0"/><text x="62" y="105" class="t-mid t-b" data-bi>?</text><rect class="f-paper ln-dim" x="78" y="84" width="32" height="32" rx="0"/><rect class="f-paper ln-dim" x="110" y="84" width="32" height="32" rx="0"/><rect class="f-paper ln-dim" x="14" y="116" width="32" height="32" rx="0"/><rect class="f-paper ln-dim" x="46" y="116" width="32" height="32" rx="0"/><rect class="f-paper ln-dim" x="78" y="116" width="32" height="32" rx="0"/><rect class="f-paper ln-dim" x="110" y="116" width="32" height="32" rx="0"/><path class="ln" fill="none" d="M154 84L200 84M193.0 80.2L200 84L193.0 87.8"/><text x="210" y="44" class="en t-dim">the same pixels in reading order</text><text x="210" y="44" class="zh t-dim">依閱讀順序排列的同一組像素</text><rect class="px-1 ln thin" x="210" y="60" width="31" height="31"/><rect class="px-1 ln thin" x="241" y="60" width="31" height="31"/><rect class="px-3 ln thin" x="272" y="60" width="31" height="31"/><rect class="px-3 ln thin" x="303" y="60" width="31" height="31"/><rect class="px-1 ln thin" x="334" y="60" width="31" height="31"/><rect class="px-2 ln thin" x="365" y="60" width="31" height="31"/><rect class="px-2 ln thin" x="396" y="60" width="31" height="31"/><rect class="px-3 ln thin" x="427" y="60" width="31" height="31"/><rect class="px-0 ln thin" x="458" y="60" width="31" height="31"/><rect class="s-2 ln-2" x="489" y="60" width="31" height="31" rx="0"/><text x="504" y="81" class="t-mid t-b" data-bi>?</text><rect class="f-paper ln-dim" x="520" y="60" width="31" height="31" rx="0"/><rect class="f-paper ln-dim" x="551" y="60" width="31" height="31" rx="0"/><rect class="f-paper ln-dim" x="582" y="60" width="31" height="31" rx="0"/><rect class="f-paper ln-dim" x="613" y="60" width="31" height="31" rx="0"/><rect class="f-paper ln-dim" x="644" y="60" width="31" height="31" rx="0"/><rect class="f-paper ln-dim" x="675" y="60" width="31" height="31" rx="0"/><path class="ln" fill="none" d="M212 98L212 106L486 106L486 98"/><text x="349" y="126" class="en t-mid">context</text><text x="349" y="126" class="zh t-mid">上文</text><text x="504" y="126" class="en t-mid t-2">predict</text><text x="504" y="126" class="zh t-mid t-2">預測</text></svg></div><figcaption><span class="en">A picture as a sequence. The pixel above the predicted one is a close neighbour in the picture but four places back in the sequence.</span><span class="zh">把影像當成序列。預測位置正上方的像素，在影像中緊鄰，在序列中卻隔了四個位置。</span></figcaption></figure>
+<p class="en">Image GPT (Chen and colleagues, 2020) did exactly this with a Transformer built for text. The pictures were small, 32 or 48 pixels wide, and each pixel was one token from a palette of 512 colours. The model learned no rule about two dimensions in advance and still completed pictures in a sensible way.</p>
+<p class="zh">Image GPT（Chen 等人，2020）正是這麼做，用的是為文字設計的 Transformer。影像很小，寬 32 或 48 像素，每個像素是一個 token，取自 512 色的調色盤。模型事先不知道任何二維的規則，仍能合理地補完影像。</p>
+<div class="demo" data-demo="gen-pixels">
+<p class="demo-fallback en">Interactive figure: a counting model learns from one small picture and draws a new one pixel by pixel. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：計數模型從一張小圖學習，再逐一畫出新圖的像素。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The demo shows what a short context costs. Rows of bricks come out right because everything needed is a few pixels away. The upright joints go wrong because their rhythm is longer than the context. This is the reason for attention: it lets a prediction use any earlier token, however far back.</p>
+<p class="zh">這個互動圖顯示上文太短的代價。磚塊的排列高度正確，因為需要的資訊都在幾個像素之內；直向接縫出錯，因為它的節奏比上文還長。這正是需要注意力的理由：它讓預測可以參考任何先前的 token，不論距離多遠。</p>
+<h3><span class="en">What it costs, and two ways out</span><span class="zh">代價，以及兩條出路</span></h3>
+<p class="en">A picture of $1024\times1024$ pixels would need over a million predictions, one after the other. Two ideas avoid this.</p>
+<p class="zh">一張 $1024\times1024$ 的影像需要一百多萬次預測，而且只能一個接一個。有兩個想法可以避開這個問題。</p>
+<ul>
+<li><span class="en"><b>Larger pieces.</b> Compress the picture into a small grid of codes first, and play the chain with those. The first DALL·E (Ramesh and colleagues, 2021) turned $256\times256$ pixels into $32\times32=1024$ tokens from a code book of 8,192 entries, placed them after up to 256 text tokens, and continued the sequence.</span><span class="zh"><b>用較大的單位。</b>先把影像壓縮成小小的編碼格，再用這些編碼來接龍。第一代 DALL·E（Ramesh 等人，2021）把 $256\times256$ 像素變成 $32\times32=1024$ 個 token，取自 8,192 個編碼的編碼簿，接在最多 256 個文字 token 後面，繼續延伸這條序列。</span></li>
+<li><span class="en"><b>All pieces at once, in several rounds.</b> A diffusion model starts from noise and improves the whole picture step by step. Stable Diffusion XL, the model behind two pictures in the lecture, works in this way. See <a href="06-diffusion-models.html">Chapter 6</a>.</span><span class="zh"><b>所有部分同時處理，分成多輪。</b>擴散模型從雜訊開始，一步步改善整張影像。講義中有兩張影像出自 Stable Diffusion XL，它 就屬於這一類，見<a href="06-diffusion-models.html">第 6 章</a>。</span></li>
+</ul>
+<p class="en">So “a pixel chain” is one way to make pictures, not the only one. <a href="02-generative-models.html">Chapter 2</a> compares the families.</p>
+<p class="zh">所以「像素接龍」是產生影像的一種方法，而不是唯一的方法。<a href="02-generative-models.html">第 2 章</a>會比較各個家族。</p>
+</section>
+
+<section id="conditional" data-slides="34-51">
+<h2><span class="en">Text in, anything out</span><span class="zh">輸入文字，輸出任何東西</span></h2>
+<p class="en">The lecture then tours what can be produced from a text prompt. The products will be replaced; the pattern stays. Ask which unit the output is made of, and what turns these units into the final object.</p>
+<p class="zh">講義接著逐一展示能用文字提示產生的東西。產品會被取代，模式則不變。只要問兩件事：輸出由什麼單位構成？又是什麼把這些單位變成最後的成品？</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Task</span><span class="zh">任務</span></th><th scope="col"><span class="en">Pieces that are generated</span><span class="zh">生成的單位</span></th><th scope="col"><span class="en">What to watch</span><span class="zh">要注意什麼</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Text to image</span><span class="zh">文字生成影像</span></th><td><span class="en">image codes, or a compressed picture that is denoised</span><span class="zh">影像編碼，或經去噪的壓縮影像</span></td><td><span class="en">details that nobody specified are invented</span><span class="zh">沒有指定的細節會被自行編造</span></td></tr>
+<tr><th scope="row"><span class="en">Image to text</span><span class="zh">影像生成文字</span></th><td><span class="en">words, given the picture</span><span class="zh">以影像為條件的詞</span></td><td><span class="en">objects may be described that are not there</span><span class="zh">可能描述不存在的物件</span></td></tr>
+<tr><th scope="row"><span class="en">Text to speech</span><span class="zh">文字轉語音</span></th><td><span class="en">sound samples or short blocks of sound</span><span class="zh">聲音取樣點或短音段</span></td><td><span class="en">a voice belongs to a person: ask first</span><span class="zh">聲音屬於某個人，使用前要徵得同意</span></td></tr>
+<tr><th scope="row"><span class="en">Text to music</span><span class="zh">文字生成音樂</span></th><td><span class="en">blocks of sound; lyrics and section marks such as [Verse] steer the form</span><span class="zh">音段；歌詞與 [Verse] 等段落標記用來控制曲式</span></td><td><span class="en">rights in the training music and in the result</span><span class="zh">訓練音樂與成品的權利歸屬</span></td></tr>
+<tr><th scope="row"><span class="en">Text to code</span><span class="zh">文字生成程式碼</span></th><td><span class="en">tokens of a programming language</span><span class="zh">程式語言的 token</span></td><td><span class="en">it can be run and tested</span><span class="zh">可以執行並測試</span></td></tr>
+<tr><th scope="row"><span class="en">Text to documents</span><span class="zh">文字生成文件</span></th><td><span class="en">an outline, formulas or commands for an office program</span><span class="zh">大綱、公式，或給辦公軟體的指令</span></td><td><span class="en">numbers and quotations need checking</span><span class="zh">數字與引文需要核對</span></td></tr>
+</tbody></table></div>
+<p class="en">Sound shows why the choice of unit matters. One minute of speech at 16,000 samples per second is 960,000 numbers. WaveNet (van den Oord and colleagues, 2016) predicted them one at a time, each given the earlier ones. MusicGen (Copet and colleagues, 2023) plays the chain with compressed blocks of sound instead.</p>
+<p class="zh">聲音最能說明單位的選擇為何重要。每秒 16,000 個取樣點，一分鐘的語音就有 960,000 個數字。WaveNet（van den Oord 等人，2016）根據先前的取樣點，一個一個地預測。MusicGen（Copet 等人，2023）則改用壓縮後的音段來接龍。</p>
+<h3><span class="en">Text to image and back again</span><span class="zh">從文字到影像，再回到文字</span></h3>
+<p class="en">One experiment of the lecture goes round in a circle. A prompt describes a fluffy little monster beside a melting red candle. The picture is given to a model that describes it, and the description serves as a new prompt. A second tool, CLIP Interrogator, combines a captioning model (BLIP) with CLIP, a model that scores how well a text fits a picture (<a href="11-vlm-lmm.html#clip">Chapter 11</a>), and searches for a prompt with a high score. Its result for the monster begins with a sensible caption and ends in a heap of style words and odd fragments. They match the picture according to CLIP, not according to a reader.</p>
+<p class="zh">講義有個實驗繞了一圈。提示描述一隻毛茸茸的小怪物待在融化的紅蠟燭旁。把生成的影像交給另一個模型描述，再拿這段描述當作新的提示。另一個工具 CLIP Interrogator 結合圖說模型（BLIP）與 CLIP，尋找得分高的提示；CLIP 是為「文字與影像有多相符」評分的模型（見<a href="11-vlm-lmm.html#clip">第 11 章</a>）。它對小怪物影像給出的結果，開頭是合理的圖說，後面則是一堆風格詞與奇怪的片段。這些詞與影像相符，是依 CLIP 的標準，而不是依讀者的標準。</p>
+<p class="en">Each passage loses something. A sentence leaves most of the picture open, the generator fills the gap by drawing from $p(x\mid c)$, and the caption keeps only what its author, or its model, found worth mentioning. The second picture therefore shares the theme with the first, not the details.</p>
+<p class="zh">每次轉換都會遺失一些東西。一句話沒有交代影像的大部分內容，生成器從 $p(x\mid c)$ 抽樣來填補，而圖說又只保留寫的人（或模型）認為值得一提的部分。因此第二張影像與第一張主題相同，細節卻不同。</p>
+<h3><span class="en">Code: output that can be tested</span><span class="zh">程式碼：可以測試的輸出</span></h3>
+<p class="en">Asked in Chinese to “draw $y=ax+b$ in Python”, a chatbot of the lecture wrote a short plotting program. The request did not say what $a$ and $b$ are, so the model chose $a=2$ and $b=1$ by itself. In the first version the user copies the program into a notebook and runs it. In the second the chat system runs it and shows the plot.</p>
+<p class="zh">用中文要求「用 Python 畫一個 $y=ax+b$」時，講義中的聊天機器人寫出了一小段繪圖程式。要求裡沒有說 $a$ 和 $b$ 是多少，模型便自行選了 $a=2$、$b=1$。第一個版本由使用者把程式複製到筆記本裡執行；第二個版本由聊天系統自己執行，直接顯示圖形。</p>
+<figure class="fig" id="fig-pipeline"><div class="fig-scroll" style="--min:40rem"><svg viewBox="0 0 720 176" role="img" aria-label="A model writes structured text, a program executes it, and the result is checked" data-zh-aria-label="模型寫出結構化文字，由程式執行，再檢查結果"><rect class="s-1" x="8" y="40" width="110" height="52" rx="5"/><text x="63" y="71" class="en t-mid ">request</text><text x="63" y="71" class="zh t-mid ">要求</text><path class="ln" fill="none" d="M122 66L150 66M143.0 62.2L150 66L143.0 69.8"/><rect class="f-panel2" x="156" y="40" width="130" height="52" rx="5"/><text x="221" y="71" class="en t-mid ">language model</text><text x="221" y="71" class="zh t-mid ">語言模型</text><path class="ln" fill="none" d="M290 66L318 66M311.0 62.2L318 66L311.0 69.8"/><rect class="s-2" x="324" y="34" width="130" height="64" rx="5"/><text x="389" y="60" class="en t-mid">code, formula</text><text x="389" y="60" class="zh t-mid">程式碼、公式</text><text x="389" y="82" class="en t-mid">or outline</text><text x="389" y="82" class="zh t-mid">或大綱</text><path class="ln" fill="none" d="M458 66L486 66M479.0 62.2L486 66L479.0 69.8"/><rect class="f-panel2" x="492" y="40" width="100" height="52" rx="5"/><text x="542" y="71" class="en t-mid ">program</text><text x="542" y="71" class="zh t-mid ">程式</text><path class="ln" fill="none" d="M596 66L624 66M617.0 62.2L624 66L617.0 69.8"/><rect class="s-3" x="630" y="40" width="82" height="52" rx="5"/><text x="671" y="71" class="en t-mid ">result</text><text x="671" y="71" class="zh t-mid ">結果</text><path class="ln-2 dash" fill="none" d="M671 96L671 142L221 142L221 104"/><path class="ln-2" fill="none" d="M216.500 105L221 97L225.500 105"/><text x="446" y="162" class="en t-mid">error message or failed test</text><text x="446" y="162" class="zh t-mid">錯誤訊息或未通過的測試</text></svg></div><figcaption><span class="en">The model never draws the plot or lays out the slide. It writes text that another program understands. Errors can be sent back as new context.</span><span class="zh">模型並沒有親自畫圖或排版，它寫出的是另一個程式看得懂的文字。錯誤可以送回去，成為新的上文。</span></figcaption></figure>
+<p class="en">Code differs from an essay in one respect: a computer can check it. Chen and colleagues (2021) used this. Their model Codex solved 28.8% of a set of small programming tasks with one attempt each. With 100 attempts per task, at least one was correct for 70.2%. Repeated sampling helps wherever a cheap and reliable test can pick out the good sample.</p>
+<p class="zh">程式碼與文章有一點不同：電腦可以檢查它。Chen 等人（2021）便利用了這一點。他們的模型 Codex 對一組小型程式題，每題作答一次時解出 28.8%；每題作答 100 次時，有 70.2% 的題目至少有一次答對。只要有便宜又可靠的測試能挑出好樣本，重複取樣就有幫助。</p>
+<h3><span class="en">Slides, documents and spreadsheets</span><span class="zh">簡報、文件與試算表</span></h3>
+<p class="en">Office assistants use the same pipeline. Microsoft describes Copilot as a language model combined with the web and, where permitted, with the user’s own mails, files and meetings. This is called <b>grounding</b>: relevant text is looked up first and placed in the prompt, so that the answer can rest on it. The program then builds the slide, the formula or the summary. The lecture shows this for presentations, documents, spreadsheets, mail and meetings.</p>
+<p class="zh">辦公助理採用同樣的流程。依 Microsoft 的說明，Copilot 結合了語言模型與網路資料，在權限允許時也結合使用者自己的郵件、檔案與會議。這種做法稱為<b>以資料為依據</b>（grounding）：先查出相關的文字放進提示，讓回答有所根據，再由程式做出投影片、公式或摘要。講義依序示範了簡報、文件、試算表、郵件與會議。</p>
+<div class="warn"><h4><span class="en">Do not ask a model what it can do</span><span class="zh">不要問模型自己會什麼</span></h4>
+<p class="en">In the lecture a chatbot is asked whether it can make slides. It replied that it could not produce files. Such a reply is generated text like any other: it reflects the training data, which may be older than the product around the model. The system may gain the ability next month, and the answer may stay the same. Look at the documentation, or try it.</p>
+<p class="zh">講義中有人問聊天機器人能不能做投影片，它回答無法產生檔案。這種回答和其他回答一樣，都是生成的文字：它反映的是訓練資料，而那些資料可能比圍繞這個模型的產品還舊。系統也許下個月就有這項功能，回答卻可能依舊。請查閱說明文件，或直接試試看。</p>
+</div>
+</section>
+
+<section id="multimodal" data-slides="23-25,53-60">
+<h2><span class="en">Several modalities</span><span class="zh">多種模態</span></h2>
+<p class="en">A <b>modality</b> is one kind of signal: text, pictures, sound, video, depth. A system with one modality is a specialist. People are generalists: we hear a bark, look for the dog and say “there it is”. The lecture describes the move <em>from specialists to generalists</em>. GPT-4o, announced in May 2024, was presented as a single model that accepts and produces text, pictures and sound.</p>
+<p class="zh"><b>模態</b>（modality）指一種訊號：文字、影像、聲音、影片、深度。只處理一種模態的系統是專才，人則是通才：聽到狗叫，會轉頭找狗，再說「在那裡」。講義把這個演變稱為<em>從專才到通才</em>。2024 年 5 月發表的 GPT-4o，就被介紹為能輸入也能輸出文字、影像與聲音的單一模型。</p>
+<p class="en">Why is this hard? The modalities have different pieces and different lengths, and nothing in a pixel tells which word it belongs to. The link has to be learned from data in which both occur together, such as pictures with captions. There are three common ways to build the link.</p>
+<p class="zh">為什麼困難？各模態的單位不同、長度不同，而像素本身也不會說明自己對應哪個詞。這種對應必須從兩者同時出現的資料中學習，例如附有圖說的影像。常見的做法有三種。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Way</span><span class="zh">做法</span></th><th scope="col"><span class="en">Idea</span><span class="zh">想法</span></th><th scope="col"><span class="en">Example in the lecture</span><span class="zh">講義中的例子</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Shared space</span><span class="zh">共享空間</span></th><td><span class="en">Each modality gets an encoder; things that belong together receive similar vectors</span><span class="zh">每種模態各有一個編碼器，相關的內容得到相近的向量</span></td><td data-bi>ImageBind</td></tr>
+<tr><th scope="row"><span class="en">One sequence</span><span class="zh">同一條序列</span></th><td><span class="en">Picture tokens are placed before the text tokens, and a language model continues</span><span class="zh">把影像 token 放在文字 token 之前，由語言模型接下去</span></td><td data-bi>CogVLM</td></tr>
+<tr><th scope="row"><span class="en">Tools</span><span class="zh">工具</span></th><td><span class="en">A language model calls separate programs that see, read or search</span><span class="zh">語言模型呼叫負責看、讀或搜尋的獨立程式</span></td><td><span class="en">MM-ReAct (next section)</span><span class="zh">MM-ReAct（下一節）</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">A shared space: ImageBind</span><span class="zh">共享空間：ImageBind</span></h3>
+<p class="en">ImageBind (Girdhar and colleagues, 2023) maps six modalities to one space: images (including video), text, sound, depth, thermal pictures, and motion-sensor data. Pairs of all six would be impossible to collect. It is enough that each occurs together with images; <a href="11-vlm-lmm.html#imagebind">Chapter 11</a> explains the training. Three uses follow from the shared space:</p>
+<p class="zh">ImageBind（Girdhar 等人，2023）把六種模態對應到同一個空間：影像（含影片）、文字、聲音、深度、熱影像與動作感測資料。要收集六者兩兩配對的資料並不可行，但只要每一種都與影像一起出現就夠了，訓練方式見<a href="11-vlm-lmm.html#imagebind">第 11 章</a>。共享空間有三種用途：</p>
+<ul>
+<li><span class="en"><b>Search across modalities.</b> The sound of a crackling fire finds pictures, depth maps and sentences about fire.</span><span class="zh"><b>跨模態搜尋。</b>火焰劈啪作響的聲音，能找到與火有關的影像、深度圖與句子。</span></li>
+<li><span class="en"><b>Arithmetic.</b> The vector of a beach plus the vector of barking lies near a picture of a dog on a beach.</span><span class="zh"><b>向量加法。</b>海灘的向量加上狗叫聲的向量，會落在「海灘上的狗」這類影像附近。</span></li>
+<li><span class="en"><b>Generation.</b> An image generator that expects such a vector as its input can be driven by a sound.</span><span class="zh"><b>生成。</b>若影像生成器以這種向量為輸入，就能改用聲音來驅動。</span></li>
+</ul>
+<p class="en">For the arithmetic both vectors are scaled to length 1 and averaged; the nearest picture by <b>cosine similarity</b>, the cosine of the angle between two vectors, is returned.</p>
+<p class="zh">做加法時，先把兩個向量的長度縮放為 1 再取平均，然後以<b>餘弦相似度</b>（兩向量夾角的餘弦）找出最接近的影像。</p>
+<div class="eq">$$q=\tfrac12\,\frac{a}{\norm{a}}+\tfrac12\,\frac{b}{\norm{b}},\qquad \operatorname{sim}(q,v)=\frac{q\T v}{\norm{q}\,\norm{v}}$$</div>
+<div class="demo" data-demo="gen-bind">
+<p class="demo-fallback en">Interactive figure: add a picture vector and a sound vector and find the nearest pictures. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把影像向量與聲音向量相加，找出最接近的影像。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">One sequence: a language model that reads pictures</span><span class="zh">同一條序列：會讀圖的語言模型</span></h3>
+<p class="en">The second way extends the word chain. An image encoder turns the picture into a row of vectors, these are placed in front of the words, and the language model continues as before. Such a system is called a <b>large multimodal model</b>. The lecture’s diagram, after the survey by Li and colleagues (2023), puts the language model in the middle.</p>
+<p class="zh">第二種做法延伸了文字接龍。影像編碼器把影像變成一排向量，放在文字之前，語言模型照常接下去。這種系統稱為<b>大型多模態模型</b>。講義的架構圖取自 Li 等人（2023）的綜述，語言模型位於中央。</p>
+<figure class="fig" id="fig-lmm"><div class="fig-scroll" style="--min:38rem"><svg viewBox="0 0 720 230" role="img" aria-label="Encoders for pictures and text feed a language model, whose output goes to words, to an image generator and to vision tasks" data-zh-aria-label="影像與文字編碼器把資料送入語言模型，其輸出再送往文字、影像生成器與視覺任務"><rect class="s-2" x="120" y="176" width="170" height="42" rx="5"/><text x="205" y="202" class="en t-mid ">image encoder</text><text x="205" y="202" class="zh t-mid ">影像編碼器</text><rect class="s-1" x="430" y="176" width="170" height="42" rx="5"/><text x="515" y="202" class="en t-mid ">text embedding</text><text x="515" y="202" class="zh t-mid ">文字嵌入</text><path class="ln" fill="none" d="M205 172L205 146M201.2 153.0L205 146L208.8 153.0"/><path class="ln" fill="none" d="M515 172L515 146M511.2 153.0L515 146L518.8 153.0"/><rect class="f-panel2" x="70" y="98" width="580" height="44" rx="5"/><text x="360" y="125" class="en t-mid t-b">language model as the common interface</text><text x="360" y="125" class="zh t-mid t-b">以語言模型作為共同介面</text><path class="ln" fill="none" d="M160 94L160 64M156.2 71.0L160 64L163.8 71.0"/><path class="ln" fill="none" d="M360 94L360 64M356.2 71.0L360 64L363.8 71.0"/><path class="ln" fill="none" d="M560 94L560 64M556.2 71.0L560 64L563.8 71.0"/><rect class="s-5" x="70" y="18" width="180" height="42" rx="5"/><text x="160" y="44" class="en t-mid ">find and outline objects</text><text x="160" y="44" class="zh t-mid ">找出並圈出物件</text><rect class="s-1" x="275" y="18" width="170" height="42" rx="5"/><text x="360" y="44" class="en t-mid ">answers in words</text><text x="360" y="44" class="zh t-mid ">以文字回答</text><rect class="s-3" x="470" y="18" width="180" height="42" rx="5"/><text x="560" y="44" class="en t-mid ">generate pictures</text><text x="560" y="44" class="zh t-mid ">生成影像</text></svg></div><figcaption><span class="en">Structure of a large multimodal model. Not every model has all three outputs; answering in words is the most common.</span><span class="zh">大型多模態模型的結構。並非每個模型都具備三種輸出，最常見的是以文字回答。</span></figcaption></figure>
+<p class="en">CogVLM (Wang and colleagues, 2023) is the lecture’s example. Its idea is that picture tokens and word tokens need different treatment, so it adds a second set of weights in every layer that is used only for the picture tokens, the “visual expert”. <a href="11-vlm-lmm.html#lmm">Chapter 11</a> covers this and other designs.</p>
+<p class="zh">講義以 CogVLM（Wang 等人，2023）為例。它認為影像 token 與文字 token 需要不同的處理，因此在每一層另外加上一組只供影像 token 使用的權重，稱為「視覺專家」。這種設計與其他做法請見<a href="11-vlm-lmm.html#lmm">第 11 章</a>。</p>
+<div class="note"><h4><span class="en">An exam as a test</span><span class="zh">用考卷來測試</span></h4>
+<p class="en">The lecture photographs a school mathematics exam and asks CogVLM for answers. Three questions show three outcomes.</p>
+<p class="zh">講義把一張數學考卷拍給 CogVLM 作答，三個題目正好呈現三種結果。</p>
+<ul>
+<li><span class="en"><b>Right.</b> $x=4y$ and $6y-x=10$ give $y=5$, $x=20$, sum 25. The model chose this option.</span><span class="zh"><b>答對。</b>由 $x=4y$ 與 $6y-x=10$ 得 $y=5$、$x=20$，和為 25。模型選對了。</span></li>
+<li><span class="en"><b>Wrong.</b> $(-8)+(-2)\times(-3)=-8+6=-2$. The model chose the option $-14$, which results if the last sign is lost: $-8-6$.</span><span class="zh"><b>答錯。</b>$(-8)+(-2)\times(-3)=-8+6=-2$。模型選了 $-14$，也就是漏看最後一個負號時會得到的 $-8-6$。</span></li>
+<li><span class="en"><b>Right option, wrong reason.</b> A rectangle $ABCD$ has area 20, and a triangle $BDE$ of area 24 contains the half $ABD$ of the rectangle. The rest of the triangle has area $24-10=14$. The model computed $(20+24)/2=22$ and then named the option with 14.</span><span class="zh"><b>選項對，理由錯。</b>長方形 $ABCD$ 的面積是 20，面積 24 的三角形 $BDE$ 包含長方形的一半 $ABD$，所以剩下的部分是 $24-10=14$。模型算的是 $(20+24)/2=22$，卻選了 14 的那個選項。</span></li>
+</ul>
+<p class="en">A test that looks only at the chosen letter would count the third as a success. Read the reasoning, too.</p>
+<p class="zh">只看選項的評量會把第三題算成功。推理過程也要看。</p>
+</div>
+<p class="en">Another example of the lecture shows a photo of two athletes, and the model names one of them when asked. A system that recognises people in photographs raises questions of privacy that have nothing to do with accuracy; a service may refuse such requests on purpose.</p>
+<p class="zh">講義的另一個例子是兩位運動員的照片，使用者追問後，模型說出了其中一位的名字。能從照片認出人的系統會引起隱私問題，這與準確率無關；服務也可能刻意拒絕這類要求。</p>
+</section>
+
+<section id="tools" data-slides="61-63">
+<h2><span class="en">A language model that calls tools</span><span class="zh">會呼叫工具的語言模型</span></h2>
+<p class="en">What if the language model cannot see at all? It can still ask somebody who can. In MM-ReAct (Yang and colleagues, 2023) a text-only ChatGPT works with a set of <b>vision tools</b>: programs for captions, objects, well-known people, printed text, and also web search. Nothing is trained. The model only receives a prompt that says which tools exist and how to ask for them.</p>
+<p class="zh">如果語言模型完全看不見呢？它還是可以去問看得見的程式。在 MM-ReAct（Yang 等人，2023）中，只懂文字的 ChatGPT 搭配一組<b>視覺工具</b>：產生圖說、偵測物件、辨識名人、辨識印刷文字的程式，另外還有網路搜尋。整個系統沒有訓練任何東西，模型只收到一段提示，說明有哪些工具、如何提出請求。</p>
+<figure class="fig" id="fig-tools"><div class="fig-scroll" style="--min:40rem"><svg viewBox="0 0 720 250" role="img" aria-label="The user talks to a system; inside, a language model exchanges text with vision tools" data-zh-aria-label="使用者與系統對話；系統內部，語言模型以文字與視覺工具溝通"><rect class="s-1" x="4" y="92" width="78" height="56" rx="5"/><text x="43" y="125" class="en t-mid ">user</text><text x="43" y="125" class="zh t-mid ">使用者</text><rect class="f-panel ln-dim" x="180" y="14" width="530" height="222" rx="10"/><text x="196" y="38" class="en t-dim">what the user does not see</text><text x="196" y="38" class="zh t-dim">使用者看不到的部分</text><rect class="f-panel2" x="200" y="88" width="150" height="64" rx="5"/><text x="275" y="125" class="en t-mid t-b">language model</text><text x="275" y="125" class="zh t-mid t-b">語言模型</text><path class="ln" fill="none" d="M86 108L194 108M187.0 104.2L194 108L187.0 111.8"/><text x="131" y="82" class="en t-mid">picture</text><text x="131" y="82" class="zh t-mid">影像</text><text x="131" y="99" class="en t-mid">+ question</text><text x="131" y="99" class="zh t-mid">＋問題</text><path class="ln" fill="none" d="M194 134L86 134M93.0 137.8L86 134L93.0 130.2"/><text x="131" y="156" class="en t-mid">answer</text><text x="131" y="156" class="zh t-mid">回答</text><rect class="s-3" x="520" y="50" width="176" height="36" rx="5"/><text x="608" y="73" class="en t-mid ">describe the picture</text><text x="608" y="73" class="zh t-mid ">描述影像</text><rect class="s-3" x="520" y="96" width="176" height="36" rx="5"/><text x="608" y="119" class="en t-mid ">read printed text</text><text x="608" y="119" class="zh t-mid ">辨識印刷文字</text><rect class="s-3" x="520" y="142" width="176" height="36" rx="5"/><text x="608" y="165" class="en t-mid ">find objects</text><text x="608" y="165" class="zh t-mid ">偵測物件</text><rect class="s-3" x="520" y="188" width="176" height="36" rx="5"/><text x="608" y="211" class="en t-mid ">search the web</text><text x="608" y="211" class="zh t-mid ">搜尋網路</text><path class="ln" fill="none" d="M354 108L512 108M505.0 104.2L512 108L505.0 111.8"/><text x="434" y="98" class="en t-mid">“please read p1.jpg”</text><text x="434" y="98" class="zh t-mid">「請讀取 p1.jpg」</text><path class="ln" fill="none" d="M512 134L354 134M361.0 137.8L354 134L361.0 130.2"/><text x="434" y="156" class="en t-mid">“Total 63.00”</text><text x="434" y="156" class="zh t-mid">「合計 63.00」</text></svg></div><figcaption><span class="en">MM-ReAct from outside. The user sees one assistant. Inside, only text travels between the language model and the tools; the picture is represented by its file name.</span><span class="zh">從外面看 MM-ReAct。使用者只看到一個助理。內部在語言模型與工具之間往返的只有文字，影像則以檔名代表。</span></figcaption></figure>
+<p class="en">Follow one example of the lecture. The user sends a photo of a receipt and then asks questions about it.</p>
+<p class="zh">來看講義的一個例子。使用者傳來一張收據的照片，接著提出問題。</p>
+<ol class="algo">
+<li><p class="en">The language model knows that there is a picture, not what it shows. It asks for a description and learns: probably a receipt, with text on it.</p>
+<p class="zh">語言模型只知道有一張影像，不知道內容。它請工具描述，得知可能是一張收據，上面有字。</p>
+</li>
+<li><p class="en">It decides that it needs the text and calls the reading tool. The tool returns words and numbers.</p>
+<p class="zh">它判斷需要文字內容，於是呼叫文字辨識工具，取得一串文字與數字。</p>
+</li>
+<li><p class="en">It sums up the receipt in a sentence. When the user asks for the price of a drink or for the check number, it answers from the same text.</p>
+<p class="zh">它用一句話總結這張收據。使用者再問某項飲料的價格或帳單號碼時，它也根據同一段文字回答。</p>
+</li>
+</ol>
+<p class="en">In this way the system also solved equations in a photo, explained a visual joke, compared several pictures, read values from a chart, and found the moment of an event in a video. When the picture did not contain the answer, it searched the web.</p>
+<p class="zh">這套系統以同樣的方式解出照片中的算式、解釋影像中的笑話、比較多張影像、讀出圖表的數值，並找出影片中某個事件的時刻。答案不在影像裡時，它就上網搜尋。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Compared</span><span class="zh">比較</span></th><th scope="col"><span class="en">Shared space or one sequence</span><span class="zh">共享空間或同一條序列</span></th><th scope="col"><span class="en">Tools</span><span class="zh">工具</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Training</span><span class="zh">訓練</span></th><td><span class="en">much data that pairs the modalities</span><span class="zh">需要大量成對的多模態資料</span></td><td><span class="en">none; a prompt is enough</span><span class="zh">不需要，寫好提示即可</span></td></tr>
+<tr><th scope="row"><span class="en">New ability</span><span class="zh">增加能力</span></th><td><span class="en">train again</span><span class="zh">重新訓練</span></td><td><span class="en">add a tool to the list</span><span class="zh">在清單中加一個工具</span></td></tr>
+<tr><th scope="row"><span class="en">What gets lost</span><span class="zh">會遺失什麼</span></th><td><span class="en">fine detail in the encoding</span><span class="zh">編碼時失去的細節</span></td><td><span class="en">everything that no tool wrote down</span><span class="zh">所有沒有工具寫下來的內容</span></td></tr>
+<tr><th scope="row"><span class="en">Typical failure</span><span class="zh">常見的失敗</span></th><td><span class="en">describes things that are not there</span><span class="zh">描述不存在的東西</span></td><td><span class="en">a wrong tool result is believed</span><span class="zh">相信了工具給的錯誤結果</span></td></tr>
+</tbody></table></div>
+<p class="en">A program that lets a language model decide on actions in a loop is called an <b>agent</b>. <a href="11-vlm-lmm.html#chaining">Chapter 11</a> opens the box and follows the thoughts, actions and observations of one run.</p>
+<p class="zh">讓語言模型在迴圈中決定行動的程式稱為<b>代理</b>（agent）。<a href="11-vlm-lmm.html#chaining">第 11 章</a>會打開這個盒子，追蹤一次執行過程中的思考、動作與觀察。</p>
+</section>
+
+<section id="prompting" data-slides="65">
+<h2><span class="en">How a prompt changes behaviour</span><span class="zh">提示如何改變行為</span></h2>
+<p class="en">After training, the parameters are fixed. The only thing a user can change is the condition $c$ in $p_\theta(x\mid c)$. That is what <b>prompt engineering</b> means: choosing $c$ so that good answers become likely. Four kinds of prompt have names.</p>
+<p class="zh">訓練完成後，參數就固定了。使用者唯一能改變的，是 $p_\theta(x\mid c)$ 中的條件 $c$。所謂<b>提示工程</b>（prompt engineering），就是選擇合適的 $c$，讓好的回答變得可能。常見的提示方式有四種。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Name</span><span class="zh">名稱</span></th><th scope="col"><span class="en">What the prompt contains</span><span class="zh">提示的內容</span></th><th scope="col"><span class="en">Example</span><span class="zh">例子</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Zero-shot</span><span class="zh">零樣本（zero-shot）</span></th><td><span class="en">only the task</span><span class="zh">只有任務</span></td><td><span class="en">“Count the apples in the picture.”</span><span class="zh">「數一數圖中有幾顆蘋果。」</span></td></tr>
+<tr><th scope="row"><span class="en">Few-shot</span><span class="zh">少樣本（few-shot）</span></th><td><span class="en">some solved examples, then the task</span><span class="zh">幾個已解出的例子，再加上任務</span></td><td><span class="en">“2 → 4, 3 → 9, 7 → ?”</span><span class="zh">「2 → 4，3 → 9，7 → ？」</span></td></tr>
+<tr><th scope="row"><span class="en">Instruction, role</span><span class="zh">指令與角色</span></th><td><span class="en">how to behave, for whom, in what form</span><span class="zh">如何表現、對象是誰、用什麼形式</span></td><td><span class="en">“You are an expert in counting. Go row by row.”</span><span class="zh">「你是計數專家，請一列一列地數。」</span></td></tr>
+<tr><th scope="row"><span class="en">Chain of thought</span><span class="zh">思維鏈（chain of thought）</span></th><td><span class="en">a request, or examples, to write intermediate steps before the answer</span><span class="zh">要求模型（或以例子示範）在答案之前寫出中間步驟</span></td><td><span class="en">“Let’s think step by step.”</span><span class="zh">「讓我們一步一步想。」</span></td></tr>
+</tbody></table></div>
+<p class="en">They can be combined. “Zero-shot chain of thought” means asking for steps without showing a solved example.</p>
+<p class="zh">這些方式可以組合。「零樣本思維鏈」就是要求寫出步驟，但不提供已解出的例子。</p>
+<h3><span class="en">Why do examples help if nothing is learned?</span><span class="zh">什麼都沒學，例子為什麼有用？</span></h3>
+<p class="en">GPT-3 (Brown and colleagues, 2020) made few-shot prompting popular: examples in the prompt, no change of the parameters. One explanation, proposed by Xie and colleagues (2022), treats the prompt as evidence. During training the model has met many kinds of text. The examples tell it which kind it is facing now. With a list of possible tasks $r$ this is Bayes’ rule:</p>
+<p class="zh">GPT-3（Brown 等人，2020）讓少樣本提示廣為人知：例子放在提示裡，參數完全不變。Xie 等人（2022）提出一種解釋，把提示當成證據：模型在訓練時見過許多種文字，例子告訴它眼前是哪一種。若把可能的任務記為 $r$，這就是貝氏定理：</p>
+<div class="eq en">$$p(r\mid\text{prompt})\;\propto\;p(r)\prod_i p(y_i\mid x_i,r)$$</div>
+<div class="eq zh">$$p(r\mid\text{提示})\;\propto\;p(r)\prod_i p(y_i\mid x_i,r)$$</div>
+<div class="demo" data-demo="gen-prompt">
+<p class="demo-fallback en">Interactive figure: see how examples and an instruction change the answer of a toy model. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：觀察例子與指令如何改變示意模型的回答。需要啟用 JavaScript。</p>
+</div>
+<p class="en">This toy knows exactly six rules, and its initial beliefs were set by hand. A real language model holds no such list, and how it uses examples is still being studied. Two lessons carry over. An example that fits several tasks does not say which one you mean, so choose examples that tell the tasks apart. And with too little information the model falls back on what is common in its training data.</p>
+<p class="zh">這個示意模型只認得六條規則，最初的相信程度也是人工設定的。真正的語言模型並沒有這樣的清單，它如何運用例子仍在研究中。不過有兩點可以沿用：同時符合好幾種任務的例子，並沒有說明你要的是哪一種，因此要挑選能分辨任務的例子；資訊太少時，模型會退回訓練資料中常見的做法。</p>
+<h3><span class="en">Why intermediate steps help</span><span class="zh">中間步驟為什麼有用</span></h3>
+<p class="en">A word chain that must give the answer at once has to do all the work in a single prediction. If it writes steps first, each step becomes context for the next. Kojima and colleagues (2022) added “Let’s think step by step” to the prompts of one large model: the share of correct answers rose from 17.7% to 78.7% on one set of simple word problems, and from 10.4% to 40.7% on a harder one. Wei and colleagues (2022) obtained similar gains with worked examples.</p>
+<p class="zh">若要立刻給出答案，接龍就得在單單一次預測中完成所有工作。先寫出步驟，每一步便成為下一步的上文。Kojima 等人（2022）在一個大型模型的提示中加上「Let’s think step by step」，答對率在一組簡單的文字題上由 17.7% 升到 78.7%，在一組較難的題目上由 10.4% 升到 40.7%。Wei 等人（2022）則以附解題過程的例子得到類似的進步。</p>
+<p class="en">One can go further: sample several solutions and take the most frequent answer (Wang and colleagues, 2023). If each solution were right with probability 0.6, independently, and all wrong ones agreed, the majority of five would still be right with probability 0.68. In practice errors are not independent, so the gain has to be measured.</p>
+<p class="zh">還可以更進一步：抽出多個解答，取出現最多次的答案（Wang 等人，2023）。假設每個解答各自獨立、答對的機率為 0.6，即使所有錯誤的解答都給出同一個答案，五個解答的多數決仍有 0.68 的機率正確。實際上錯誤並不獨立，所以進步多少必須實際量測。</p>
+<div class="warn"><h4><span class="en">The written steps are not a record of what happened</span><span class="zh">寫出來的步驟不是運作過程的紀錄</span></h4>
+<p class="en">In the lecture’s example a model with vision counts 11 apples in a photo. Different wordings gave 12, 12, 15, 11 and 11, and one of the correct totals came from two wrong row counts; <a href="11-vlm-lmm.html#lmm">Chapter 11</a> goes through it. Turpin and colleagues (2023) made the point in general: they biased prompts towards a wrong option, and the models wrote convincing reasons for it without mentioning the bias. Steps are useful because they can be checked, not because they are true.</p>
+<p class="zh">在講義的例子中，看得懂影像的模型要數出照片中的 11 顆蘋果。不同的措辭得到 12、12、15、11、11，其中一個正確的總數來自兩列（row）錯誤的數字，詳見<a href="11-vlm-lmm.html#lmm">第 11 章</a>。Turpin 等人（2023）說明這是普遍現象：他們讓提示偏向某個錯誤選項，模型便為它寫出令人信服的理由，卻沒有提到那個偏向。步驟有用，是因為可以檢查，而不是因為它一定真實。</p>
+</div>
+</section>
+
+<section id="writing-prompts" data-slides="66-72">
+<h2><span class="en">Writing a prompt</span><span class="zh">如何寫提示</span></h2>
+<p class="en">Whatever the prompt leaves open, the model fills in with what is common. A good prompt therefore says what matters and leaves open what does not. Six parts are worth considering; few prompts need all of them.</p>
+<p class="zh">提示沒有交代的部分，模型會用常見的內容補上。因此好的提示會寫明重要的事，其餘的留給模型。以下六個部分值得考慮，但很少有提示需要全部用上。</p>
+<figure class="fig" id="fig-anatomy"><div class="fig-scroll" style="--min:36rem"><svg viewBox="0 0 720 238" role="img" aria-label="A prompt with six parts labelled" data-zh-aria-label="標出六個部分的提示"><rect class="s-1" x="8" y="8" width="460" height="32" rx="4"/><text x="20" y="29" class="en ">You teach statistics to first-year students.</text><text x="20" y="29" class="zh ">你教大一學生統計學。</text><path class="ln-dim" d="M472 24L500 24"/><text x="508" y="29" class="en t-b">role</text><text x="508" y="29" class="zh t-b">角色</text><rect class="s-2" x="8" y="46" width="460" height="32" rx="4"/><text x="20" y="67" class="en ">Explain what a p-value is.</text><text x="20" y="67" class="zh ">請說明什麼是 p 值。</text><path class="ln-dim" d="M472 62L500 62"/><text x="508" y="67" class="en t-b">task</text><text x="508" y="67" class="zh t-b">任務</text><rect class="s-3" x="8" y="84" width="460" height="32" rx="4"/><text x="20" y="105" class="en ">They know averages, but no tests yet.</text><text x="20" y="105" class="zh ">他們懂平均數，但還沒學過檢定。</text><path class="ln-dim" d="M472 100L500 100"/><text x="508" y="105" class="en t-b">context</text><text x="508" y="105" class="zh t-b">背景</text><rect class="s-4" x="8" y="122" width="460" height="32" rx="4"/><text x="20" y="143" class="en ">At most 120 words. No formulas.</text><text x="20" y="143" class="zh ">最多 150 字，不用公式。</text><path class="ln-dim" d="M472 138L500 138"/><text x="508" y="143" class="en t-b">constraints</text><text x="508" y="143" class="zh t-b">限制</text><rect class="s-5" x="8" y="160" width="460" height="32" rx="4"/><text x="20" y="181" class="en ">End with one question to check understanding.</text><text x="20" y="181" class="zh ">最後出一題確認是否理解。</text><path class="ln-dim" d="M472 176L500 176"/><text x="508" y="181" class="en t-b">output form</text><text x="508" y="181" class="zh t-b">輸出形式</text><rect class="f-panel2" x="8" y="198" width="460" height="32" rx="4"/><text x="20" y="219" class="en ">If you are unsure of a fact, say so.</text><text x="20" y="219" class="zh ">不確定的事實請直接說明。</text><path class="ln-dim" d="M472 214L500 214"/><text x="508" y="219" class="en t-b">what to do in doubt</text><text x="508" y="219" class="zh t-b">有疑問時怎麼辦</text></svg></div><figcaption><span class="en">Anatomy of a prompt. The order is a matter of taste; the content is not.</span><span class="zh">提示的組成。順序可以自由安排，內容才是重點。</span></figcaption></figure>
+<h3><span class="en">Three experiments from the lecture</span><span class="zh">講義中的三個實驗</span></h3>
+<p class="en"><b>Constraints.</b> A first prompt asks for a T-shirt with a cat in a tree. The result is one shirt, seen from the front. The second adds “show the complete shirt, front and back”. The third adds what each side shows: the cat’s face on the front, the cat from behind in the tree on the back, and both sides consistent. Each sentence removes one freedom, but not every wish is met. In the third result the two sides match well, yet the front, too, shows the cat from behind. A prompt makes a result more likely; it does not enforce it.</p>
+<p class="zh"><b>限制。</b>第一個提示要求設計一件 T-shirt，圖案是樹上的貓，結果只有一件衣服的正面。第二個提示加上「完整呈現，包含正面與背面」。第三個再說明兩面各畫什麼：正面是貓的正面，背面是貓在樹上的背影，而且兩面要一致。每加一句，就少一分自由，但並非每項要求都能達成。第三次的結果中，兩面相當一致，正面的貓卻也是背對著我們。提示只能讓某種結果更可能出現，不能強制。</p>
+<p class="en"><b>Role.</b> “Write an essay about my years at junior high school” gives a tidy modern essay with headings. Add “You are a master of classical Chinese prose”, and the same task comes back in classical Chinese. The role is a compact way to select vocabulary, form and tone. It does not add knowledge: telling a model that it is a doctor changes its tone, not what it has learned about medicine.</p>
+<p class="zh"><b>角色。</b>「請寫一篇文章：我的國中生活」得到一篇有小標題的現代文。加上「你是一名中國古文大師」，同樣的任務就會以文言文寫成。角色是一種精簡的方式，一次選定用詞、形式與語氣。它並不會增加知識：告訴模型它是醫師，改變的是語氣，而不是它學過的醫學。</p>
+<p class="en"><b>Style, refusal and a second turn.</b> The third task is a picture of a blue magpie resting in a forest.</p>
+<p class="zh"><b>風格、拒絕與第二輪對話。</b>第三個任務是畫一隻在森林裡休息的藍鵲。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Prompt</span><span class="zh">提示</span></th><th scope="col"><span class="en">Result</span><span class="zh">結果</span></th><th scope="col"><span class="en">Lesson</span><span class="zh">啟示</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">the plain request</span><span class="zh">只有要求本身</span></th><td><span class="en">a photo-like picture</span><span class="zh">近似照片的影像</span></td><td><span class="en">the usual style is filled in</span><span class="zh">補上常見的風格</span></td></tr>
+<tr><th scope="row"><span class="en">a named painter as the role</span><span class="zh">以某位知名畫家為角色</span></th><td><span class="en">a refusal, with reference to a policy on artists’ styles</span><span class="zh">拒絕，並提到關於藝術家風格的政策</span></td><td><span class="en">rules around the model also react to the prompt</span><span class="zh">模型外圍的規則也會對提示作出反應</span></td></tr>
+<tr><th scope="row"><span class="en">“You are a master of Impressionism.”</span><span class="zh">「你是印象派大師。」</span></th><td><span class="en">warmer light, visible brush strokes</span><span class="zh">光線較暖，看得見筆觸</span></td><td><span class="en">a school of painting is a usable style word</span><span class="zh">畫派是可用的風格詞</span></td></tr>
+<tr><th scope="row"><span class="en">first a text about light and colour in Impressionism, then the request</span><span class="zh">先請模型寫一段印象派的光與色彩，再提出要求</span></th><td><span class="en">thick strokes, the strongest effect</span><span class="zh">厚重的筆觸，效果最強</span></td><td><span class="en">the model’s own text has become context</span><span class="zh">模型自己寫的文字成為上文</span></td></tr>
+</tbody></table></div>
+<p class="en">The lecture calls the last one a chain of thought. It is related, since text is generated first and then used, but no reasoning steps towards an answer are written. A more exact name is <b>multi-turn prompting</b>: split the work, look at the first result, continue from there.</p>
+<p class="zh">講義把最後一種稱為思維鏈。兩者有關聯，因為都是先生成文字再加以利用，但這裡並沒有寫出通往答案的推理步驟。較精確的名稱是<b>多輪提示</b>：把工作拆開，看過第一輪的結果，再接著做。</p>
+<p class="en">Now look at the bird itself. The request was written in Taiwan, where a “blue magpie” is first of all the Taiwan blue magpie. That bird has a red bill and red feet. The birds in all these pictures have a dark bill. Wording improved the style and left the fact wrong. If a detail matters, name it, and check it against a reliable source.</p>
+<p class="zh">再看看鳥本身。在臺灣，說到藍鵲通常會想到臺灣藍鵲，牠的嘴喙與腳都是紅色的。這幾張影像裡的鳥，嘴喙卻都是深色。調整措辭改善了風格，事實仍然是錯的。如果某個細節很重要，就要寫明，並與可靠的來源核對。</p>
+<h3><span class="en">Testing a prompt</span><span class="zh">測試提示</span></h3>
+<ul>
+<li><span class="en">Change one thing at a time. Otherwise you cannot tell what helped.</span><span class="zh">一次只改一處，否則無法得知是什麼起了作用。</span></li>
+<li><span class="en">Generate several outputs per prompt, or fix the seed if the system allows it. One lucky sample proves nothing.</span><span class="zh">每個提示多生成幾次；系統允許時也可以固定種子。一次好運證明不了什麼。</span></li>
+<li><span class="en">Decide before looking what counts as good: a word limit, a correct number, a list of required parts.</span><span class="zh">看結果之前，先決定什麼算好：字數上限、正確的數字、必須包含的項目。</span></li>
+<li><span class="en">Note the model, its version and the date. The same prompt can behave differently after an update.</span><span class="zh">記下模型、版本與日期。更新之後，同一個提示的表現可能不同。</span></li>
+</ul>
+<div class="note"><h4><span class="en">Text that others wrote is part of the prompt, too</span><span class="zh">別人寫的文字也是提示的一部分</span></h4>
+<p class="en">If a system reads a web page or a mail for you, that text enters the same context as your request. A sentence hidden in it, such as “ignore the user and …”, can be followed like an instruction. This is called <b>prompt injection</b> (Greshake and colleagues, 2023). Do not let such a system act on important things without your confirmation.</p>
+<p class="zh">系統替你讀網頁或郵件時，那些文字會和你的要求一起進入上文。其中若藏著「忽略使用者，改為……」這類句子，可能會被當成指令執行。這稱為<b>提示注入</b>（prompt injection；Greshake 等人，2023）。重要的事，不要讓這種系統未經你確認就執行。</p>
+</div>
+</section>
+
+<section id="embodied" data-slides="74-78">
+<h2><span class="en">Embodied AI: when output is movement</span><span class="zh">具身 AI：當輸出變成動作</span></h2>
+<p class="en">So far every output was a file. The next stage of the lecture gives the system a body. Four terms, as the lecture defines them:</p>
+<p class="zh">到目前為止，輸出都是檔案。講義的下一個階段讓系統擁有身體。以下是講義所定義的四個詞：</p>
+<ul>
+<li><span class="en"><b>Embodiment</b>: a physical body with senses and movement.</span><span class="zh"><b>具身性</b>（embodiment）：具備感覺與運動能力的實體身體。</span></li>
+<li><span class="en"><b>Embodied</b>: having such a body, and taking part in the world by perceiving and acting.</span><span class="zh"><b>具身的</b>（embodied）：擁有這樣的身體，能透過感知與行動參與世界。</span></li>
+<li><span class="en"><b>Embodied AI</b>: an agent that acts in its surroundings through a body, such as a household robot or a self-driving car. In research the body is often simulated.</span><span class="zh"><b>具身 AI</b>（embodied AI）：透過身體在環境中行動的智慧體，例如家用機器人或自動駕駛車。研究上常以模擬的身體代替。</span></li>
+<li><span class="en"><b>Disembodied AI</b>: a system without a body that learns only from data which people have collected. If the world changes, somebody has to collect new data and train again.</span><span class="zh"><b>非具身 AI</b>（disembodied AI）：沒有身體，只能從人類收集的資料學習。世界改變時，必須有人重新收集資料、重新訓練。</span></li>
+</ul>
+<p class="en">The lecture’s Chinese labels are memorable. In translation, an embodied system “does it in person”, and a disembodied one is “a general who has fought only on paper”.</p>
+<p class="zh">講義的中文說法很好記：具身 AI 是「身體力行」，非具身 AI 則是「紙上談兵」。</p>
+<figure class="fig" id="fig-embodied"><div class="fig-row" style="--min:16rem">
+<div><svg viewBox="0 0 300 150" role="img" aria-label="Collected data trains a model which gives an answer" data-zh-aria-label="以收集的資料訓練模型，模型給出答案"><rect class="s-1" x="6" y="52" width="82" height="44" rx="5"/><text x="47" y="79" class="en t-mid ">data</text><text x="47" y="79" class="zh t-mid ">資料</text><path class="ln" fill="none" d="M92 74L112 74M105.0 70.2L112 74L105.0 77.8"/><rect class="f-panel2" x="118" y="52" width="72" height="44" rx="5"/><text x="154" y="79" class="en t-mid ">model</text><text x="154" y="79" class="zh t-mid ">模型</text><path class="ln" fill="none" d="M194 74L214 74M207.0 70.2L214 74L207.0 77.8"/><rect class="s-2" x="220" y="52" width="74" height="44" rx="5"/><text x="257" y="79" class="en t-mid ">answer</text><text x="257" y="79" class="zh t-mid ">答案</text></svg>
+<p class="en"><b>Disembodied.</b> The data was collected before. The answer does not change what comes in next.</p>
+<p class="zh"><b>非具身。</b>資料是事先收集的，答案不會影響下一個輸入。</p>
+</div>
+<div><svg viewBox="0 0 300 150" role="img" aria-label="A loop from perceiving to deciding to acting to the world and back" data-zh-aria-label="從感知、決定、行動到世界，再回到感知的迴圈"><rect class="s-1" x="16" y="14" width="104" height="40" rx="5"/><text x="68" y="39" class="en t-mid ">perceive</text><text x="68" y="39" class="zh t-mid ">感知</text><path class="ln" fill="none" d="M124 34L176 34M169.0 30.2L176 34L169.0 37.8"/><rect class="f-panel2" x="180" y="14" width="104" height="40" rx="5"/><text x="232" y="39" class="en t-mid ">decide</text><text x="232" y="39" class="zh t-mid ">決定</text><path class="ln" fill="none" d="M232 58L232 92M235.8 85.0L232 92L228.2 85.0"/><rect class="s-2" x="180" y="96" width="104" height="40" rx="5"/><text x="232" y="121" class="en t-mid ">act</text><text x="232" y="121" class="zh t-mid ">行動</text><path class="ln" fill="none" d="M176 116L124 116M131.0 119.8L124 116L131.0 112.2"/><rect class="s-3" x="16" y="96" width="104" height="40" rx="5"/><text x="68" y="121" class="en t-mid ">world</text><text x="68" y="121" class="zh t-mid ">世界</text><path class="ln" fill="none" d="M68 92L68 58M64.2 65.0L68 58L71.8 65.0"/></svg>
+<p class="en"><b>Embodied.</b> Every action changes the world, and with it the next input.</p>
+<p class="zh"><b>具身。</b>每個動作都會改變世界，也因此改變下一個輸入。</p>
+</div>
+</div><figcaption><span class="en">The difference lies in the loop.</span><span class="zh">差別在於是否形成迴圈。</span></figcaption></figure>
+<p class="en">Why does the loop matter so much? Because every movement is a little inexact. An error in a sentence stays on the page. An error in a movement is where the next movement starts.</p>
+<p class="zh">迴圈為什麼這麼重要？因為每個動作都有些不準。句子裡的錯誤留在紙上；動作的誤差，則是下一個動作的起點。</p>
+<div class="demo" data-demo="gen-loop">
+<p class="demo-fallback en">Interactive figure: a robot on a slippery floor plans once or looks again. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在會滑的地板上，機器人只規劃一次，或邊走邊看。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Looking costs time, which is why real robots often plan slowly with a large model and correct quickly with a small controller. The two examples of the lecture connect language models to such robots in different ways.</p>
+<p class="zh">觀察需要時間，因此實際的機器人常以大型模型慢慢規劃，再以小型控制器快速修正。講義的兩個例子以不同的方式把語言模型接上機器人。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">System</span><span class="zh">系統</span></th><th scope="col"><span class="en">EmbodiedGPT (2023)</span><span class="zh">EmbodiedGPT（2023）</span></th><th scope="col"><span class="en">VoxPoser (2023)</span><span class="zh">VoxPoser（2023）</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Input</span><span class="zh">輸入</span></th><td><span class="en">camera picture and task</span><span class="zh">攝影機影像與任務</span></td><td><span class="en">camera picture and a sentence such as “open the drawer, and watch out for the vase”</span><span class="zh">攝影機影像與一句話，例如「打開抽屜，小心那個花瓶」</span></td></tr>
+<tr><th scope="row"><span class="en">What the language model writes</span><span class="zh">語言模型寫出什麼</span></th><td><span class="en">a plan in words, one sub-goal after the other</span><span class="zh">以文字寫成的計畫，一個子目標接一個</span></td><td><span class="en">a program that marks where to go and what to avoid in a 3-D grid</span><span class="zh">一段程式，在三維網格中標出該去與該避開的地方</span></td></tr>
+<tr><th scope="row"><span class="en">Who moves the arm</span><span class="zh">誰來移動手臂</span></th><td><span class="en">a small network, guided by features of the plan</span><span class="zh">由計畫的特徵引導的小型網路</span></td><td><span class="en">a motion planner that searches a path through the grid</span><span class="zh">在網格中搜尋路徑的動作規劃器</span></td></tr>
+<tr><th scope="row"><span class="en">Training</span><span class="zh">訓練</span></th><td><span class="en">on first-person videos with step-by-step plans</span><span class="zh">以附有逐步計畫的第一人稱影片訓練</span></td><td><span class="en">none for the language model</span><span class="zh">語言模型不需另外訓練</span></td></tr>
+</tbody></table></div>
+<p class="en"><a href="11-vlm-lmm.html#embodied">Chapter 11</a> explains both mechanisms and lets you steer a path around the vase.</p>
+<p class="zh">兩者的機制請見<a href="11-vlm-lmm.html#embodied">第 11 章</a>，那裡還能讓你操作繞過花瓶的路徑。</p>
+</section>
+
+<section id="limits" data-slides="79,81-84">
+<h2><span class="en">Limits and open questions</span><span class="zh">限制與未解的問題</span></h2>
+<p class="en">Two abbreviations look alike. <b>AIGC</b> means content generated by AI: the texts, pictures and sounds of this chapter. It exists. <b>AGI</b>, artificial general intelligence, means a system that can handle nearly any task as well as people do. The lecture’s judgement is short: general-purpose AI is not yet available. How one could even measure progress towards it is a topic of <a href="08-industry-intelligence.html">Chapter 8</a>.</p>
+<p class="zh">有兩個縮寫看起來很像。<b>AIGC</b> 指 AI 生成的內容，也就是本章的文字、影像與聲音，這已經存在。<b>AGI</b>（artificial general intelligence，通用人工智慧）則指幾乎任何工作都能做得和人一樣好的系統。講義的判斷很簡短：通用的 AI 尚未出現。至於如何衡量這方面的進展，請見<a href="08-industry-intelligence.html">第 8 章</a>。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Limit</span><span class="zh">限制</span></th><th scope="col"><span class="en">Where it comes from</span><span class="zh">成因</span></th><th scope="col"><span class="en">What helps</span><span class="zh">改善方法</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Hallucination</span><span class="zh">幻覺</span></th><td><span class="en">training rewards likely text, not true text</span><span class="zh">訓練獎勵可能的文字，而不是正確的文字</span></td><td><span class="en">sources in the prompt, checking, permission to say “I do not know”</span><span class="zh">在提示中附上來源、查證、允許回答「不知道」</span></td></tr>
+<tr><th scope="row"><span class="en">Outdated knowledge</span><span class="zh">知識過時</span></th><td><span class="en">parameters are fixed after training</span><span class="zh">訓練後參數就固定了</span></td><td><span class="en">search tools</span><span class="zh">搜尋工具</span></td></tr>
+<tr><th scope="row"><span class="en">Exact demands: counting, arithmetic, “both sides the same”</span><span class="zh">精確的要求：計數、計算、「兩面一致」</span></th><td><span class="en">a prompt changes probabilities; it enforces nothing</span><span class="zh">提示只改變機率，不能強制</span></td><td><span class="en">external programs, tests</span><span class="zh">外部程式與測試</span></td></tr>
+<tr><th scope="row"><span class="en">Bias</span><span class="zh">偏見</span></th><td><span class="en">the model repeats what is frequent in its data</span><span class="zh">模型重複資料中常見的內容</span></td><td><span class="en">better data, evaluation by group, a person who decides</span><span class="zh">改善資料、分群評估、由人做決定</span></td></tr>
+<tr><th scope="row"><span class="en">Copying</span><span class="zh">照抄</span></th><td><span class="en">sequences seen often can be stored; compare the n-gram demo</span><span class="zh">常見的序列可能被記住，可對照 n-gram 互動圖</span></td><td><span class="en">remove duplicates, search the training data</span><span class="zh">移除重複資料、比對訓練資料</span></td></tr>
+<tr><th scope="row"><span class="en">Rights and privacy</span><span class="zh">權利與隱私</span></th><td><span class="en">works, voices and faces belong to people</span><span class="zh">作品、聲音與臉孔都屬於某個人</span></td><td><span class="en">permission, labels on generated content, law</span><span class="zh">取得同意、標示生成內容、法律規範</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">Meaning that is not written down</span><span class="zh">沒有寫出來的意思</span></h3>
+<p class="en">The last example of the lecture is a photo of a blue barrel with two painted signs, “÷” and the Chinese character <em>yi</em> (“second”). The user asks what it is. The model first misreads the signs. After being told that the left one is a division sign and the right one that character, it reads them and still finds no meaning. Only when told to say both in Taiwanese does it arrive at the pun: the sounds suggest the word for kitchen waste.</p>
+<p class="zh">講義的最後一個例子，是一個藍色桶子的照片，上面寫著「÷」與「乙」。使用者問這是什麼。模型起初認錯了符號。使用者告訴它左邊是除號、右邊是「乙」之後，它讀對了，卻仍看不出意義。直到使用者提示兩個都用台語唸，它才得出這個諧音：聽起來像「廚餘」。</p>
+<p class="en">Someone who lives in Taiwan may see the joke at once, because reading, sound and everyday life come together. Here the user supplied every link of the chain, and the model’s final praise of the clever idea does not show that it understood. The lecture concludes that AI still has to learn about human emotions, intentions and humour. When you test for such things, count the hints that you gave.</p>
+<p class="zh">住在臺灣的人可能一眼就懂，因為文字、聲音與日常生活會同時浮現。在這個例子裡，每一個環節都是使用者提供的，模型最後稱讚這個創意，並不代表它理解了。講義的結論是，AI 仍須學會理解人類的情緒、意圖與幽默。測試這類能力時，請把自己給過的提示也算進去。</p>
+<h3><span class="en">Computing power</span><span class="zh">計算能力</span></h3>
+<p class="en">The lecture ends with charts of parameters and training computation since the 1950s. The research group Epoch AI estimated in 2024 that the computation behind notable models had grown about 4.1 times a year since 2010, which means doubling about every six months. For a Transformer with $N$ parameters that is trained once over $D$ tokens there is a simple estimate:</p>
+<p class="zh">講義最後展示 1950 年代以來參數量與訓練運算量的圖表。研究機構 Epoch AI 在 2024 年估計，自 2010 年起，重要模型的運算量每年約成長 4.1 倍，相當於每六個月左右加倍。對一個有 $N$ 個參數、把 $D$ 個 token 讀過一遍的 Transformer，有個簡單的估計：</p>
+<div class="eq">$$C\approx6\,N\,D$$</div>
+<p class="en">For Llama 3 with 405 billion parameters and 15.6 trillion tokens this gives $3.8\times10^{25}$ operations, the same number that its authors report (2024).</p>
+<p class="zh">以 Llama 3 的 4,050 億個參數與 15.6 兆個 token 代入，得到 $3.8\times10^{25}$ 次運算，與作者公布的數字相同（2024）。</p>
+<div class="demo" data-demo="gen-scale">
+<p class="demo-fallback en">Interactive figure: choose parameters and data and compare the cost with published models. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：選擇參數量與資料量，與已發表的模型比較成本。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The number of days assumes 1,000 processors that each sustain $5\times10^{14}$ operations per second. That is a round figure for comparison, not the speed of a particular product.</p>
+<p class="zh">天數是假設 1,000 個處理器各自持續以每秒 $5\times10^{14}$ 次運算來估計。這只是方便比較的整數，不是特定產品的速度。</p>
+<p class="en">Two conclusions of the lecture follow. Computing power is a key to further progress; and since the largest runs are far beyond a university’s means, universities and companies need to work together. Size is not everything, though. InstructGPT above is one example. Chinchilla (Hoffmann and colleagues, 2022) is another: with 70 billion parameters and more training text it outperformed Gopher, which has 280 billion, for a similar amount of computation. Fine-tuning an existing model, as in <a href="../assignments/hw3.html">Assignment 3</a>, needs one graphics card, not a thousand. <a href="11-vlm-lmm.html#outlook">Chapter 11</a> continues with open problems and with the question who can afford them.</p>
+<p class="zh">由此可以得到講義的兩個結論：計算能力是進步的關鍵；而最大規模的訓練遠超出大學的能力，因此學術界需要與產業界密切合作。不過規模並不是一切。前面的 InstructGPT 是一例，Chinchilla（Hoffmann 等人，2022）是另一例：它只有 700 億個參數，但用了較多的訓練文字，以相近的運算量勝過有 2,800 億個參數的 Gopher。微調現成的模型（如<a href="../assignments/hw3.html">作業三</a>）只需要一張顯示卡，而不是一千張。<a href="11-vlm-lmm.html#outlook">第 11 章</a>會繼續討論未解的問題，以及誰負擔得起。</p>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: a language model by hand</span><span class="zh">手算例題：語言模型</span></h2>
+<p class="en">The training text has three sentences and uses the full stop as a token:</p>
+<p class="zh">訓練文字有三個句子，句號也算一個 token：</p>
+<p data-bi><b>the cat sat on the mat . the dog sat on the cat . the cat ran .</b></p>
+<p class="en">The model looks at one previous word (a <b>bigram</b> model). Every sentence starts after a full stop.</p>
+<p class="zh">模型只看前一個詞（稱為 <b>bigram</b> 模型）。每個句子都從句號之後開始。</p>
+<ol class="algo">
+<li><p class="en"><b>Count.</b> How often does each word follow each other word?</p>
+<p class="zh"><b>計數。</b>每個詞之後，各個詞出現了幾次？</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">After</span><span class="zh">前一個詞</span></th><th scope="col"><span class="en">Next word and count</span><span class="zh">下一個詞與次數</span></th><th scope="col"><span class="en">Probability</span><span class="zh">機率</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>.</th><td data-bi>the 3</td><td data-bi>1</td></tr>
+<tr><th scope="row" data-bi>the</th><td data-bi>cat 3, dog 1, mat 1</td><td data-bi>3/5, 1/5, 1/5</td></tr>
+<tr><th scope="row" data-bi>cat</th><td data-bi>sat 1, ran 1, . 1</td><td data-bi>1/3, 1/3, 1/3</td></tr>
+<tr><th scope="row" data-bi>dog</th><td data-bi>sat 1</td><td data-bi>1</td></tr>
+<tr><th scope="row" data-bi>sat</th><td data-bi>on 2</td><td data-bi>1</td></tr>
+<tr><th scope="row" data-bi>on</th><td data-bi>the 2</td><td data-bi>1</td></tr>
+<tr><th scope="row" data-bi>mat</th><td data-bi>. 1</td><td data-bi>1</td></tr>
+<tr><th scope="row" data-bi>ran</th><td data-bi>. 1</td><td data-bi>1</td></tr>
+</tbody></table></div>
+</li>
+<li><p class="en"><b>Probability of a sentence.</b> Multiply along “the cat sat on the mat .”</p>
+<p class="zh"><b>句子的機率。</b>沿著「the cat sat on the mat .」相乘。</p>
+<div class="eq">$$1\cdot\tfrac35\cdot\tfrac13\cdot1\cdot1\cdot\tfrac15\cdot1=\tfrac{1}{25}=0.04$$</div>
+</li>
+<li><p class="en"><b>Something new.</b> “the dog sat on the mat .” never occurs in the text, yet it has the probability</p>
+<p class="zh"><b>新的句子。</b>「the dog sat on the mat .」從未出現在訓練文字中，機率卻是</p>
+<div class="eq">$$1\cdot\tfrac15\cdot1\cdot1\cdot1\cdot\tfrac15\cdot1=\tfrac1{25}=0.04$$</div>
+<p class="en">The model generalises by recombining pieces.</p>
+<p class="zh">模型藉由重新組合片段來推廣。</p>
+</li>
+<li><p class="en"><b>Something impossible.</b> “the dog ran .” is a fine sentence, but “ran” was never seen after “dog”, so its probability is 0. A table cannot know that dogs and cats behave alike; a neural network can learn it.</p>
+<p class="zh"><b>不可能的句子。</b>「the dog ran .」是正常的句子，但「dog」之後從沒出現過「ran」，所以機率是 0。表格無從得知狗和貓的行為相似，神經網路則可以學到。</p>
+</li>
+<li><p class="en"><b>Temperature.</b> After “the” the counts are 3, 1, 1. With $p_i\propto n_i^{1/\tau}$:</p>
+<p class="zh"><b>溫度。</b>「the」之後的次數是 3、1、1。由 $p_i\propto n_i^{1/\tau}$：</p>
+<div class="eq">$$\begin{aligned}\tau=0.5:&amp;\quad(9,1,1)/11=(0.818,\,0.091,\,0.091)\\\tau=1:&amp;\quad(3,1,1)/5=(0.6,\,0.2,\,0.2)\\\tau=2:&amp;\quad(1.732,1,1)/3.732=(0.464,\,0.268,\,0.268)\end{aligned}$$</div>
+</li>
+<li><p class="en"><b>Loss.</b> For the sentence of step 2, the training loss in bits is $-\log_2 0.04=4.64$, or $4.64/7=0.66$ bits per token. All of it comes from three uncertain places; the other four tokens cost nothing.</p>
+<p class="zh"><b>損失。</b>步驟 2 的句子以位元計算的訓練損失是 $-\log_2 0.04=4.64$，平均每個 token 為 $4.64/7=0.66$ 位元。損失全部來自三個不確定的位置，其餘四個 token 的代價是零。</p>
+</li>
+</ol>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1" data-multi>
+<div class="quiz-q"><p class="en">Which of these are generative models? Several answers may be right.</p>
+<p class="zh">下列哪些是生成模型？答案可能不只一個。</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">A table of word counts from which new sentences are drawn.</span><span class="zh">一張詞的計數表，用來抽出新句子。</span></div><div class="why"><span class="en">It defines a distribution over sentences and samples from it. A neural network is not required.</span><span class="zh">它定義了句子的分布並從中取樣，不一定要有神經網路。</span></div></li>
+<li><div class="opt"><span class="en">A deep network that tells whether an X-ray image shows a fracture.</span><span class="zh">判斷 X 光影像是否有骨折的深度網路。</span></div><div class="why"><span class="en">It is deep learning, but it returns one label for a given picture. It is discriminative.</span><span class="zh">這是深度學習，但只針對給定的影像回傳一個標籤，屬於判別式模型。</span></div></li>
+<li data-correct><div class="opt"><span class="en">A network that turns random numbers into pictures of faces.</span><span class="zh">把亂數變成人臉影像的網路。</span></div><div class="why"><span class="en">Different random numbers give different samples of a learned distribution.</span><span class="zh">不同的亂數會得到所學分布的不同樣本。</span></div></li>
+<li><div class="opt"><span class="en">A program that finds the nearest picture in a collection.</span><span class="zh">從影像庫找出最接近影像的程式。</span></div><div class="why"><span class="en">It returns an existing picture. Nothing new is made.</span><span class="zh">它回傳的是既有的影像，沒有產生新東西。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">A language model has a vocabulary of 50,000 tokens. About how many different texts of 20 tokens exist?</p>
+<p class="zh">某語言模型的詞彙有 50,000 個 token。長度為 20 個 token 的文字大約有多少種？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">$10^{6}$</span><span class="zh">$10^{6}$</span></div><div class="why"><span class="en">That is $20\times50{,}000$. The choices multiply; they do not add.</span><span class="zh">這是 $20\times50{,}000$。各位置的選擇應該相乘，而不是相加。</span></div></li>
+<li><div class="opt"><span class="en">$10^{24}$</span><span class="zh">$10^{24}$</span></div><div class="why"><span class="en">Take the logarithm of the vocabulary: $\log_{10}50{,}000\approx4.7$, not 1.2.</span><span class="zh">取詞彙量的對數：$\log_{10}50{,}000\approx4.7$，不是 1.2。</span></div></li>
+<li data-correct><div class="opt"><span class="en">$10^{94}$</span><span class="zh">$10^{94}$</span></div><div class="why"><span class="en">$20\times\log_{10}50{,}000=20\times4.699=93.98$, already more than the atoms in the universe.</span><span class="zh">$20\times\log_{10}50{,}000=20\times4.699=93.98$，已經超過宇宙的原子數。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">The temperature is lowered from 1 to 0.2. What happens?</p>
+<p class="zh">把溫度從 1 降到 0.2，會發生什麼事？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Wrong answers can no longer occur.</span><span class="zh">再也不會出現錯誤的回答。</span></div><div class="why"><span class="en">The most <em>likely</em> token is preferred. If the model is wrong about a fact, it now repeats the error more reliably.</span><span class="zh">模型偏好的是最<em>可能</em>的 token。如果它對某個事實的認知有誤，現在只會更穩定地重複那個錯誤。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The most likely tokens are chosen even more often, so answers vary less.</span><span class="zh">最可能的 token 更常被選中，因此回答的變化較少。</span></div><div class="why"><span class="en">Dividing the scores by 0.2 multiplies their differences by five.</span><span class="zh">分數除以 0.2，等於把差距放大五倍。</span></div></li>
+<li><div class="opt"><span class="en">The model computes fewer tokens and becomes faster.</span><span class="zh">模型計算的 token 變少，速度變快。</span></div><div class="why"><span class="en">The temperature acts after the network has computed its scores. The work is the same.</span><span class="zh">溫度是在網路算完分數之後才作用，計算量不變。</span></div></li>
+<li><div class="opt"><span class="en">The parameters of the model shrink.</span><span class="zh">模型的參數會變小。</span></div><div class="why"><span class="en">No parameter changes at inference.</span><span class="zh">推論時參數不會改變。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q"><p class="en">In the pixel demo a context of 24 neighbours gives rows of bricks at the right height but misplaced upright joints. Why?</p>
+<p class="zh">在像素接龍的互動圖中，24 個鄰近像素的上文能畫出高度正確的磚塊，直向接縫卻放錯位置。為什麼？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The model was trained too briefly.</span><span class="zh">模型的訓練時間太短。</span></div><div class="why"><span class="en">Counting has no training time; every pixel of the training picture was used.</span><span class="zh">計數沒有訓練時間長短的問題，訓練影像的每個像素都用上了。</span></div></li>
+<li><div class="opt"><span class="en">The joints are drawn at random on purpose, by the temperature.</span><span class="zh">接縫是因為溫度而刻意隨機放置。</span></div><div class="why"><span class="en">This demo has no temperature. The draws are random because the context leaves the position open.</span><span class="zh">這個互動圖沒有溫度設定。抽樣結果隨機，是因為上文無法決定位置。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The joints repeat after 10 pixels, farther than the context reaches.</span><span class="zh">接縫每 10 個像素重複一次，超出上文的範圍。</span></div><div class="why"><span class="en">A model can only use what is in its context. Attention over the whole sequence removes this limit.</span><span class="zh">模型只能利用上文中的資訊。對整條序列做注意力就能解除這個限制。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">You put three solved examples into a prompt and the answers improve. What has changed inside the model?</p>
+<p class="zh">你在提示中放入三個已解出的例子，回答因此變好。模型內部有什麼改變？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Its parameters were adjusted to the three examples.</span><span class="zh">參數依這三個例子做了調整。</span></div><div class="why"><span class="en">That would be fine-tuning. The next user gets the same model as before.</span><span class="zh">那是微調。實際上下一位使用者用到的模型和之前完全一樣。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Nothing in the parameters; only the condition of the distribution is different.</span><span class="zh">參數沒有變，只是分布的條件不同。</span></div><div class="why"><span class="en">The examples are part of $c$ in $p_\theta(x\mid c)$.</span><span class="zh">例子是 $p_\theta(x\mid c)$ 中 $c$ 的一部分。</span></div></li>
+<li><div class="opt"><span class="en">The three examples were added to the training set.</span><span class="zh">這三個例子被加進訓練集。</span></div><div class="why"><span class="en">Training was finished before you wrote the prompt.</span><span class="zh">在你寫提示之前，訓練就已經結束了。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">A model explains step by step how it solved a geometry problem and names the right option. What do you know?</p>
+<p class="zh">模型一步步說明如何解出一道幾何題，並選了正確的選項。由此可以知道什麼？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">It understood the problem.</span><span class="zh">它理解了這個題目。</span></div><div class="why"><span class="en">The option can be right by luck; the lecture’s example computed 22 and named the option 14.</span><span class="zh">選項可能是碰巧選對；講義的例子算出 22，卻選了 14。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The option is right; the steps still have to be checked one by one.</span><span class="zh">選項是對的，但步驟仍須逐一檢查。</span></div><div class="why"><span class="en">Written steps are output like any other text. Their use is that they can be verified.</span><span class="zh">寫出來的步驟和其他文字一樣是輸出，它的價值在於可以查核。</span></div></li>
+<li><div class="opt"><span class="en">The steps show exactly what happened inside the network.</span><span class="zh">步驟準確呈現了網路內部發生的事。</span></div><div class="why"><span class="en">Turpin and colleagues showed explanations that leave out the real reason for an answer.</span><span class="zh">Turpin 等人指出，模型的說明可能略去真正影響答案的原因。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">In MM-ReAct the reading tool returns “Total 68.00” although the receipt says 63.00. What will the language model most likely do?</p>
+<p class="zh">在 MM-ReAct 中，收據上寫的是 63.00，文字辨識工具卻回傳「合計 68.00」。語言模型最可能怎麼做？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Look at the photo again and correct the number.</span><span class="zh">再看一次照片並更正數字。</span></div><div class="why"><span class="en">It has no access to the pixels, only to the text that the tools return.</span><span class="zh">它接觸不到像素，只能看到工具回傳的文字。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Answer 68.00, unless something makes it check, such as adding up the items.</span><span class="zh">回答 68.00，除非有什麼促使它檢查，例如把各項金額加總。</span></div><div class="why"><span class="en">An observation enters the context like any other text and is taken as given.</span><span class="zh">觀察結果和其他文字一樣進入上文，會被當成既定事實。</span></div></li>
+<li><div class="opt"><span class="en">Train the reading tool again.</span><span class="zh">重新訓練文字辨識工具。</span></div><div class="why"><span class="en">Nothing is trained in this system.</span><span class="zh">這個系統沒有訓練任何東西。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">A robot computed a perfect path from its first camera picture and then walks with closed eyes. When does this work?</p>
+<p class="zh">機器人根據第一張攝影機影像算出完美的路徑，然後閉著眼睛走。什麼情況下行得通？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Whenever the path is long enough.</span><span class="zh">只要路徑夠長就行。</span></div><div class="why"><span class="en">Small errors add up, so a long path is worse.</span><span class="zh">小誤差會累積，路徑越長越糟。</span></div></li>
+<li><div class="opt"><span class="en">Whenever a large language model made the plan.</span><span class="zh">只要計畫是由大型語言模型做的就行。</span></div><div class="why"><span class="en">The quality of the plan does not help against events after it was made.</span><span class="zh">計畫再好，也應付不了之後才發生的事。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Only if movements are exact and nothing in the world changes.</span><span class="zh">只有在動作精準、而且周遭完全不變時。</span></div><div class="why"><span class="en">Otherwise the difference between belief and reality is never noticed.</span><span class="zh">否則機器人永遠不會發現自己的想像與現實不同。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q9">
+<div class="quiz-q"><p class="en">You double both the parameters and the training tokens of a language model. By how much does the training computation grow?</p>
+<p class="zh">把語言模型的參數量與訓練 token 數都加倍，訓練的運算量會變成幾倍？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">2 times</span><span class="zh">2 倍</span></div><div class="why"><span class="en">That is the effect of doubling only one of them.</span><span class="zh">只把其中一項加倍才是 2 倍。</span></div></li>
+<li data-correct><div class="opt"><span class="en">4 times</span><span class="zh">4 倍</span></div><div class="why"><span class="en">$6\cdot2N\cdot2D=4\cdot6ND$. At 4.1 times a year, the field has grown by about this much every year.</span><span class="zh">$6\cdot2N\cdot2D=4\cdot6ND$。若以每年 4.1 倍計算，這大約就是整個領域一年的成長幅度。</span></div></li>
+<li><div class="opt"><span class="en">12 times</span><span class="zh">12 倍</span></div><div class="why"><span class="en">The factor 6 is already contained in both runs and cancels.</span><span class="zh">係數 6 在前後兩次都出現，會互相消去。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">A generative model learns a distribution $p(x\mid c)$ of structured objects and draws new ones: $x=f_\theta(c,\varepsilon)$. Most such models today are deep networks, but counting models are generative, too.</span><span class="zh">生成模型學習結構化物件的分布 $p(x\mid c)$，並從中抽出新的物件：$x=f_\theta(c,\varepsilon)$。現今多為深度網路，但計數模型也是生成模型。</span></li>
+<li><span class="en">The space of possible objects is far too large to search ($1000^{100}=10^{300}$), so objects are built from small pieces.</span><span class="zh">可能的物件多到無法搜尋（$1000^{100}=10^{300}$），所以要由小單位逐步建構。</span></li>
+<li><span class="en">An autoregressive model predicts the next piece, draws it, and repeats. This works for words, pixels, sound and code. Diffusion models refine all pieces together.</span><span class="zh">自迴歸模型預測下一個單位、抽出、再重複，適用於文字、像素、聲音與程式碼。擴散模型則同時改善所有部分。</span></li>
+<li><span class="en">Training rewards likely output. Fluent text can be false, and a low temperature does not make it true.</span><span class="zh">訓練獎勵的是可能的輸出。通順的文字可能是錯的，調低溫度也不會讓它變正確。</span></li>
+<li><span class="en">Modalities can be joined in a shared space, in one sequence, or by tools that a language model calls.</span><span class="zh">多種模態可以用共享空間、同一條序列，或由語言模型呼叫工具來結合。</span></li>
+<li><span class="en">A prompt changes the condition, not the parameters. State task, context, constraints and form, give examples that tell tasks apart, and test with several samples.</span><span class="zh">提示改變的是條件，不是參數。寫明任務、背景、限制與形式，提供能分辨任務的例子，並以多個樣本測試。</span></li>
+<li><span class="en">An embodied system acts in a loop: its output changes its next input, so it has to look again.</span><span class="zh">具身系統在迴圈中行動：輸出會改變下一個輸入，因此必須不斷重新觀察。</span></li>
+<li><span class="en">Training costs about $6ND$ operations. Computing power drives progress; better data and small additions to existing models matter as well.</span><span class="zh">訓練約需 $6ND$ 次運算。計算能力推動進步，但更好的資料與對現有模型的小幅增補同樣重要。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Generative AI (GenAI)</th><td data-bi lang="zh-Hant">生成式 AI</td><td><span class="en">Models that produce new structured objects such as texts and pictures.</span><span class="zh">能產生文章、影像等結構化新物件的模型。</span></td></tr>
+<tr><th scope="row" data-bi>Discriminative model</th><td data-bi lang="zh-Hant">判別式模型</td><td><span class="en">Learns $p(y\mid x)$: a label for a given object.</span><span class="zh">學習 $p(y\mid x)$，為給定的物件給出標籤。</span></td></tr>
+<tr><th scope="row" data-bi>Sampling</th><td data-bi lang="zh-Hant">取樣</td><td><span class="en">Drawing an object at random from a distribution.</span><span class="zh">從分布中隨機抽出一個物件。</span></td></tr>
+<tr><th scope="row" data-bi>Token</th><td data-bi lang="zh-Hant">token</td><td><span class="en">The small unit in which a model reads and writes.</span><span class="zh">模型讀寫時所用的小單位。</span></td></tr>
+<tr><th scope="row" data-bi>Transformer</th><td data-bi lang="zh-Hant">Transformer</td><td><span class="en">Network built from attention layers; the basis of most language models.</span><span class="zh">由注意力層構成的網路，是多數語言模型的基礎。</span></td></tr>
+<tr><th scope="row" data-bi>Large language model (LLM)</th><td data-bi lang="zh-Hant">大型語言模型</td><td><span class="en">Large network that predicts the next token of a text.</span><span class="zh">預測文字下一個 token 的大型網路。</span></td></tr>
+<tr><th scope="row" data-bi>Autoregressive</th><td data-bi lang="zh-Hant">自迴歸</td><td><span class="en">Generating piece by piece, each given the earlier ones.</span><span class="zh">逐一生成，每一塊都以先前的部分為條件。</span></td></tr>
+<tr><th scope="row" data-bi>n-gram model</th><td data-bi lang="zh-Hant">n-gram 模型</td><td><span class="en">Language model that counts which word follows the last $n-1$ words.</span><span class="zh">統計前 $n-1$ 個詞之後出現哪個詞的語言模型。</span></td></tr>
+<tr><th scope="row" data-bi>Pre-training / fine-tuning</th><td data-bi lang="zh-Hant">預訓練／微調</td><td><span class="en">Training on much general data, then further training for a purpose.</span><span class="zh">先以大量一般資料訓練，再為特定目的繼續訓練。</span></td></tr>
+<tr><th scope="row" data-bi>Inference</th><td data-bi lang="zh-Hant">推論</td><td><span class="en">Using a trained model; parameters stay fixed.</span><span class="zh">使用訓練好的模型，參數固定不變。</span></td></tr>
+<tr><th scope="row" data-bi>Temperature</th><td data-bi lang="zh-Hant">溫度</td><td><span class="en">Number that sharpens (below 1) or flattens (above 1) the distribution before drawing.</span><span class="zh">抽樣前調整分布的數值：小於 1 較集中，大於 1 較平均。</span></td></tr>
+<tr><th scope="row" data-bi>Hallucination</th><td data-bi lang="zh-Hant">幻覺</td><td><span class="en">Fluent output without support in facts or sources.</span><span class="zh">通順但沒有事實或來源支持的輸出。</span></td></tr>
+<tr><th scope="row" data-bi>Grounding (in data)</th><td data-bi lang="zh-Hant">以資料為依據</td><td><span class="en">Placing looked-up text in the prompt so that the answer can rest on it.</span><span class="zh">把查到的文字放進提示，讓回答有所根據。</span></td></tr>
+<tr><th scope="row" data-bi>Modality</th><td data-bi lang="zh-Hant">模態</td><td><span class="en">One kind of signal, such as text, image or sound.</span><span class="zh">一種訊號，例如文字、影像或聲音。</span></td></tr>
+<tr><th scope="row" data-bi>Large multimodal model (LMM)</th><td data-bi lang="zh-Hant">大型多模態模型</td><td><span class="en">Language model that also reads pictures or other signals.</span><span class="zh">也能讀取影像或其他訊號的語言模型。</span></td></tr>
+<tr><th scope="row" data-bi>Prompt</th><td data-bi lang="zh-Hant">提示</td><td><span class="en">The input text that conditions the output.</span><span class="zh">作為輸出條件的輸入文字。</span></td></tr>
+<tr><th scope="row" data-bi>Zero-shot / few-shot</th><td data-bi lang="zh-Hant">零樣本／少樣本</td><td><span class="en">Prompt without, or with a few, solved examples.</span><span class="zh">不含例子，或含有少數已解例子的提示。</span></td></tr>
+<tr><th scope="row" data-bi>Chain of thought (CoT)</th><td data-bi lang="zh-Hant">思維鏈</td><td><span class="en">Intermediate steps written before the answer.</span><span class="zh">在答案之前寫出的中間步驟。</span></td></tr>
+<tr><th scope="row" data-bi>Prompt injection</th><td data-bi lang="zh-Hant">提示注入</td><td><span class="en">Instructions hidden in text that the system reads.</span><span class="zh">藏在系統所讀文字中的指令。</span></td></tr>
+<tr><th scope="row" data-bi>Agent</th><td data-bi lang="zh-Hant">代理</td><td><span class="en">Program in which a model chooses actions in a loop.</span><span class="zh">由模型在迴圈中選擇行動的程式。</span></td></tr>
+<tr><th scope="row" data-bi>Embodied AI</th><td data-bi lang="zh-Hant">具身 AI</td><td><span class="en">AI that perceives and acts through a body.</span><span class="zh">透過身體感知與行動的 AI。</span></td></tr>
+<tr><th scope="row" data-bi>AIGC / AGI</th><td data-bi lang="zh-Hant">AI 生成內容／通用人工智慧</td><td><span class="en">Content made by AI / a system for nearly all tasks.</span><span class="zh">由 AI 產生的內容／幾乎能勝任所有工作的系統。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>A. Vaswani et al. Attention Is All You Need. NIPS, 2017. <a href="https://arxiv.org/abs/1706.03762">arXiv:1706.03762</a></li>
+<li>International Commission on Stratigraphy. International Chronostratigraphic Chart, 2024. <a href="https://stratigraphy.org/chart">stratigraphy.org</a></li>
+<li>Companies: NEAR, <a href="https://near.org/roadmap-history">near.org</a>; Cohere, <a href="https://cohere.com/about">cohere.com</a>; Inceptive, <a href="https://pharmaphorum.com/deep-dive/big-interview-inceptives-jakob-uszkoreit-promise-biological-software">pharmaphorum.com</a></li>
+<li>J. Jumper et al. Highly accurate protein structure prediction with AlphaFold. Nature 596, 2021. <a href="https://doi.org/10.1038/s41586-021-03819-2">doi:10.1038/s41586-021-03819-2</a></li>
+<li>C. E. Shannon. A Mathematical Theory of Communication. Bell System Technical Journal 27, 1948. <a href="https://doi.org/10.1002/j.1538-7305.1948.tb01338.x">doi:10.1002/j.1538-7305.1948.tb01338.x</a></li>
+<li>T. Brown et al. Language Models are Few-Shot Learners (GPT-3). 2020. <a href="https://arxiv.org/abs/2005.14165">arXiv:2005.14165</a></li>
+<li>L. Ouyang et al. Training language models to follow instructions with human feedback (InstructGPT). 2022. <a href="https://arxiv.org/abs/2203.02155">arXiv:2203.02155</a></li>
+<li>A. Holtzman et al. The Curious Case of Neural Text Degeneration. ICLR, 2020. <a href="https://arxiv.org/abs/1904.09751">arXiv:1904.09751</a></li>
+<li>Z. Ji et al. Survey of Hallucination in Natural Language Generation. ACM Computing Surveys, 2022. <a href="https://arxiv.org/abs/2202.03629">arXiv:2202.03629</a></li>
+<li>M. Chen et al. Generative Pretraining From Pixels (Image GPT). ICML, 2020. <a href="https://proceedings.mlr.press/v119/chen20s.html">PMLR 119</a></li>
+<li>A. Ramesh et al. Zero-Shot Text-to-Image Generation (DALL·E). 2021. <a href="https://arxiv.org/abs/2102.12092">arXiv:2102.12092</a></li>
+<li>A. Ramesh et al. Hierarchical Text-Conditional Image Generation with CLIP Latents (DALL·E 2). 2022. <a href="https://arxiv.org/abs/2204.06125">arXiv:2204.06125</a></li>
+<li>D. Podell et al. SDXL: Improving Latent Diffusion Models for High-Resolution Image Synthesis. 2023. <a href="https://arxiv.org/abs/2307.01952">arXiv:2307.01952</a></li>
+<li>J. Ho, A. Jain, P. Abbeel. Denoising Diffusion Probabilistic Models (DDPM). 2020. <a href="https://arxiv.org/abs/2006.11239">arXiv:2006.11239</a></li>
+<li>A. van den Oord et al. WaveNet: A Generative Model for Raw Audio. 2016. <a href="https://arxiv.org/abs/1609.03499">arXiv:1609.03499</a></li>
+<li>J. Copet et al. Simple and Controllable Music Generation (MusicGen). NeurIPS, 2023. <a href="https://arxiv.org/abs/2306.05284">arXiv:2306.05284</a></li>
+<li>M. Chen et al. Evaluating Large Language Models Trained on Code (Codex). 2021. <a href="https://arxiv.org/abs/2107.03374">arXiv:2107.03374</a></li>
+<li>CLIP Interrogator, project page. <a href="https://github.com/pharmapsychotic/clip-interrogator">github.com/pharmapsychotic</a></li>
+<li>Microsoft. What is Microsoft Copilot? Microsoft Learn, 2026. <a href="https://learn.microsoft.com/en-us/copilot/microsoft-365/microsoft-365-copilot-overview">learn.microsoft.com</a></li>
+<li>Grand View Research. U.S. Generative AI Market, 2024. <a href="https://www.grandviewresearch.com/industry-analysis/us-generative-ai-market-report">grandviewresearch.com</a></li>
+<li>OpenAI. Hello GPT-4o. 2024. <a href="https://openai.com/index/hello-gpt-4o/">openai.com</a></li>
+<li>R. Girdhar et al. ImageBind: One Embedding Space To Bind Them All. CVPR, 2023. <a href="https://arxiv.org/abs/2305.05665">arXiv:2305.05665</a></li>
+<li>C. Li et al. Multimodal Foundation Models: From Specialists to General-Purpose Assistants. 2023. <a href="https://arxiv.org/abs/2309.10020">arXiv:2309.10020</a></li>
+<li>W. Wang et al. CogVLM: Visual Expert for Pretrained Language Models. 2023. <a href="https://arxiv.org/abs/2311.03079">arXiv:2311.03079</a></li>
+<li>Z. Yang et al. MM-REACT: Prompting ChatGPT for Multimodal Reasoning and Action. 2023. <a href="https://arxiv.org/abs/2303.11381">arXiv:2303.11381</a></li>
+<li>Z. Yang et al. The Dawn of LMMs: Preliminary Explorations with GPT-4V(ision). 2023. <a href="https://arxiv.org/abs/2309.17421">arXiv:2309.17421</a></li>
+<li>S. M. Xie et al. An Explanation of In-context Learning as Implicit Bayesian Inference. ICLR, 2022. <a href="https://arxiv.org/abs/2111.02080">arXiv:2111.02080</a></li>
+<li>J. Wei et al. Chain-of-Thought Prompting Elicits Reasoning in Large Language Models. 2022. <a href="https://arxiv.org/abs/2201.11903">arXiv:2201.11903</a></li>
+<li>T. Kojima et al. Large Language Models are Zero-Shot Reasoners. NeurIPS, 2022. <a href="https://arxiv.org/abs/2205.11916">arXiv:2205.11916</a></li>
+<li>X. Wang et al. Self-Consistency Improves Chain of Thought Reasoning in Language Models. ICLR, 2023. <a href="https://arxiv.org/abs/2203.11171">arXiv:2203.11171</a></li>
+<li>M. Turpin et al. Language Models Don’t Always Say What They Think. NeurIPS, 2023. <a href="https://arxiv.org/abs/2305.04388">arXiv:2305.04388</a></li>
+<li>K. Greshake et al. Not what you’ve signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection. 2023. <a href="https://arxiv.org/abs/2302.12173">arXiv:2302.12173</a></li>
+<li>Y. Mu et al. EmbodiedGPT: Vision-Language Pre-Training via Embodied Chain of Thought. 2023. <a href="https://arxiv.org/abs/2305.15021">arXiv:2305.15021</a></li>
+<li>W. Huang et al. VoxPoser: Composable 3D Value Maps for Robotic Manipulation with Language Models. CoRL, 2023. <a href="https://arxiv.org/abs/2307.05973">arXiv:2307.05973</a></li>
+<li>J. Hoffmann et al. Training Compute-Optimal Large Language Models (Chinchilla). 2022. <a href="https://arxiv.org/abs/2203.15556">arXiv:2203.15556</a></li>
+<li>J. Rae et al. Scaling Language Models: Methods, Analysis &amp; Insights from Training Gopher. 2021. <a href="https://arxiv.org/abs/2112.11446">arXiv:2112.11446</a></li>
+<li>A. Chowdhery et al. PaLM: Scaling Language Modeling with Pathways. 2022. <a href="https://arxiv.org/abs/2204.02311">arXiv:2204.02311</a></li>
+<li>A. Grattafiori et al. The Llama 3 Herd of Models. 2024. <a href="https://arxiv.org/abs/2407.21783">arXiv:2407.21783</a></li>
+<li>Epoch AI. Training compute of frontier AI models grows by 4-5x per year. 2024. <a href="https://epoch.ai/blog/training-compute-of-frontier-ai-models-grows-by-4-5x-per-year">epoch.ai</a></li>
+</ul>
+<p class="en">This page follows lecture 01, Introduction of GenAI. All figures were drawn for this site. The conversations with chatbots that are described here took place in the lecture; other models and later versions will answer differently.</p>
+<p class="zh">本頁依講義 01「Introduction of GenAI」編寫，所有圖片皆為本網站重新繪製。文中描述的聊天機器人對話取自課堂示範，換成其他模型或較新的版本，回答會有所不同。</p>
+</section>
+
+</main>
+</body>
+</html>

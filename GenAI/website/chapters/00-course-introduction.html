@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="課程介紹｜生成式人工智慧">Course Introduction | Generative AI</title>
+<meta name="description" content="What the course covers week by week, what you need to know first, how it is graded, and how to use this site." data-zh-content="每週的課程內容、先備知識、評量方式，以及如何使用本網站。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/00-course-introduction.js"></script>
+</head>
+<body data-page="00-course-introduction">
+<main id="main" style="--ch:0">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 0</span><span class="zh">第 0 章</span></p>
+<h1><span class="en">Course Introduction</span><span class="zh">課程介紹</span></h1>
+<p class="en lead">What does this course teach, week by week? What should you know before it starts, and how is it graded? This page answers these questions in a few minutes.</p>
+<p class="zh lead">這門課每週教什麼？開始之前需要哪些基礎？成績如何計算？本頁用幾分鐘回答這些問題。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Decide whether your background is sufficient for the course.</span><span class="zh">判斷自己的先備知識是否足夠。</span></li>
+<li><span class="en">Find the topic, the deadline and the chapter for each week.</span><span class="zh">查到每一週的主題、期限與對應章節。</span></li>
+<li><span class="en">Say how the grade is composed, and what the midterm and final reports must contain.</span><span class="zh">說出成績的組成，以及期中與期末報告必須包含的內容。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Current information</b>Rooms, office hours, contacts and submission links are on E3. If this page and E3 disagree, E3 is right.</p>
+<p class="zh"><b>最新資訊</b>教室、辦公時間、聯絡方式與繳交連結請見 E3。本頁若與 E3 不同，以 E3 為準。</p></div>
+</div>
+</section>
+
+<section id="overview" data-slides="1-4">
+<h2><span class="en">The course at a glance</span><span class="zh">課程概覽</span></h2>
+<p class="en">A generative model learns from examples and then produces new data: images, text, 3D scenes. IIAI30018 is a graduate course at the Institute of Artificial Intelligence Innovation, NYCU. It starts with the main families of models (autoencoders, GANs and diffusion models) and continues with models that combine images and language. Three weeks near the end look at the same methods from the side of industry.</p>
+<p class="zh">生成模型從範例中學習，再產生新的資料，例如影像、文字或三維場景。IIAI30018 是國立陽明交通大學 Institute of Artificial Intelligence Innovation 的研究所課程。課程先介紹主要的模型家族（自編碼器、GAN 與擴散模型），再介紹結合影像與語言的模型；接近期末時，有三週從產業的角度看這些方法。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en"><span style="white-space:nowrap">Question</span></span><span class="zh"><span style="white-space:nowrap">問題</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">Short answer</span></span><span class="zh"><span style="white-space:nowrap">簡答</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">More</span></span><span class="zh"><span style="white-space:nowrap">詳細說明</span></span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Length</span><span class="zh"><span style="white-space:nowrap">課程長度</span></span></th><td><span class="en">16 weeks</span><span class="zh">16 週</span></td><td><span class="en"><a href="#schedule">Schedule</a></span><span class="zh"><a href="#schedule">課程表</a></span></td></tr>
+<tr><th scope="row"><span class="en">Background</span><span class="zh"><span style="white-space:nowrap">先備知識</span></span></th><td><span class="en">Python, calculus, linear algebra, probability, deep learning / machine learning</span><span class="zh">Python、微積分、線性代數、機率、深度學習／機器學習</span></td><td><span class="en"><a href="#prerequisites">Prerequisites</a></span><span class="zh"><a href="#prerequisites">先備知識</a></span></td></tr>
+<tr><th scope="row"><span class="en">Grade</span><span class="zh"><span style="white-space:nowrap">成績</span></span></th><td><span class="en">Assignments 30%, midterm report 30%, final project 40%</span><span class="zh">作業 30%、期中報告 30%、期末專題 40%</span></td><td><span class="en"><a href="#grading">Grading</a></span><span class="zh"><a href="#grading">評量方式</a></span></td></tr>
+<tr><th scope="row"><span class="en">Assignments</span><span class="zh"><span style="white-space:nowrap">作業</span></span></th><td><span class="en">Three programming assignments on this site</span><span class="zh">本網站收錄三份程式作業</span></td><td><span class="en"><a href="../assignments/hw1.html">HW1</a>, <a href="../assignments/hw2.html">HW2</a>, <a href="../assignments/hw3.html">HW3</a></span><span class="zh"><a href="../assignments/hw1.html">HW1</a>、<a href="../assignments/hw2.html">HW2</a>、<a href="../assignments/hw3.html">HW3</a></span></td></tr>
+<tr><th scope="row"><span class="en">Midterm</span><span class="zh"><span style="white-space:nowrap">期中</span></span></th><td><span class="en">Report and talk on a recent generative AI paper</span><span class="zh">針對一篇近年的生成式 AI 論文，撰寫報告並上台簡報</span></td><td><span class="en"><a href="#reports">Reports</a></span><span class="zh"><a href="#reports">報告</a></span></td></tr>
+<tr><th scope="row"><span class="en">Final</span><span class="zh"><span style="white-space:nowrap">期末</span></span></th><td><span class="en">Your own project: report, code and talk</span><span class="zh">自選專題：報告、程式碼與簡報</span></td><td><span class="en"><a href="#reports">Reports</a></span><span class="zh"><a href="#reports">報告</a></span></td></tr>
+<tr><th scope="row"><span class="en">Groups</span><span class="zh"><span style="white-space:nowrap">分組</span></span></th><td><span class="en">Two members in principle</span><span class="zh">原則上兩人一組</span></td><td><span class="en"><a href="#faq">Questions</a></span><span class="zh"><a href="#faq">常見問題</a></span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="prerequisites" data-slides="5">
+<h2><span class="en">What you need to know first</span><span class="zh">先備知識</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en"><span style="white-space:nowrap">Requirement</span></span><span class="zh"><span style="white-space:nowrap">要求</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">In detail</span></span><span class="zh"><span style="white-space:nowrap">具體內容</span></span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Python</span><span class="zh"><span style="white-space:nowrap">Python</span></span></th><td><span class="en">Proficiency is expected, because all class assignments are in Python. With extensive programming experience in another language, such as C++, Matlab or JavaScript, you should still manage.</span><span class="zh">需要熟練，因為所有作業都使用 Python。若你在其他語言（例如 C++、Matlab 或 JavaScript）有豐富的程式經驗，應該也能應付。</span></td></tr>
+<tr><th scope="row"><span class="en">College calculus, linear algebra</span><span class="zh"><span style="white-space:nowrap">大學微積分、線性代數</span></span></th><td><span class="en">You are comfortable taking derivatives, and you understand matrix and vector operations and their notation.</span><span class="zh">能熟練地求導數，並理解矩陣與向量的運算和記號。</span></td></tr>
+<tr><th scope="row"><span class="en">Basic probability and statistics</span><span class="zh"><span style="white-space:nowrap">基礎機率與統計</span></span></th><td><span class="en">You know the basics of probability, Gaussian distributions, mean and standard deviation.</span><span class="zh">了解機率、高斯分布、平均值與標準差等基本概念。</span></td></tr>
+<tr><th scope="row"><span class="en">Deep learning / machine learning</span><span class="zh"><span style="white-space:nowrap">深度學習／機器學習</span></span></th><td><span class="en">No particular level is specified. If you are unsure whether your background is sufficient, ask the instructor.</span><span class="zh">沒有指定程度。若不確定自己的基礎是否足夠，請詢問授課教師。</span></td></tr>
+</tbody></table></div>
+<p class="en">A quick test: open <a href="03-autoencoder.html#gaussian-kl">the section on the KL term of a Gaussian</a> in Chapter 3. You do not need to know the result yet, but the symbols (expectation, logarithm, mean, variance) should look familiar. If they do not, review probability first; the first models depend on it.</p>
+<p class="zh">有個快速的檢查方法：打開第 3 章<a href="03-autoencoder.html#gaussian-kl">高斯分布 KL 項的那一節</a>。你不必已經知道結果，但其中的符號（期望值、對數、平均值、變異數）應該不陌生。如果看不懂，請先複習機率，因為最先介紹的模型就會用到。</p>
+</section>
+
+<section id="grading" data-slides="6-7">
+<h2><span class="en">How the course is graded</span><span class="zh">評量方式</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en"><span style="white-space:nowrap">Part</span></span><span class="zh"><span style="white-space:nowrap">項目</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">Weight</span></span><span class="zh"><span style="white-space:nowrap">比重</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">What is asked</span></span><span class="zh"><span style="white-space:nowrap">要求</span></span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Assignments</span><span class="zh"><span style="white-space:nowrap">作業</span></span></th><td data-bi>30%</td><td><span class="en">Programming assignments, literature review reports, etc. This site has guides for <a href="../assignments/hw1.html">HW1</a>, <a href="../assignments/hw2.html">HW2</a> and <a href="../assignments/hw3.html">HW3</a>. For anything else, see E3.</span><span class="zh">包括程式作業、文獻回顧報告等。本網站提供 <a href="../assignments/hw1.html">HW1</a>、<a href="../assignments/hw2.html">HW2</a> 與 <a href="../assignments/hw3.html">HW3</a> 的說明，其他項目請見 E3。</span></td></tr>
+<tr><th scope="row"><span class="en">Midterm report</span><span class="zh"><span style="white-space:nowrap">期中報告</span></span></th><td data-bi>30%</td><td><span class="en">Select a generative AI paper from the past three years and write a research report about it. A demo and technical implementation in the report earn additional points.</span><span class="zh">選擇一篇近三年內與生成式 AI 相關的論文，撰寫研究報告。報告中若包含展示（demo）與技術實作，可額外加分。</span></td></tr>
+<tr><th scope="row"><span class="en">Final project</span><span class="zh"><span style="white-space:nowrap">期末專題</span></span></th><td data-bi>40%</td><td><span class="en">Select a generative AI topic, develop a proposal and carry out an implementation project. The mark covers the presentation and the final report. Incorporating a demo and technical implementation earns additional credit.</span><span class="zh">選擇與生成式 AI 相關的主題，提出計畫並完成實作專題。成績包含專題簡報與期末報告。若包含展示與技術實作，可額外加分。</span></td></tr>
+</tbody></table></div>
+<p class="en">The final project is judged on how thoroughly you understand the problem, on innovation, on how practical the solution is, and on the completeness and performance of the implementation.</p>
+<p class="zh">期末專題的評分標準為：對問題的理解是否透徹、創新性、解決方案的實用性，以及技術實作的完整度與效能。</p>
+<p class="en"><b>Absence.</b> The rule reads: “For each absence during roll call: -1 for the final grade.” For how it is applied, for example whether leave of absence counts, see E3 or ask the instructor.</p>
+<p class="zh"><b>缺席。</b>規定的原文是「For each absence during roll call: -1 for the final grade.」（點名時每缺席一次，學期成績 -1。）實際如何計算、請假是否也算缺席，請見 E3 或詢問授課教師。</p>
+<p class="en">How much does one part matter? The calculator adds the three weighted marks and also works backwards from a total you would like to reach. It assumes that each part is marked from 0 to 100, and it leaves out additional points and absences. The official calculation is the instructor’s.</p>
+<p class="zh">單一項目的影響有多大？下面的計算器會把三項成績加權相加，也能由你希望達到的總分倒推。它假設每一項都以 0 到 100 分計算，並且不計入額外加分與缺席。正式成績以授課教師的計算為準。</p>
+<div class="demo" data-demo="intro-grade">
+<p class="demo-fallback en">Interactive figure: the weighted sum of the three marks, and the final project mark needed for a chosen total. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：三項成績的加權總和，以及達到指定總分所需的期末專題分數。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Late assignments</span><span class="zh">作業遲交</span></h3>
+<p class="en">All three assignments state the same rule: one point is deducted for each day overdue, and nothing is accepted more than 3 days late.</p>
+<p class="zh">三份作業的規定相同：每遲交一天扣一分，遲交超過 3 天就不再收件。</p>
+<h3><span class="en">Asking for a regrade</span><span class="zh">申請複查成績</span></h3>
+<p class="en">If you believe that the course staff made an objective error, you may submit a regrade request.</p>
+<p class="zh">如果你認為教學團隊在評分時出現客觀的錯誤，可以申請複查。</p>
+<ul>
+<li><span class="en">Submit it within 3 days of the release of the grade.</span><span class="zh">在成績公布後 3 天內提出。</span></li>
+<li><span class="en">Include a brief summary of why you believe the grading was inaccurate.</span><span class="zh">附上簡短說明，指出你認為評分有誤的理由。</span></li>
+<li><span class="en">The staff may re-evaluate the entire submission. If they find other oversights, you could lose more points than you gain.</span><span class="zh">教學團隊可能重新評閱你繳交的全部內容。若發現其他疏漏，扣掉的分數可能比加回的還多。</span></li>
+</ul>
+</section>
+
+<section id="schedule" data-slides="8">
+<h2><span class="en">Week by week</span><span class="zh">每週內容</span></h2>
+<p class="en">Weeks count from the start of the semester. The figure shows the deadlines, the table everything else.</p>
+<p class="zh">週次從開學起算。下圖列出各項期限，表格則列出完整內容。</p>
+<figure class="fig" id="fig-weeks"><div class="fig-scroll" style="--min:44rem">
+<svg viewBox="0 0 720 238" role="img" aria-label="Sixteen weeks: HW1 runs from week 3 to 5, HW2 from 6 to 8, HW3 from 9 to 11; midterm report in class in week 7 and due in week 9; industry lectures in weeks 12 to 14; final presentation and report in week 16" data-zh-aria-label="十六週的安排：HW1 為第 3 至 5 週，HW2 為第 6 至 8 週，HW3 為第 9 至 11 週；期中報告第 7 週在課堂進行、第 9 週截止；業界課程為第 12 至 14 週；第 16 週為期末簡報與報告截止"><text class="t-sm t-mid t-dim" x="148.3" y="18" data-bi>1</text><text class="t-sm t-mid t-dim" x="184.8" y="18" data-bi>2</text><text class="t-sm t-mid t-dim" x="221.3" y="18" data-bi>3</text><text class="t-sm t-mid t-dim" x="257.8" y="18" data-bi>4</text><text class="t-sm t-mid t-dim" x="294.3" y="18" data-bi>5</text><text class="t-sm t-mid t-dim" x="330.8" y="18" data-bi>6</text><text class="t-sm t-mid t-dim" x="367.3" y="18" data-bi>7</text><text class="t-sm t-mid t-dim" x="403.8" y="18" data-bi>8</text><text class="t-sm t-mid t-dim" x="440.3" y="18" data-bi>9</text><text class="t-sm t-mid t-dim" x="476.8" y="18" data-bi>10</text><text class="t-sm t-mid t-dim" x="513.3" y="18" data-bi>11</text><text class="t-sm t-mid t-dim" x="549.8" y="18" data-bi>12</text><text class="t-sm t-mid t-dim" x="586.3" y="18" data-bi>13</text><text class="t-sm t-mid t-dim" x="622.8" y="18" data-bi>14</text><text class="t-sm t-mid t-dim" x="659.3" y="18" data-bi>15</text><text class="t-sm t-mid t-dim" x="695.8" y="18" data-bi>16</text><rect class="f-rule" x="130" y="26" width="1" height="206"/><rect class="f-rule" x="166.5" y="26" width="1" height="206"/><rect class="f-rule" x="203" y="26" width="1" height="206"/><rect class="f-rule" x="239.5" y="26" width="1" height="206"/><rect class="f-rule" x="276" y="26" width="1" height="206"/><rect class="f-rule" x="312.5" y="26" width="1" height="206"/><rect class="f-rule" x="349" y="26" width="1" height="206"/><rect class="f-rule" x="385.5" y="26" width="1" height="206"/><rect class="f-rule" x="422" y="26" width="1" height="206"/><rect class="f-rule" x="458.5" y="26" width="1" height="206"/><rect class="f-rule" x="495" y="26" width="1" height="206"/><rect class="f-rule" x="531.5" y="26" width="1" height="206"/><rect class="f-rule" x="568" y="26" width="1" height="206"/><rect class="f-rule" x="604.5" y="26" width="1" height="206"/><rect class="f-rule" x="641" y="26" width="1" height="206"/><rect class="f-rule" x="677.5" y="26" width="1" height="206"/><rect class="f-rule" x="714" y="26" width="1" height="206"/><text class="en t-sm t-dim" x="4" y="18">Week</text><text class="zh t-sm t-dim" x="4" y="18">週次</text><text class="en t-b" x="4" y="53">HW1</text><text class="zh t-b" x="4" y="53">HW1</text><rect class="s-1 box" x="203" y="36" width="109.5" height="24"/><text class="en t-sm t-halo " x="209" y="53">introduced</text><text class="zh t-sm t-halo " x="209" y="53">說明</text><text class="en t-sm t-halo t-end" x="306.5" y="53">due</text><text class="zh t-sm t-halo t-end" x="306.5" y="53">截止</text><text class="en t-b" x="4" y="85">HW2</text><text class="zh t-b" x="4" y="85">HW2</text><rect class="s-1 box" x="312.5" y="68" width="109.5" height="24"/><text class="en t-sm t-halo " x="318.5" y="85">introduced</text><text class="zh t-sm t-halo " x="318.5" y="85">說明</text><text class="en t-sm t-halo t-end" x="416" y="85">due</text><text class="zh t-sm t-halo t-end" x="416" y="85">截止</text><text class="en t-b" x="4" y="117">HW3</text><text class="zh t-b" x="4" y="117">HW3</text><rect class="s-1 box" x="422" y="100" width="109.5" height="24"/><text class="en t-sm t-halo " x="428" y="117">introduced</text><text class="zh t-sm t-halo " x="428" y="117">說明</text><text class="en t-sm t-halo t-end" x="525.5" y="117">due</text><text class="zh t-sm t-halo t-end" x="525.5" y="117">截止</text><text class="en t-b" x="4" y="149">Midterm report</text><text class="zh t-b" x="4" y="149">期中報告</text><rect class="s-2 box" x="349" y="132" width="36.5" height="24"/><rect class="s-2 box" x="422" y="132" width="36.5" height="24"/><text class="en t-sm t-halo t-end" x="343" y="149">in class</text><text class="zh t-sm t-halo t-end" x="343" y="149">課堂</text><text class="en t-sm t-halo " x="464.5" y="149">report due</text><text class="zh t-sm t-halo " x="464.5" y="149">報告截止</text><text class="en t-b" x="4" y="181">Industry lectures</text><text class="zh t-b" x="4" y="181">業界課程</text><rect class="s-3 box" x="531.5" y="164" width="109.5" height="24"/><text class="en t-b" x="4" y="213">Final project</text><text class="zh t-b" x="4" y="213">期末專題</text><rect class="s-2 box" x="677.5" y="196" width="36.5" height="24"/><text class="en t-sm t-halo t-end" x="671.5" y="213">presentation, report due</text><text class="zh t-sm t-halo t-end" x="671.5" y="213">簡報、報告截止</text></svg>
+</div><figcaption><span class="en">Deadlines by course week. Weeks 7 to 9 are the busiest: midterm report in class, HW2 due, then the midterm report due and HW3 introduced.</span><span class="zh">各週的期限。第 7 至 9 週最忙：先是課堂上的期中報告，接著 HW2 截止，然後期中報告截止，同時開始 HW3。</span></figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en"><span style="white-space:nowrap">Week</span></span><span class="zh"><span style="white-space:nowrap">週次</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">In class</span></span><span class="zh"><span style="white-space:nowrap">課堂內容</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">Due</span></span><span class="zh"><span style="white-space:nowrap">截止</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">On this site</span></span><span class="zh"><span style="white-space:nowrap">本網站</span></span></th></tr></thead>
+<tbody>
+<tr><th scope="row" style="min-width:0"><span class="en">1</span><span class="zh"><span style="white-space:nowrap">1</span></span></th><td><span class="en">Class introduction and overview</span><span class="zh">課程介紹與總覽</span></td><td data-bi>–</td><td><span class="en">This page</span><span class="zh">本頁</span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">2</span><span class="zh"><span style="white-space:nowrap">2</span></span></th><td><span class="en">Introduction to generative AI; overview of generative models</span><span class="zh">生成式 AI 導論；生成模型總覽</span></td><td data-bi>–</td><td><span class="en"><a class="nobr" href="01-genai-introduction.html">Chapter 1</a>, <a class="nobr" href="02-generative-models.html">Chapter 2</a></span><span class="zh"><a class="nobr" href="01-genai-introduction.html">第 1 章</a>、<a class="nobr" href="02-generative-models.html">第 2 章</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">3</span><span class="zh"><span style="white-space:nowrap">3</span></span></th><td><span class="en">Autoencoder; HW1 introduction</span><span class="zh">自編碼器；HW1 說明</span></td><td data-bi>–</td><td><span class="en"><a class="nobr" href="03-autoencoder.html">Chapter 3</a>, <a href="../assignments/hw1.html">HW1</a></span><span class="zh"><a class="nobr" href="03-autoencoder.html">第 3 章</a>、<a href="../assignments/hw1.html">HW1</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">4</span><span class="zh"><span style="white-space:nowrap">4</span></span></th><td><span class="en">GANs: principles and concepts; applications and developments</span><span class="zh">GAN：基本原理與概念；應用與發展</span></td><td data-bi>–</td><td><span class="en"><a class="nobr" href="04-gan-principles.html">Chapter 4</a>, <a class="nobr" href="05-gan-applications.html">Chapter 5</a></span><span class="zh"><a class="nobr" href="04-gan-principles.html">第 4 章</a>、<a class="nobr" href="05-gan-applications.html">第 5 章</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">5</span><span class="zh"><span style="white-space:nowrap">5</span></span></th><td><span class="en">HW1 sharing presentation (9–10 people)</span><span class="zh">HW1 作業分享簡報（9–10 人）</span></td><td><span class="en">HW1</span><span class="zh">HW1</span></td><td><span class="en"><a href="../assignments/hw1.html">HW1</a></span><span class="zh"><a href="../assignments/hw1.html">HW1</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">6</span><span class="zh"><span style="white-space:nowrap">6</span></span></th><td><span class="en">Diffusion models: principles and concepts; applications and developments; HW2 introduction</span><span class="zh">擴散模型：基本原理與概念；應用與發展；HW2 說明</span></td><td data-bi>–</td><td><span class="en"><a class="nobr" href="06-diffusion-models.html">Chapter 6</a>, <a href="../assignments/hw2.html">HW2</a></span><span class="zh"><a class="nobr" href="06-diffusion-models.html">第 6 章</a>、<a href="../assignments/hw2.html">HW2</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">7</span><span class="zh"><span style="white-space:nowrap">7</span></span></th><td><span class="en">Midterm report</span><span class="zh">期中報告</span></td><td data-bi>–</td><td><span class="en"><a href="#reports">Reports</a></span><span class="zh"><a href="#reports">報告</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">8</span><span class="zh"><span style="white-space:nowrap">8</span></span></th><td><span class="en">HW2 sharing presentation (9–10 people)</span><span class="zh">HW2 作業分享簡報（9–10 人）</span></td><td><span class="en">HW2</span><span class="zh">HW2</span></td><td><span class="en"><a href="../assignments/hw2.html">HW2</a></span><span class="zh"><a href="../assignments/hw2.html">HW2</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">9</span><span class="zh"><span style="white-space:nowrap">9</span></span></th><td><span class="en">Vision-language models (VLM); HW3 introduction</span><span class="zh">視覺語言模型（VLM）；HW3 說明</span></td><td><span class="en">Midterm report</span><span class="zh">期中報告</span></td><td><span class="en"><a class="nobr" href="11-vlm-lmm.html">Chapter 11</a>, <a href="../assignments/hw3.html">HW3</a></span><span class="zh"><a class="nobr" href="11-vlm-lmm.html">第 11 章</a>、<a href="../assignments/hw3.html">HW3</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">10</span><span class="zh"><span style="white-space:nowrap">10</span></span></th><td><span class="en">Special lecture</span><span class="zh">專題演講</span></td><td data-bi>–</td><td><span class="en">Topic: see E3</span><span class="zh">主題請見 E3</span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">11</span><span class="zh"><span style="white-space:nowrap">11</span></span></th><td><span class="en">HW3 sharing presentation (9–10 people)</span><span class="zh">HW3 作業分享簡報（9–10 人）</span></td><td><span class="en">HW3</span><span class="zh">HW3</span></td><td><span class="en"><a href="../assignments/hw3.html">HW3</a></span><span class="zh"><a href="../assignments/hw3.html">HW3</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">12</span><span class="zh"><span style="white-space:nowrap">12</span></span></th><td><span class="en">Generative AI in industry: mobile, automotive, AR/VR</span><span class="zh">生成式 AI 的產業應用：行動裝置、車用、AR/VR</span></td><td data-bi>–</td><td><span class="en"><a class="nobr" href="08-industry-intelligence.html">Chapter 8</a></span><span class="zh"><a class="nobr" href="08-industry-intelligence.html">第 8 章</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">13</span><span class="zh"><span style="white-space:nowrap">13</span></span></th><td><span class="en">3D visual effects</span><span class="zh">三維視覺效果</span></td><td data-bi>–</td><td><span class="en"><a class="nobr" href="09-3d-visual-effects.html">Chapter 9</a>, <a class="nobr" href="10-computational-photography.html">Chapter 10</a></span><span class="zh"><a class="nobr" href="09-3d-visual-effects.html">第 9 章</a>、<a class="nobr" href="10-computational-photography.html">第 10 章</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">14</span><span class="zh"><span style="white-space:nowrap">14</span></span></th><td><span class="en">Mixed reality</span><span class="zh">混合實境</span></td><td data-bi>–</td><td><span class="en"><a class="nobr" href="09-3d-visual-effects.html">Chapter 9</a>, <a class="nobr" href="10-computational-photography.html">Chapter 10</a></span><span class="zh"><a class="nobr" href="09-3d-visual-effects.html">第 9 章</a>、<a class="nobr" href="10-computational-photography.html">第 10 章</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">15</span><span class="zh"><span style="white-space:nowrap">15</span></span></th><td><span class="en">Large multimodal models (LMM)</span><span class="zh">大型多模態模型（LMM）</span></td><td data-bi>–</td><td><span class="en"><a class="nobr" href="11-vlm-lmm.html">Chapter 11</a></span><span class="zh"><a class="nobr" href="11-vlm-lmm.html">第 11 章</a></span></td></tr>
+<tr><th scope="row" style="min-width:0"><span class="en">16</span><span class="zh"><span style="white-space:nowrap">16</span></span></th><td><span class="en">Final project presentation</span><span class="zh">期末專題簡報</span></td><td><span class="en">Final report</span><span class="zh">期末報告</span></td><td><span class="en"><a href="#reports">Reports</a></span><span class="zh"><a href="#reports">報告</a></span></td></tr>
+</tbody></table></div>
+<p class="en">The midterm report appears twice: it is on the programme in class in week 7, and it is listed as due in week 9. Check on E3 what you must have ready for each. For who presents in the assignment sharing sessions, see E3 as well. Chapters 9 and 10 together cover weeks 13 and 14, so both are listed for both weeks. <a class="nobr" href="07-3d-vision.html">Chapter 7</a>, on 3D vision, has lecture notes but no week of its own; it is useful background for those weeks.</p>
+<p class="zh">期中報告出現兩次：第 7 週排在課堂上，第 9 週則列為截止。兩次各要準備什麼，請以 E3 為準。作業分享由哪些人上台，也請見 E3。第 9、10 章合起來對應第 13 與 14 週，因此兩週都同時列出這兩章。<a class="nobr" href="07-3d-vision.html">第 7 章</a>談三維視覺，有講義但沒有單獨排入週次，適合作為這幾週的背景知識。</p>
+</section>
+
+<section id="reports" data-slides="9-11">
+<h2><span class="en">Midterm and final reports</span><span class="zh">期中與期末報告</span></h2>
+<p class="en">The midterm report explains somebody else’s paper. The final report presents your own project. Both have a fixed structure.</p>
+<p class="zh">期中報告說明別人的論文，期末報告呈現自己的專題。兩者都有固定的結構。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en"><span style="white-space:nowrap">Rule</span></span><span class="zh"><span style="white-space:nowrap">規定</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">Midterm report</span></span><span class="zh"><span style="white-space:nowrap">期中報告</span></span></th><th scope="col"><span class="en"><span style="white-space:nowrap">Final report</span></span><span class="zh"><span style="white-space:nowrap">期末報告</span></span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Length</span><span class="zh"><span style="white-space:nowrap">篇幅</span></span></th><td><span class="en">At most 8 pages</span><span class="zh">最多 8 頁</span></td><td><span class="en">At most 8 pages, single-column</span><span class="zh">最多 8 頁，單欄</span></td></tr>
+<tr><th scope="row"><span class="en">Beginning</span><span class="zh"><span style="white-space:nowrap">開頭</span></span></th><td><span class="en">Title and authors</span><span class="zh">標題與作者</span></td><td><span class="en">Title and authors, abstract</span><span class="zh">標題與作者、摘要</span></td></tr>
+<tr><th scope="row"><span class="en">Section 1</span><span class="zh"><span style="white-space:nowrap">第 1 節</span></span></th><td><span class="en">Introduction: background, motivation</span><span class="zh">緒論：背景、動機</span></td><td><span class="en">Introduction: the problem, why it is important to solve, and the method you used</span><span class="zh">緒論：要解決的問題、為何重要，以及你使用的方法</span></td></tr>
+<tr><th scope="row"><span class="en">Section 2</span><span class="zh"><span style="white-space:nowrap">第 2 節</span></span></th><td><span class="en">Technical part: method</span><span class="zh">技術內容：方法</span></td><td><span class="en">Previous work: a review, why your method is better, and your main contributions</span><span class="zh">先前研究：文獻回顧、你的方法為何更好，以及主要貢獻</span></td></tr>
+<tr><th scope="row"><span class="en">Section 3</span><span class="zh"><span style="white-space:nowrap">第 3 節</span></span></th><td><span class="en">Result: ablation study, experimental result</span><span class="zh">結果：消融實驗（ablation study）、實驗結果</span></td><td><span class="en">Technical solution: a summary, then the details, in subsections if useful, with figures</span><span class="zh">技術方案：先摘要，再說明細節，可分小節，並加上圖片</span></td></tr>
+<tr><th scope="row"><span class="en">Section 4</span><span class="zh"><span style="white-space:nowrap">第 4 節</span></span></th><td><span class="en">Conclusion, personal reflection</span><span class="zh">結論、個人心得</span></td><td><span class="en">Experiments: results of the method you implemented, with plots, graphs, images and visualisations</span><span class="zh">實驗：你所實作方法的結果，以圖表、影像與視覺化呈現</span></td></tr>
+<tr><th scope="row"><span class="en">Section 5</span><span class="zh"><span style="white-space:nowrap">第 5 節</span></span></th><td data-bi>–</td><td><span class="en">Conclusions</span><span class="zh">結論</span></td></tr>
+<tr><th scope="row"><span class="en">Section 6</span><span class="zh"><span style="white-space:nowrap">第 6 節</span></span></th><td data-bi>–</td><td><span class="en">References</span><span class="zh">參考文獻</span></td></tr>
+<tr><th scope="row"><span class="en">Bonus</span><span class="zh"><span style="white-space:nowrap">加分</span></span></th><td><span class="en">Demo and technical implementation</span><span class="zh">展示（demo）與技術實作</span></td><td><span class="en">Demo and technical implementation</span><span class="zh">展示與技術實作</span></td></tr>
+<tr><th scope="row"><span class="en">File</span><span class="zh"><span style="white-space:nowrap">檔案</span></span></th><td data-bi>PDF</td><td data-bi>PDF</td></tr>
+<tr><th scope="row"><span class="en">Talk</span><span class="zh"><span style="white-space:nowrap">簡報</span></span></th><td><span class="en">Yes, with slides</span><span class="zh">需要，使用投影片</span></td><td><span class="en">Yes, with slides, at most 15 minutes</span><span class="zh">需要，使用投影片，最長 15 分鐘</span></td></tr>
+</tbody></table></div>
+<div class="warn"><h4><span class="en">The report is not a copy of the slides</span><span class="zh">報告不能照搬投影片</span></h4>
+<p class="en">For both reports, the PDF must not be directly based on the presentation slides.</p>
+<p class="zh">兩份報告的 PDF 都不能直接由簡報投影片改成。</p>
+</div>
+<h3><span class="en">How the project report is evaluated</span><span class="zh">專題報告的評分重點</span></h3>
+<p class="en">Three things are considered: the quality of the writing, the clarity of the technical explanations and, most importantly, how effectively you convey your message. Following the structure above greatly improves your chance of a successful report.</p>
+<p class="zh">評分考慮三點：寫作品質、技術說明是否清楚，以及最重要的一點，能否有效傳達你的重點。依照上述結構撰寫，會大幅提高寫出好報告的機會。</p>
+<h3><span class="en">Source code</span><span class="zh">程式碼</span></h3>
+<p class="en">Printouts of the code are not required in the report. Instead, share the final source code of the working program with the instructor and the teaching assistant through GitHub, by the project submission deadline.</p>
+<p class="zh">報告不需附上程式碼的列印本。請在專題繳交期限前，透過 GitHub 把可執行程式的最終原始碼分享給授課教師與助教。</p>
+<h3><span class="en">Project presentation</span><span class="zh">專題簡報</span></h3>
+<p class="en">The talk lasts at most 15 minutes. After a title slide, cover these five parts: introduction, background and motivation; problem description; technical approach; results; conclusions. The limit is stated for the project; for the length of the midterm talk, see E3.</p>
+<p class="zh">簡報最長 15 分鐘。標題頁之後包含五個部分：緒論、背景與動機；問題描述；技術方法；結果；結論。這個時限是針對專題簡報；期中簡報的長度請見 E3。</p>
+</section>
+
+<section id="faq" data-slides="12-13">
+<h2><span class="en">Frequently asked questions</span><span class="zh">常見問題</span></h2>
+<h3><span class="en">Is there a textbook?</span><span class="zh">有教科書嗎？</span></h3>
+<p class="en">No. The field moves quickly, and no textbook is recommended at this time. If you find a useful one, you are welcome to suggest it. The list of references at the end of each chapter leads to the original papers.</p>
+<p class="zh">沒有。這個領域發展很快，目前沒有推薦的教科書。如果你發現好用的書，歡迎推薦。每一章最後的參考文獻可以帶你找到原始論文。</p>
+<h3><span class="en">Does the midterm report require a talk?</span><span class="zh">期中報告需要上台簡報嗎？</span></h3>
+<p class="en">Yes. You present your findings and analyses to the class as part of the assessment.</p>
+<p class="zh">需要。你要向全班說明你的發現與分析，這也是評量的一部分。</p>
+<h3><span class="en">Can I work in a group?</span><span class="zh">可以分組嗎？</span></h3>
+<p class="en">Yes, for the midterm report and for the final project. Each group should consist of 2 members in principle.</p>
+<p class="zh">可以，期中報告與期末專題都可以分組，原則上每組 2 人。</p>
+<h3><span class="en">Can I combine the final project with another course?</span><span class="zh">期末專題可以和其他課程合併嗎？</span></h3>
+<p class="en">Yes, but you must first obtain approval from the instructors of <em>both</em> courses.</p>
+<p class="zh">可以，但必須事先取得<em>兩門</em>課程授課教師的同意。</p>
+<h3><span class="en">Can I audit or sit in?</span><span class="zh">可以旁聽嗎？</span></h3>
+<p class="en">Members of the NYCU community are generally welcome: registered students, staff and faculty. As a courtesy, write to the course staff or speak with the instructor after the first class you attend.</p>
+<p class="zh">原則上歡迎陽明交大的成員旁聽，包括在籍學生、職員與教師。基於禮貌，請在第一次來上課之後，寫信給教學團隊或當面告知授課教師。</p>
+<h3><span class="en">Where do I ask questions?</span><span class="zh">有問題要到哪裡問？</span></h3>
+<p class="en">Post most questions on E3. For a sensitive matter, you can e-mail the course staff directly; the contact details are on E3.</p>
+<p class="zh">大多數問題請張貼在 E3。若涉及敏感事項，可以直接寄信給教學團隊，聯絡方式請見 E3。</p>
+</section>
+
+<section id="site-guide">
+<h2><span class="en">How to use this site</span><span class="zh">如何使用本網站</span></h2>
+<p class="en">Each chapter follows one lecture and can be read without the slides. The label at a section heading says which slides it covers.</p>
+<p class="zh">每一章對應一份講義，不看投影片也能閱讀。每節標題旁會標示對應的投影片頁碼。</p>
+<ul>
+<li><span class="en"><b>Before class,</b> read the objectives and try one or two interactive figures. <b>After class,</b> read the text and answer the quiz.</span><span class="zh"><b>上課前，</b>先看學習目標，並操作一兩個互動圖。<b>上課後，</b>閱讀內文並完成測驗。</span></li>
+<li><span class="en"><b>Interactive figures</b> are computed in your browser as you move the controls. “Reset” returns to the start. Without a mouse, reach a handle with the Tab key and move it with the arrow keys.</span><span class="zh"><b>互動圖</b>會在你操作時由瀏覽器即時計算，按「重設」可以回到初始狀態。不使用滑鼠時，可以用 Tab 鍵選取控制點，再用方向鍵移動。</span></li>
+<li><span class="en"><b>Assignment pages</b> explain the task and how to check your work. They contain no solutions.</span><span class="zh"><b>作業頁</b>說明題目內容，以及如何檢查自己的結果，不提供解答。</span></li>
+<li><span class="en"><b>Language and theme</b> are switched with the buttons at the top.</span><span class="zh"><b>語言與深淺色</b>可以用頁面上方的按鈕切換。</span></li>
+<li><span class="en"><b>Progress:</b> “Mark as complete” at the end of a page is stored in this browser only. The course staff cannot see it.</span><span class="zh"><b>學習進度：</b>頁面最後的「標示為已完成」只記錄在這個瀏覽器中，教學團隊看不到。</span></li>
+</ul>
+<p class="en">Ready? Start with <a href="01-genai-introduction.html">Chapter 1, Introduction to Generative AI</a>.</p>
+<p class="zh">準備好了嗎？請從<a href="01-genai-introduction.html">第 1 章「生成式 AI 導論」</a>開始。</p>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<p class="en">This page follows lecture 00, Course Introduction, and the rules on late work in the three assignments. It cites no papers. All figures were drawn for this site.</p>
+<p class="zh">本頁依講義 00「Course Introduction」與三份作業的遲交規定編寫，沒有引用論文。所有圖片皆為本網站重新繪製。</p>
+</section>
+
+</main>
+</body>
+</html>

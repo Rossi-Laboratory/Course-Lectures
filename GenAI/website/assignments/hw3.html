@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="作業 3：以 LoRA 微調 Stable Diffusion｜生成式人工智慧">Assignment 3: Fine-tuning Stable Diffusion with LoRA | Generative AI</title>
+<meta name="description" content="Guide to assignment 3: the task, the parts of Stable Diffusion 1.5, what LoRA changes, noisy loss curves and fair comparisons, with interactive figures." data-zh-content="作業 3 指引：題目、Stable Diffusion 1.5 的組成、LoRA 改變了什麼、充滿雜訊的損失曲線與公平比較，附互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/hw3.js"></script>
+</head>
+<body data-page="hw3">
+<main id="main" style="--ch:3">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Assignment 3</span><span class="zh">作業 3</span></p>
+<h1><span class="en">Fine-tuning Stable Diffusion with LoRA</span><span class="zh">以 LoRA 微調 Stable Diffusion</span></h1>
+<p class="en lead">You teach a large text-to-image model to draw bean leaves in three states of health, with at most 300 photographs and 500 training steps. The training is short. Most of the work, and most of the report, is showing what changed and how you know.</p>
+<p class="zh lead">你要用最多 300 張照片與 500 個訓練步，教一個大型文字生成影像模型畫出三種健康狀態的豆類葉片。訓練本身很短；大部分的工作與報告內容，在於說明改變了什麼，以及你如何得知。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will practise</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Name the parts of Stable Diffusion 1.5 and say which of them you train.</span><span class="zh">說出 Stable Diffusion 1.5 的組成，以及你訓練的是哪一部分。</span></li>
+<li><span class="en">Turn folder labels into captions, and keep a record that lets others repeat your selection.</span><span class="zh">把資料夾標籤轉成文字描述，並留下可讓他人重現的選取紀錄。</span></li>
+<li><span class="en">Explain what a LoRA adapter of rank 8 adds to a layer, and count its parameters.</span><span class="zh">解釋秩為 8 的 LoRA 在一層中加入了什麼，並計算其參數量。</span></li>
+<li><span class="en">Read a noisy training-loss curve without claiming more than it shows.</span><span class="zh">解讀充滿雜訊的訓練損失曲線，不做過度的推論。</span></li>
+<li><span class="en">Compare models fairly: the model is the only thing that differs.</span><span class="zh">公平比較模型：只有模型不同，其他條件完全相同。</span></li>
+</ul>
+<p class="en">This page explains the task, the ideas and ways to check your work. It contains no training code and no answers. Where a decision is yours, it says so.</p>
+<p class="zh">本頁說明題目、背後的概念與檢查成果的方法，不提供訓練程式碼，也不提供答案。需要由你決定的地方，文中會明白指出。</p>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Forward process, noise prediction, guidance and latent diffusion (<a href="../chapters/06-diffusion-models.html">Chapter 6</a>); encoder and decoder of a VAE (<a href="../chapters/03-autoencoder.html">Chapter 3</a>).</p>
+<p class="zh"><b>先備知識</b>前向過程、雜訊預測、引導與潛在擴散（<a href="../chapters/06-diffusion-models.html">第 6 章</a>）；VAE 的編碼器與解碼器（<a href="../chapters/03-autoencoder.html">第 3 章</a>）。</p>
+</div>
+<div><p class="en"><b>You hand in</b>The notebook (.ipynb) with your code, and a report (PDF) that covers HW3.1 to HW3.4. Handed out in week 9, due in week 11. Upload on E3.</p>
+<p class="zh"><b>繳交內容</b>含程式碼的 notebook（.ipynb），以及涵蓋 HW3.1 到 HW3.4 的報告（PDF）。第 9 週公布，第 11 週截止。請上傳至 E3。</p>
+</div>
+<div><p class="en"><b>You need</b>A GPU, on your own computer or in Colab, and the bean photographs provided by the instructor. There is no starter notebook.</p>
+<p class="zh"><b>需要準備</b>GPU（自己的電腦或 Colab），以及教師提供的豆類葉片照片。本作業沒有起始檔案。</p>
+</div>
+</div>
+</section>
+
+<section id="goal" data-slides="3-4,7-12">
+<h2><span class="en">The task at a glance</span><span class="zh">題目總覽</span></h2>
+<p class="en">Stable Diffusion 1.5 already knows what a leaf is. The question is whether a small adapter, trained on your photographs, makes it follow three specific captions better, and what that costs. The assignment has four parts.</p>
+<p class="zh">Stable Diffusion 1.5 早已知道葉片長什麼樣子。問題在於：用你的照片訓練一個小型的附加模組後，模型是否更能依照三種特定描述作畫？又付出了什麼代價？作業分為四個部分。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Part</span><span class="zh">部分</span></th><th scope="col"><span class="en">What you do</span><span class="zh">要做什麼</span></th><th scope="col"><span class="en">What must be in the report</span><span class="zh">報告必須包含</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>HW3.1</th><td><span class="en">Choose up to 100 images per class, build the captions, train a rank-8 LoRA on the U-Net for 500 optimiser steps, save checkpoints.</span><span class="zh">每類選取最多 100 張影像，建立文字描述，在 U-Net 上訓練秩為 8 的 LoRA，共 500 個最佳化步，並儲存檢查點（checkpoint）。</span></td><td><span class="en">Exact class counts; one real image per class with its label; loss against step from 0 to 500; final LoRA configuration; total number of trainable parameters; at least one intermediate and the final checkpoint; GPU, software versions, seed, measured training time; a short discussion of the curve.</span><span class="zh">各類別的確切張數；每類一張真實影像與標籤；第 0 到 500 步的損失曲線；最終的 LoRA 設定；可訓練參數總數；至少一個中間檢查點與最終檢查點；GPU、軟體版本、隨機種子、實測訓練時間；對曲線的簡短討論。</span></td></tr>
+<tr><th scope="row" data-bi>HW3.2</th><td><span class="en">Three fixed prompts, one per class; four images per class before and after training.</span><span class="zh">三個固定的提示（prompt），每類一個；訓練前後每類各生成四張影像。</span></td><td><span class="en">The images side by side, their shared settings, and comments on how each class looks.</span><span class="zh">並排的影像、共用的設定，以及對各類別外觀的評論。</span></td></tr>
+<tr><th scope="row" data-bi>HW3.3</th><td><span class="en">The same prompts and seeds with the checkpoints at 100, 300 and 500 steps.</span><span class="zh">以相同的提示與種子，比較第 100、300、500 步的檢查點。</span></td><td><span class="en">At least one image per class and checkpoint; differences in visual quality, label consistency and overfitting.</span><span class="zh">每個檢查點每類至少一張影像；說明影像品質、標籤一致性與過度擬合的差異。</span></td></tr>
+<tr><th scope="row" data-bi>HW3.4</th><td><span class="en">Discussion.</span><span class="zh">討論。</span></td><td><span class="en">Stable Diffusion and the role of LoRA; what 300 images can and cannot do; diffusion and GANs compared at a high level.</span><span class="zh">Stable Diffusion 與 LoRA 的作用；300 張影像的優點與限制；擴散模型與 GAN 的概略比較。</span></td></tr>
+</tbody></table></div>
+<p class="en">Read all four parts before you train. HW3.1 asks for “at least one” intermediate checkpoint, but HW3.3 needs those at steps 100, 300 and 500. Save all three in the same run, otherwise you have to train again.</p>
+<p class="zh">開始訓練之前，請先讀完四個部分。HW3.1 只要求「至少一個」中間檢查點，但 HW3.3 需要第 100、300、500 步的檢查點。請在同一次訓練中全部存下來，否則就得重新訓練。</p>
+</section>
+
+<section id="setup" data-slides="2,5-6">
+<h2><span class="en">Model and data</span><span class="zh">模型與資料</span></h2>
+<h3><span class="en">Where the model comes from</span><span class="zh">模型的來源</span></h3>
+<p class="en">Older tutorials name the RunwayML repository on Hugging Face. Its page can no longer be opened, although requests for single files may still be passed on to a mirror. Do not build on the old name. The diffusers documentation uses the mirror <a href="https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5"><code>stable-diffusion-v1-5/stable-diffusion-v1-5</code></a>, whose model card says that it is not affiliated with RunwayML; the name <code>sd-legacy/stable-diffusion-v1-5</code> leads to the same place. If an address stops working, look up the one in the current diffusers documentation, and state in your report which repository you used.</p>
+<p class="zh">較舊的教學使用 RunwayML 在 Hugging Face 上的儲存庫。該頁面已無法開啟，但對個別檔案的請求可能仍會轉到一個鏡像；請不要依賴舊名稱。diffusers 官方文件使用的是鏡像 <a href="https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5"><code>stable-diffusion-v1-5/stable-diffusion-v1-5</code></a>，其模型卡說明與 RunwayML 沒有關係；另一個名稱 <code>sd-legacy/stable-diffusion-v1-5</code> 也會連到同一處。如果某個位置失效，請查閱最新的 diffusers 官方文件，並在報告中寫明你使用的是哪個儲存庫。</p>
+<p class="en">The licence stated there is <a href="https://huggingface.co/spaces/CompVis/stable-diffusion-license">CreativeML OpenRAIL-M</a>. You may use and fine-tune the model, but a list of forbidden uses applies, and it applies to modified versions too. Read that list once, and name model and licence in your report.</p>
+<p class="zh">該處標示的授權條款是 <a href="https://huggingface.co/spaces/CompVis/stable-diffusion-license">CreativeML OpenRAIL-M</a>。你可以使用並微調這個模型，但必須遵守一份禁止用途清單，修改後的版本同樣適用。請把清單讀過一次，並在報告中註明模型與授權。</p>
+<h3><span class="en">The Beans photographs</span><span class="zh">Beans 照片</span></h3>
+<p class="en">The pictures were taken with phones in bean fields in Uganda by the Makerere AI Lab together with the National Crops Resources Research Institute, whose experts gave each picture its label. Use the files provided by the instructor. For orientation, this is the training split of the <a href="https://huggingface.co/datasets/AI-Lab-Makerere/beans">public copy</a>, published under the MIT licence:</p>
+<p class="zh">這些照片由 Makerere AI Lab 與烏干達國家作物資源研究所合作，以手機在烏干達的豆田拍攝，並由該研究所的專家為每張照片標記類別。請使用教師提供的檔案。以下是<a href="https://huggingface.co/datasets/AI-Lab-Makerere/beans">公開版本</a>的訓練集，供你對照，以 MIT 授權釋出：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Class</span><span class="zh">類別</span></th><th scope="col"><span class="en">Folder</span><span class="zh">資料夾</span></th><th scope="col"><span class="en">Images</span><span class="zh">張數</span></th><th scope="col"><span class="en">Caption for HW3</span><span class="zh">HW3 使用的描述</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>0</th><td data-bi><code>angular_leaf_spot</code></td><td data-bi>345</td><td data-bi>a photo of a bean leaf with angular leaf spot</td></tr>
+<tr><th scope="row" data-bi>1</th><td data-bi><code>bean_rust</code></td><td data-bi>348</td><td data-bi>a photo of a bean leaf with bean rust</td></tr>
+<tr><th scope="row" data-bi>2</th><td data-bi><code>healthy</code></td><td data-bi>341</td><td data-bi>a photo of a healthy bean leaf</td></tr>
+</tbody></table></div>
+<p class="en">That is 1034 training images, with a further 133 for validation and 128 for testing. Each is 500 × 500 pixels, so resizing to 512 × 512 enlarges them slightly and adds no detail. Count and measure your own copy: the report needs your numbers, not these.</p>
+<p class="zh">訓練影像共 1034 張，另有 133 張驗證影像與 128 張測試影像。每張都是 500 × 500 像素，因此調整為 512 × 512 只是略微放大，不會增加細節。請自行清點與量測手上的檔案：報告需要的是你的數字，不是這裡的數字。</p>
+<h3><span class="en">Labels become captions</span><span class="zh">從標籤到文字描述</span></h3>
+<p class="en">The folders give a class, not a description of each picture. Every image of a class therefore has the same caption. Look at your pictures with this in mind: what else do the images of one class share besides the state of the leaf, and could the model tell the two apart?</p>
+<p class="zh">資料夾提供的是類別，不是每張照片的描述，因此同一類的所有影像都使用同一句文字。請帶著這一點觀察照片：除了葉片的狀態，同一類的影像還有哪些共同點？模型能分辨這兩者嗎？</p>
+<p class="en">Decisions you take, and must write down:</p>
+<p class="zh">需要由你決定並記錄的事項：</p>
+<ul>
+<li><span class="en"><b>Selection.</b> Which 100, if a folder holds more? A random choice with a fixed seed can be repeated; “the first 100” may be neighbours from one field. Save the list of file names.</span><span class="zh"><b>選取。</b>資料夾中若超過 100 張，要選哪 100 張？以固定種子隨機選取可以重現；「前 100 張」則可能來自同一塊田。請儲存檔名清單。</span></li>
+<li><span class="en"><b>Images kept aside.</b> Pictures you do not train on are your reference for judging the results. Set some aside before training.</span><span class="zh"><b>保留的影像。</b>沒有用來訓練的照片，是你判斷結果的參考。請在訓練前先留下一些。</span></li>
+<li><span class="en"><b>Changes to the pictures.</b> Cropping, mirroring or changing colours creates variety. For each one, ask whether the caption is still true afterwards.</span><span class="zh"><b>影像的變化。</b>裁切、鏡像或改變色彩能增加多樣性。對每一種處理都要問：處理之後，文字描述是否仍然正確？</span></li>
+</ul>
+</section>
+
+<section id="model" data-slides="4">
+<h2><span class="en">What is inside Stable Diffusion 1.5</span><span class="zh">Stable Diffusion 1.5 的組成</span></h2>
+<p class="en">Stable Diffusion is a latent diffusion model: it adds and removes noise in the compressed space of an autoencoder, not in the pixels. Four parts work together.</p>
+<p class="zh">Stable Diffusion 是潛在擴散模型：加入與去除雜訊都在自編碼器的壓縮空間中進行，而不是在像素上。它由四個部分共同運作。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Part</span><span class="zh">組成</span></th><th scope="col"><span class="en">Its job</span><span class="zh">作用</span></th><th scope="col"><span class="en">Shapes in version 1.5</span><span class="zh">1.5 版的形狀</span></th><th scope="col"><span class="en">In this homework</span><span class="zh">在本作業中</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>VAE</th><td><span class="en">The encoder turns a picture into a latent $z_0$; the decoder turns a latent into a picture.</span><span class="zh">編碼器把影像轉成潛在表示 $z_0$；解碼器把潛在表示轉回影像。</span></td><td><span class="en">512 × 512 × 3 becomes 64 × 64 × 4: 48 times fewer numbers.</span><span class="zh">512 × 512 × 3 變為 64 × 64 × 4，數值個數減為 1/48。</span></td><td><span class="en">frozen</span><span class="zh">凍結</span></td></tr>
+<tr><th scope="row"><span class="en">Text encoder</span><span class="zh">文字編碼器</span></th><td><span class="en">Turns the caption into the condition $c$. It is the text half of CLIP ViT-L/14.</span><span class="zh">把文字描述轉成條件 $c$，是 CLIP ViT-L/14 的文字部分。</span></td><td><span class="en">77 tokens with 768 numbers each.</span><span class="zh">77 個 token，每個 768 個數值。</span></td><td><span class="en">frozen</span><span class="zh">凍結</span></td></tr>
+<tr><th scope="row" data-bi>U-Net</th><td><span class="en">Looks at the noisy latent $z_t$, the time step $t$ and $c$, and predicts the noise. Cross-attention layers bring in the text.</span><span class="zh">根據帶雜訊的潛在表示 $z_t$、時間步 $t$ 與 $c$ 預測雜訊。文字經由交叉注意力層進入。</span></td><td><span class="en">Input and output 64 × 64 × 4; about 860 million parameters.</span><span class="zh">輸入與輸出皆為 64 × 64 × 4；約 8.6 億個參數。</span></td><td><span class="en">frozen, plus trainable LoRA</span><span class="zh">凍結，另加可訓練的 LoRA</span></td></tr>
+<tr><th scope="row"><span class="en">Noise scheduler</span><span class="zh">雜訊排程器</span></th><td><span class="en">Defines how much noise belongs to each $t$. During generation it also decides how one step follows from the last.</span><span class="zh">定義每個 $t$ 對應多少雜訊；生成時也決定如何由上一步得到下一步。</span></td><td><span class="en">1000 training time steps.</span><span class="zh">1000 個訓練時間步。</span></td><td><span class="en">no parameters to learn</span><span class="zh">沒有可學習的參數</span></td></tr>
+</tbody></table></div>
+<p class="en">One training step uses all of them:</p>
+<p class="zh">一個訓練步會用到所有組成：</p>
+<ol class="algo">
+<li><span class="en">Take a photograph and its caption. Encode the photograph to $z_0$ and the caption to $c$.</span><span class="zh">取一張照片與其文字描述，分別編碼為 $z_0$ 與 $c$。</span></li>
+<li><span class="en">Draw a time step $t$ from 0 to 999 and a noise array $\varepsilon\sim\N(0,I)$, both at random.</span><span class="zh">隨機抽取 0 到 999 的時間步 $t$，以及雜訊 $\varepsilon\sim\N(0,I)$。</span></li>
+<li><span class="en">Mix them into the noisy latent $z_t$.</span><span class="zh">把它們混合成帶雜訊的潛在表示 $z_t$。</span></li>
+<li><span class="en">Let the U-Net predict the noise, and measure the squared error.</span><span class="zh">讓 U-Net 預測雜訊，計算平方誤差。</span></li>
+<li><span class="en">Update the LoRA weights only.</span><span class="zh">只更新 LoRA 的權重。</span></li>
+</ol>
+<div class="eq">$$z_t=\sqrt{\ab_t}\,z_0+\sqrt{1-\ab_t}\,\varepsilon$$</div>
+<div class="eq">$$\boxed{L=\E_{z_0,c,\varepsilon,t}\,\big\|\varepsilon-\varepsilon_\theta(z_t,t,c)\big\|^2}$$</div>
+<p class="en">In practice the squared error is averaged over all numbers of the latent. The derivation is in <a href="../chapters/06-diffusion-models.html">Chapter 6</a>.</p>
+<p class="zh">實作時，平方誤差會對潛在表示的所有數值取平均。推導見<a href="../chapters/06-diffusion-models.html">第 6 章</a>。</p>
+<figure class="fig" id="fig-step"><div class="fig-scroll" style="--min:44rem"><svg viewBox="0 0 720 236" role="img" aria-label="One training step: photo to VAE encoder to noise to U-Net with LoRA to error; the caption passes through the text encoder into the U-Net" data-zh-aria-label="一個訓練步：照片經 VAE 編碼器、加入雜訊、進入帶有 LoRA 的 U-Net，再計算誤差；文字描述經文字編碼器進入 U-Net">
+<g transform="translate(0 12)"><rect class="f-panel" x="6" y="30" width="86" height="54"/>
+<text x="49" y="53" class="en t-mid t-b">Leaf photo</text><text x="49" y="53" class="zh t-mid t-b">葉片照片</text>
+<text x="49" y="72" class="t-mid t-sm t-dim" data-bi>512 × 512 × 3</text>
+<path class="ln" d="M94 57L116 57M110.1 54.3L116 57L110.1 59.7"/>
+<rect class="f-panel2" x="119" y="30" width="92" height="54"/>
+<text x="165" y="53" class="en t-mid t-b">VAE encoder</text><text x="165" y="53" class="zh t-mid t-b">VAE 編碼器</text>
+<text x="165" y="72" class="en t-mid t-sm t-dim">frozen</text><text x="165" y="72" class="zh t-mid t-sm t-dim">凍結</text>
+<path class="ln" d="M213 57L247 57M241.1 54.3L247 57L241.1 59.7"/>
+<text x="230" y="47" class="t-mid t-i" data-bi>z₀</text>
+<rect class="f-panel" x="250" y="30" width="92" height="54"/>
+<text x="296" y="53" class="en t-mid t-b">Add noise</text><text x="296" y="53" class="zh t-mid t-b">加入雜訊</text>
+<text x="296" y="72" class="en t-mid t-sm t-dim">scheduler</text><text x="296" y="72" class="zh t-mid t-sm t-dim">排程器</text>
+<path class="ln" d="M344 57L388 57M382.1 54.3L388 57L382.1 59.7"/>
+<text x="362" y="47" class="t-mid t-i" data-bi>z</text><text x="366" y="51" class="t-i t-sm" data-bi>t</text>
+<rect class="s-2" x="391" y="22" width="128" height="70"/>
+<text x="455" y="46" class="t-mid t-b" data-bi>U-Net + LoRA</text>
+<text x="455" y="64" class="en t-mid t-sm">U-Net frozen</text><text x="455" y="64" class="zh t-mid t-sm">U-Net 凍結</text>
+<text x="455" y="81" class="en t-mid t-sm t-b t-2">LoRA is trained</text><text x="455" y="81" class="zh t-mid t-sm t-b t-2">只訓練 LoRA</text>
+<path class="ln" d="M521 57L565 57M559.1 54.3L565 57L559.1 59.7"/>
+<text x="543" y="47" class="t-mid t-i" data-bi>ε̂</text>
+<rect class="f-panel" x="568" y="30" width="146" height="54"/>
+<text x="641" y="53" class="en t-mid t-b">Compare ε̂ with ε</text><text x="641" y="53" class="zh t-mid t-b">比較 ε̂ 與 ε</text>
+<text x="641" y="72" class="en t-mid t-sm t-dim">mean squared error</text><text x="641" y="72" class="zh t-mid t-sm t-dim">均方誤差</text>
+<path class="ln-2" d="M641 28L641 -4L455 -4"/><path class="ln-2" d="M455 -4L455 19M457.7 13.1L455 19L452.3 13.1"/>
+<text x="548" y="12" class="en t-mid t-sm t-2">gradient, to LoRA only</text><text x="548" y="12" class="zh t-mid t-sm t-2">梯度，只更新 LoRA</text>
+<rect class="f-panel" x="250" y="112" width="92" height="30"/>
+<text x="296" y="131" class="en t-mid t-sm">random t, ε</text><text x="296" y="131" class="zh t-mid t-sm">隨機的 t、ε</text>
+<path class="ln" d="M296 110L296 87M293.3 92.9L296 87L298.7 92.9"/>
+<path class="ln" d="M344 127L430 127"/><path class="ln" d="M430 127L430 95M427.3 100.9L430 95L432.7 100.9"/>
+<text x="387" y="120" class="t-mid t-i" data-bi>t</text>
+<rect class="f-panel" x="6" y="165" width="118" height="54"/>
+<text x="65" y="188" class="en t-mid t-b">Caption</text><text x="65" y="188" class="zh t-mid t-b">文字描述</text>
+<text x="65" y="207" class="en t-mid t-sm t-dim">from the folder name</text><text x="65" y="207" class="zh t-mid t-sm t-dim">由資料夾名稱而來</text>
+<path class="ln" d="M126 192L148 192M142.1 189.3L148 192L142.1 194.7"/>
+<rect class="f-panel2" x="151" y="165" width="104" height="54"/>
+<text x="203" y="188" class="en t-mid t-b">Text encoder</text><text x="203" y="188" class="zh t-mid t-b">文字編碼器</text>
+<text x="203" y="207" class="en t-mid t-sm t-dim">frozen</text><text x="203" y="207" class="zh t-mid t-sm t-dim">凍結</text>
+<path class="ln" d="M257 192L480 192"/><path class="ln" d="M480 192L480 95M477.3 100.9L480 95L482.7 100.9"/>
+<text x="368" y="184" class="t-mid t-sm" data-bi>c: 77 × 768</text>
+<path class="ln" d="M641 122L641 87M638.3 92.9L641 87L643.7 92.9"/>
+<text x="641" y="140" class="en t-mid t-sm">the same ε</text><text x="641" y="140" class="zh t-mid t-sm">同一個 ε</text></g>
+</svg></div><figcaption><span class="en">One training step. Only the LoRA weights inside the shaded box change. The decoder of the VAE is not needed here; it is used when you generate pictures.</span><span class="zh">一個訓練步。只有上色方框內的 LoRA 權重會改變。這裡用不到 VAE 的解碼器，生成影像時才會用到。</span></figcaption></figure>
+</section>
+
+<section id="lora" data-slides="7-8">
+<h2><span class="en">What LoRA changes</span><span class="zh">LoRA 改變了什麼</span></h2>
+<p class="en">Full fine-tuning would adjust all 860 million numbers of the U-Net for 300 photographs. Low-rank adaptation (LoRA) leaves every original weight as it is. Beside a chosen weight matrix $W$ it places two thin matrices $A$ and $B$, and only these are trained.</p>
+<p class="zh">完整微調會為了 300 張照片調整 U-Net 的全部 8.6 億個數值。低秩調適（low-rank adaptation，LoRA）則讓所有原始權重保持不變，只在選定的權重矩陣 $W$ 旁邊放上兩個細長的矩陣 $A$ 與 $B$，並且只訓練這兩個矩陣。</p>
+<div class="eq">$$W'=W+\frac{\alpha}{r}\,BA$$</div>
+<div class="eq">$$W\in\R^{m\times n},\; B\in\R^{m\times r},\; A\in\R^{r\times n}$$</div>
+<p class="en">The rank $r$ is the width of the narrow middle; here $r=8$. The factor $\alpha/r$ scales the change. $B$ starts at zero, so before the first step the adapted model behaves exactly like the original one. That gives you a test: images made with a fresh, untrained adapter must equal those of the base model.</p>
+<p class="zh">秩 $r$ 是中間狹窄處的寬度，本作業中 $r=8$。係數 $\alpha/r$ 用來縮放變化的大小。$B$ 的初始值為零，因此在第一步之前，加上 LoRA 的模型與原模型的行為完全相同。這可以當成一項測試：用尚未訓練的 LoRA 生成的影像，必須與基礎模型的相同。</p>
+<figure class="fig" id="fig-lora"><div class="fig-scroll" style="--min:42rem"><svg viewBox="0 0 732 180" role="img" aria-label="A linear layer with a frozen matrix W and a parallel path through the thin matrices A and B" data-zh-aria-label="一個線性層：凍結的矩陣 W，以及經過細長矩陣 A 與 B 的平行路徑">
+<g transform="translate(16 0)"><text x="30" y="96" class="t-mid t-i t-lg" data-bi>x</text>
+<text x="30" y="114" class="en t-mid t-sm t-dim">320 numbers</text><text x="30" y="114" class="zh t-mid t-sm t-dim">320 個數</text>
+<path class="ln" d="M46 88L80 88L80 42"/><path class="ln" d="M80 42L197 42M191.1 39.3L197 42L191.1 44.7"/>
+<path class="ln" d="M80 88L80 142"/><path class="ln" d="M80 142L132 142M126.1 139.3L132 142L126.1 144.7"/>
+<rect class="f-panel2" x="200" y="14" width="150" height="56"/>
+<text x="275" y="38" class="t-mid t-i t-lg" data-bi>W</text>
+<text x="275" y="58" class="en t-mid t-sm">320 × 320, frozen</text><text x="275" y="58" class="zh t-mid t-sm">320 × 320，凍結</text>
+<rect class="s-2" x="135" y="114" width="110" height="56"/>
+<text x="190" y="138" class="t-mid t-i t-lg" data-bi>A</text>
+<text x="190" y="158" class="t-mid t-sm" data-bi>8 × 320</text>
+<path class="ln" d="M247 142L302 142M296.1 139.3L302 142L296.1 144.7"/>
+<text x="274" y="133" class="t-mid t-sm" data-bi>8</text>
+<rect class="s-2" x="305" y="114" width="110" height="56"/>
+<text x="360" y="138" class="t-mid t-i t-lg" data-bi>B</text>
+<text x="360" y="158" class="t-mid t-sm" data-bi>320 × 8</text>
+<path class="ln" d="M417 142L447 142M441.1 139.3L447 142L441.1 144.7"/>
+<rect class="f-panel" x="450" y="122" width="60" height="40"/>
+<text x="480" y="147" class="t-mid " data-bi>× α/r</text>
+<circle class="f-panel" cx="560" cy="88" r="15"/>
+<text x="560" y="93" class="t-mid t-lg" data-bi>+</text>
+<path class="ln" d="M352 42L560 42"/><path class="ln" d="M560 42L560 70M562.7 64.1L560 70L557.3 64.1"/>
+<path class="ln" d="M512 142L560 142"/><path class="ln" d="M560 142L560 106M557.3 111.9L560 106L562.7 111.9"/>
+<path class="ln" d="M577 88L622 88M616.1 85.3L622 88L616.1 90.7"/>
+<text x="664" y="86" class="en t-mid t-b">output</text><text x="664" y="86" class="zh t-mid t-b">輸出</text>
+<text x="664" y="104" class="en t-mid t-sm t-dim">320 numbers</text><text x="664" y="104" class="zh t-mid t-sm t-dim">320 個數</text></g>
+</svg></div><figcaption><span class="en">LoRA beside one linear layer of size 320 × 320, a size that occurs in the U-Net. The original path is untouched; the added path squeezes the signal through eight numbers.</span><span class="zh">在一個 320 × 320 線性層旁加上 LoRA（U-Net 中確實有這種大小）。原本的路徑不變，新增的路徑則把訊號壓縮到只剩八個數值。</span></figcaption></figure>
+<h3><span class="en">Counting parameters</span><span class="zh">計算參數量</span></h3>
+<p class="en">A layer with $n$ inputs and $m$ outputs has $mn$ weights. Its adapter has $r(m+n)$. For three layer sizes of the U-Net and $r=8$:</p>
+<p class="zh">一個有 $n$ 個輸入、$m$ 個輸出的層有 $mn$ 個權重，其 LoRA 則有 $r(m+n)$ 個。以 U-Net 中的三種大小、$r=8$ 為例：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Layer (inputs → outputs)</span><span class="zh">層（輸入 → 輸出）</span></th><th scope="col"><span class="en">Original weights</span><span class="zh">原始權重</span></th><th scope="col"><span class="en">LoRA weights</span><span class="zh">LoRA 權重</span></th><th scope="col"><span class="en">Share</span><span class="zh">比例</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>320 → 320</th><td data-bi>102,400</td><td data-bi>8 × 640 = 5,120</td><td data-bi>5.0%</td></tr>
+<tr><th scope="row" data-bi>768 → 320</th><td data-bi>245,760</td><td data-bi>8 × 1,088 = 8,704</td><td data-bi>3.5%</td></tr>
+<tr><th scope="row" data-bi>1280 → 1280</th><td data-bi>1,638,400</td><td data-bi>8 × 2,560 = 20,480</td><td data-bi>1.25%</td></tr>
+</tbody></table></div>
+<p class="en">The report asks for the total over all adapted layers. It depends on which layers you choose, so print it from your model, and check one layer by hand with $r(m+n)$. If the total comes out in the hundreds of millions, the U-Net is not frozen.</p>
+<p class="zh">報告要求所有加上 LoRA 的層的參數總數。這取決於你選了哪些層，因此請由你的模型印出，並用 $r(m+n)$ 手算其中一層來核對。如果總數達到上億，代表 U-Net 沒有凍結。</p>
+<p class="en">Rank 8 is given; two further settings are yours. Which layers receive an adapter? The official diffusers example adapts the query, key, value and output projections of the attention layers. And which $\alpha$? Without it, “rank 8” does not describe your configuration, because $\alpha/r$ sets the strength of the change.</p>
+<p class="zh">題目指定秩為 8，另外兩項設定由你決定。哪些層要加上 LoRA？diffusers 官方範例選的是注意力層的 query、key、value 與輸出投影。$\alpha$ 又是多少？少了它，只寫「秩為 8」並不能完整描述你的設定，因為 $\alpha/r$ 決定了變化的強度。</p>
+<h3><span class="en">Is rank 8 enough?</span><span class="zh">秩為 8 夠嗎？</span></h3>
+<p class="en">That depends on the change that is needed. The toy below asks for a given change $\Delta W$ of a 48 × 48 matrix and shows the best product $BA$ of each rank, computed with the singular value decomposition. Training has no such shortcut and may do worse; the figure shows the limit.</p>
+<p class="zh">這取決於需要什麼樣的變化。下面的玩具範例給定一個 48 × 48 矩陣的目標變化 $\Delta W$，並以奇異值分解算出各個秩下最好的乘積 $BA$。實際訓練沒有這種捷徑，結果可能更差；圖中顯示的是極限。</p>
+<div class="demo" data-demo="hw3-lowrank">
+<p class="demo-fallback en">Interactive figure: a matrix, its best approximation at a chosen rank, and the error against the rank. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：一個矩陣、所選的秩下最好的近似，以及誤差與秩的關係。需要啟用 JavaScript。</p>
+</div>
+</section>
+
+<section id="training" data-slides="7-9">
+<h2><span class="en">The training run</span><span class="zh">訓練過程</span></h2>
+<p class="en">The suggested settings are 512 × 512 pixels, batch size 1, learning rate $10^{-4}$ and 500 steps. “Suggested” means that you may deviate if you say so and give a reason.</p>
+<p class="zh">建議設定為 512 × 512 像素、批次大小 1、學習率 $10^{-4}$、500 步。「建議」表示你可以調整，但必須說明並提出理由。</p>
+<h3><span class="en">How long is 500 steps?</span><span class="zh">500 步有多長？</span></h3>
+<p class="en">With batch size 1, each optimiser step sees one image. With 300 images, one pass over the data (an epoch) takes 300 steps, and 500 steps are $500/300\approx1.67$ epochs. If you go through a shuffled list, a third of the pictures has been used by step 100, all of them once by step 300, and two thirds of them twice by step 500.</p>
+<p class="zh">批次大小為 1 時，每個最佳化步只看一張影像。300 張影像看完一輪（一個 epoch）需要 300 步，因此 500 步是 $500/300\approx1.67$ 個 epoch。若依打亂後的清單依序使用，到第 100 步用了三分之一的照片，到第 300 步每張各用過一次，到第 500 步則有三分之二的照片用過兩次。</p>
+<figure class="fig" id="fig-time"><div class="fig-scroll" style="--min:42rem"><svg viewBox="0 0 720 122" role="img" aria-label="The three checkpoints on the time line, with images drawn and epochs" data-zh-aria-label="時間軸上的三個檢查點，以及已抽取的影像數與 epoch 數">
+<path class="ln" d="M60 60L660 60"/><path class="ln thick" d="M60 48L60 72"/><text x="60" y="38" class="en t-mid t-b">step 0</text><text x="60" y="38" class="zh t-mid t-b">第 0 步</text><text x="60" y="92" class="en t-mid t-sm">base model</text><text x="60" y="92" class="zh t-mid t-sm">基礎模型</text><text x="60" y="110" class="en t-mid t-sm t-dim">no LoRA</text><text x="60" y="110" class="zh t-mid t-sm t-dim">沒有 LoRA</text><path class="ln-2 thick" d="M180 48L180 72"/><text x="180" y="38" class="en t-mid t-b">step 100</text><text x="180" y="38" class="zh t-mid t-b">第 100 步</text><text x="180" y="92" class="en t-mid t-sm">100 images drawn</text><text x="180" y="92" class="zh t-mid t-sm">已抽 100 張</text><text x="180" y="110" class="en t-mid t-sm t-dim">0.33 epochs</text><text x="180" y="110" class="zh t-mid t-sm t-dim">0.33 個 epoch</text><path class="ln-2 thick" d="M420 48L420 72"/><text x="420" y="38" class="en t-mid t-b">step 300</text><text x="420" y="38" class="zh t-mid t-b">第 300 步</text><text x="420" y="92" class="en t-mid t-sm">300 images drawn</text><text x="420" y="92" class="zh t-mid t-sm">已抽 300 張</text><text x="420" y="110" class="en t-mid t-sm t-dim">1.00 epochs</text><text x="420" y="110" class="zh t-mid t-sm t-dim">1.00 個 epoch</text><path class="ln-2 thick" d="M660 48L660 72"/><text x="660" y="38" class="en t-mid t-b">step 500</text><text x="660" y="38" class="zh t-mid t-b">第 500 步</text><text x="660" y="92" class="en t-mid t-sm">500 images drawn</text><text x="660" y="92" class="zh t-mid t-sm">已抽 500 張</text><text x="660" y="110" class="en t-mid t-sm t-dim">1.67 epochs</text><text x="660" y="110" class="zh t-mid t-sm t-dim">1.67 個 epoch</text>
+</svg></div><figcaption><span class="en">The checkpoints of HW3.3 for 300 images and batch size 1. With fewer images per class, the epoch numbers rise.</span><span class="zh">HW3.3 的檢查點（300 張影像、批次大小 1）。若每類影像較少，epoch 數會變大。</span></figcaption></figure>
+<div class="warn"><h4><span class="en">Optimiser steps are not batches</span><span class="zh">最佳化步不等於批次</span></h4>
+<p class="en">If you accumulate gradients over four batches, one optimiser step uses four images, and 500 steps use 2000. Count updates of the weights on the horizontal axis, and state batch size and accumulation in the report.</p>
+<p class="zh">如果累積四個批次的梯度才更新一次，一個最佳化步就用了四張影像，500 步共用了 2000 張。橫軸請計算權重更新的次數，並在報告中寫明批次大小與梯度累積步數。</p>
+</div>
+<h3><span class="en">What must go right</span><span class="zh">必須正確的地方</span></h3>
+<p class="en">Most of these points cause no error message when they are wrong. Check each one before the full run.</p>
+<p class="zh">以下各點即使做錯，大多也不會出現錯誤訊息。正式訓練前請逐項檢查。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Point</span><span class="zh">項目</span></th><th scope="col"><span class="en">What to check</span><span class="zh">檢查什麼</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Value range</span><span class="zh">數值範圍</span></th><td><span class="en">The VAE expects pixels from −1 to 1, not 0 to 255 or 0 to 1.</span><span class="zh">VAE 的輸入像素範圍是 −1 到 1，不是 0 到 255，也不是 0 到 1。</span></td></tr>
+<tr><th scope="row"><span class="en">Scale of the latent</span><span class="zh">潛在表示的縮放</span></th><td><span class="en">Stable Diffusion 1.x multiplies the encoder output by 0.18215 before adding noise, and divides by it before decoding.</span><span class="zh">Stable Diffusion 1.x 在加入雜訊前，會把編碼器輸出乘上 0.18215，解碼前再除回來。</span></td></tr>
+<tr><th scope="row"><span class="en">Encode, then decode</span><span class="zh">先編碼再解碼</span></th><td><span class="en">Send one photograph through the encoder and back through the decoder and look at it. It should be nearly the same picture. The decoder stays frozen, so fine detail that is lost here will not be sharp in generated images either.</span><span class="zh">把一張照片送入編碼器再經解碼器還原並查看，應該與原圖幾乎相同。解碼器維持凍結，因此在這裡就遺失的細節，生成影像中也不會清晰。</span></td></tr>
+<tr><th scope="row"><span class="en">Caption and image</span><span class="zh">描述與影像</span></th><td><span class="en">After shuffling, show a few pairs. A wrong pairing trains without complaint.</span><span class="zh">打亂順序後，顯示幾組配對。配對錯誤時，訓練仍會照常進行。</span></td></tr>
+<tr><th scope="row"><span class="en">What is trained</span><span class="zh">訓練的對象</span></th><td><span class="en">List the names of the trainable parameters. All of them should belong to LoRA. After a few steps, $B$ must no longer be zero and $W$ must be unchanged.</span><span class="zh">列出可訓練參數的名稱，應該全部屬於 LoRA。訓練幾步後，$B$ 不應再是零，$W$ 則必須維持不變。</span></td></tr>
+<tr><th scope="row"><span class="en">Checkpoints</span><span class="zh">檢查點</span></th><td><span class="en">Save at step 10 in a short trial, load the file into a fresh base model and generate one image. Only then start the full run.</span><span class="zh">先做一次短的試跑，在第 10 步存檔，載入全新的基礎模型並生成一張影像。確認可行後再開始正式訓練。</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">If the memory is not enough</span><span class="zh">記憶體不足時</span></h3>
+<p class="en">The diffusers documentation says that its LoRA example runs on consumer GPUs such as a Tesla T4. It also names these ways to save memory:</p>
+<p class="zh">diffusers 官方文件指出，其 LoRA 範例可以在 Tesla T4 這類 GPU 上執行，並提到以下節省記憶體的方法：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Method</span><span class="zh">方法</span></th><th scope="col"><span class="en">Idea</span><span class="zh">原理</span></th><th scope="col"><span class="en">Price</span><span class="zh">代價</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Mixed precision</span><span class="zh">混合精度</span></th><td><span class="en">The frozen parts work with 16-bit numbers. The official script keeps the LoRA weights in 32 bits.</span><span class="zh">凍結的部分使用 16 位元數值；官方程式把 LoRA 權重維持在 32 位元。</span></td><td><span class="en">Less numerical range; watch for a loss that becomes NaN.</span><span class="zh">數值範圍較小，需留意損失變成 NaN。</span></td></tr>
+<tr><th scope="row"><span class="en">Gradient checkpointing</span><span class="zh">梯度檢查點</span></th><td><span class="en">Intermediate results are computed again in the backward pass instead of being stored.</span><span class="zh">中間結果不儲存，反向傳播時再重新計算。</span></td><td><span class="en">More computing time.</span><span class="zh">計算時間較長。</span></td></tr>
+<tr><th scope="row"><span class="en">Decode one image at a time (VAE slicing)</span><span class="zh">逐張解碼（VAE slicing）</span></th><td><span class="en">For generation: four images are decoded one after the other.</span><span class="zh">用於生成：四張影像依序解碼。</span></td><td><span class="en">Hardly any.</span><span class="zh">幾乎沒有。</span></td></tr>
+</tbody></table></div>
+<p class="en">One more way follows from the frozen parts. If the VAE and the text encoder never change, consider what you could compute once and reuse, and which of your image changes would then no longer be possible.</p>
+<p class="zh">還有一種方法來自凍結的部分：既然 VAE 與文字編碼器不會改變，想想哪些結果可以只算一次並重複使用，又有哪些影像變化會因此無法進行。</p>
+<p class="en">Gradient checkpointing has nothing to do with the LoRA checkpoints you save; only the word is the same. In Colab, a free session ends after at most 12 hours and may end earlier when idle, so copy checkpoints and images to permanent storage as soon as they exist.</p>
+<p class="zh">梯度檢查點與你儲存的 LoRA 檢查點無關，只是用了相同的詞。Colab 免費版的工作階段最長 12 小時，閒置時可能更早結束，因此檢查點與影像產生後請立即複製到永久的儲存空間。</p>
+<h3><span class="en">Write it down while it runs</span><span class="zh">邊執行邊記錄</span></h3>
+<ul>
+<li><span class="en">GPU model, and the versions of Python, PyTorch, diffusers, transformers and peft;</span><span class="zh">GPU 型號，以及 Python、PyTorch、diffusers、transformers 與 peft 的版本；</span></li>
+<li><span class="en">the seeds for selection, training and generation;</span><span class="zh">選取、訓練與生成所用的種子；</span></li>
+<li><span class="en">class counts, the file list, resizing and other changes to the images;</span><span class="zh">各類別張數、檔案清單、尺寸調整與其他影像處理；</span></li>
+<li><span class="en">rank, $\alpha$, adapted layers, dropout, trainable parameters;</span><span class="zh">秩、$\alpha$、加上 LoRA 的層、dropout、可訓練參數量；</span></li>
+<li><span class="en">optimiser, learning rate and its schedule, batch size, accumulation, precision;</span><span class="zh">最佳化器、學習率與其排程、批次大小、梯度累積、數值精度；</span></li>
+<li><span class="en">step, time step $t$ and loss for every step, in a file;</span><span class="zh">每一步的步數、時間步 $t$ 與損失，寫入檔案；</span></li>
+<li><span class="en">the measured training time, without downloads and image generation.</span><span class="zh">實測的訓練時間，不含下載與生成影像。</span></li>
+</ul>
+</section>
+
+<section id="loss-curve" data-slides="8">
+<h2><span class="en">Reading the loss curve</span><span class="zh">解讀損失曲線</span></h2>
+<p class="en">Expect a curve that jumps up and down from the first step to the last. This is no sign of a mistake. Each step draws a new time step, and some time steps make predicting the noise much harder than others.</p>
+<p class="zh">你得到的曲線很可能從第一步到最後一步都上下跳動，這不代表做錯了。每一步都會抽取新的時間步，而有些時間步的雜訊比其他時間步難預測得多。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Time step $t$</span><span class="zh">時間步 $t$</span></th><th scope="col"><span class="en">Weight of the picture $\sqrt{\ab_t}$</span><span class="zh">影像的權重 $\sqrt{\ab_t}$</span></th><th scope="col"><span class="en">Weight of the noise $\sqrt{1-\ab_t}$</span><span class="zh">雜訊的權重 $\sqrt{1-\ab_t}$</span></th><th scope="col"><span class="en">Finding the noise is…</span><span class="zh">找出雜訊……</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>99</th><td data-bi>0.95</td><td data-bi>0.32</td><td><span class="en">hard: little noise, hidden in the detail of the picture</span><span class="zh">困難：雜訊很少，藏在影像細節中</span></td></tr>
+<tr><th scope="row" data-bi>499</th><td data-bi>0.53</td><td data-bi>0.85</td><td><span class="en">easier</span><span class="zh">較容易</span></td></tr>
+<tr><th scope="row" data-bi>999</th><td data-bi>0.07</td><td data-bi>1.00</td><td><span class="en">easy: the input is almost pure noise</span><span class="zh">容易：輸入幾乎全是雜訊</span></td></tr>
+</tbody></table></div>
+<p class="en">The numbers come from the schedule of version 1.5. With batch size 1, the loss of a single step depends on the $t$, the image and the noise that were drawn, so it says little about progress. The toy below trains a tiny model with 64 numbers instead of an image, using the same schedule, batch size 1 and 500 steps. Its loss values are not those of Stable Diffusion, but the time step is drawn in the same way.</p>
+<p class="zh">表中的數值由 1.5 版的雜訊排程算出。批次大小為 1 時，單一步的損失取決於當時抽到的 $t$、影像與雜訊，因此很難看出訓練的進展。下面的玩具範例以 64 個數值代替影像，訓練一個極小的模型，並採用相同的雜訊排程、批次大小 1 與 500 步。它的損失數值與 Stable Diffusion 不同，但抽取時間步的方式相同。</p>
+<div class="demo" data-demo="hw3-loss">
+<p class="demo-fallback en">Interactive figure: the training loss of a toy model, its running mean, and the loss on a fixed set. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：玩具模型的訓練損失、移動平均，以及固定集合上的損失。需要啟用 JavaScript。</p>
+</div>
+<p class="en">What follows for your report:</p>
+<p class="zh">對報告的啟示：</p>
+<ul>
+<li><span class="en">Show the raw values faintly and a running mean on top, and state the window. A smoothed curve alone hides how uncertain it is.</span><span class="zh">以淡色顯示原始數值，再疊上移動平均，並註明視窗大小。只放平滑後的曲線會掩蓋不確定性。</span></li>
+<li><span class="en">Do not compare the loss at step 1 with the loss at step 500. Two single draws say nothing.</span><span class="zh">不要拿第 1 步的損失與第 500 步比較，兩次單獨的抽樣說明不了什麼。</span></li>
+<li><span class="en">A second curve, not required, is far more telling: the loss on a few images you kept aside, always with the same time steps and the same noise. Computed also on a few training images, it shows whether the two drift apart.</span><span class="zh">另一條並非必要、但更有說服力的曲線：在保留的幾張影像上，每次都用相同的時間步與雜訊計算損失。若同時對幾張訓練影像計算，還能看出兩者是否逐漸分開。</span></li>
+<li><span class="en">A lower loss is a better noise estimate on average. Whether the leaves look right is a separate question, which HW3.2 and HW3.3 answer with pictures.</span><span class="zh">損失較低代表平均而言雜訊估計得較準。葉片看起來對不對是另一個問題，要由 HW3.2 與 HW3.3 的影像回答。</span></li>
+</ul>
+</section>
+
+<section id="before-after" data-slides="10">
+<h2><span class="en">Before and after: a fair comparison</span><span class="zh">訓練前後：公平的比較</span></h2>
+<p class="en">A generated image depends on the model, the prompt, the starting noise, the scheduler, the number of steps and the guidance scale. To see what the training did, change the model and nothing else. The assignment therefore asks for the same seeds, scheduler, inference steps and guidance scale: 3 prompts × 4 seeds × 2 models = 24 images.</p>
+<p class="zh">一張生成影像取決於模型、提示、起始雜訊、排程器、步數與引導強度。要看出訓練的作用，就只能改變模型，其他都不動。因此作業要求使用相同的種子、排程器、推論步數與引導強度：3 個提示 × 4 個種子 × 2 個模型 = 24 張影像。</p>
+<figure class="fig" id="fig-grid"><div class="fig-scroll" style="--min:42rem"><svg viewBox="0 0 704 222" role="img" aria-label="Grid of 24 images: three rows for the prompts, four columns before and four after, with equal seeds" data-zh-aria-label="24 張影像的排列：三列為三個提示，之前四欄、之後四欄，種子相同">
+<text x="278" y="18" class="en t-mid t-b">Before: base model</text><text x="278" y="18" class="zh t-mid t-b">之前：基礎模型</text><text x="552" y="18" class="en t-mid t-b">After: with LoRA</text><text x="552" y="18" class="zh t-mid t-b">之後：加上 LoRA</text><text x="174" y="40" class="en t-mid t-sm t-dim">seed a</text><text x="174" y="40" class="zh t-mid t-sm t-dim">種子 a</text><text x="243.5" y="40" class="en t-mid t-sm t-dim">seed b</text><text x="243.5" y="40" class="zh t-mid t-sm t-dim">種子 b</text><text x="313" y="40" class="en t-mid t-sm t-dim">seed c</text><text x="313" y="40" class="zh t-mid t-sm t-dim">種子 c</text><text x="382.5" y="40" class="en t-mid t-sm t-dim">seed d</text><text x="382.5" y="40" class="zh t-mid t-sm t-dim">種子 d</text><text x="448" y="40" class="en t-mid t-sm t-dim">seed a</text><text x="448" y="40" class="zh t-mid t-sm t-dim">種子 a</text><text x="517.5" y="40" class="en t-mid t-sm t-dim">seed b</text><text x="517.5" y="40" class="zh t-mid t-sm t-dim">種子 b</text><text x="587" y="40" class="en t-mid t-sm t-dim">seed c</text><text x="587" y="40" class="zh t-mid t-sm t-dim">種子 c</text><text x="656.5" y="40" class="en t-mid t-sm t-dim">seed d</text><text x="656.5" y="40" class="zh t-mid t-sm t-dim">種子 d</text><text x="130" y="72" class="en t-end t-b">Angular leaf spot</text><text x="130" y="72" class="zh t-end t-b">角斑病</text><text x="130" y="88" class="en t-end t-sm t-dim">prompt 1</text><text x="130" y="88" class="zh t-end t-sm t-dim">提示 1</text><rect class="s-1" x="144" y="50" width="60" height="48"/><text x="174" y="79" class="t-mid t-sm" data-bi>1a</text><rect class="s-1" x="213.5" y="50" width="60" height="48"/><text x="243.5" y="79" class="t-mid t-sm" data-bi>1b</text><rect class="s-1" x="283" y="50" width="60" height="48"/><text x="313" y="79" class="t-mid t-sm" data-bi>1c</text><rect class="s-1" x="352.5" y="50" width="60" height="48"/><text x="382.5" y="79" class="t-mid t-sm" data-bi>1d</text><rect class="s-2" x="418" y="50" width="60" height="48"/><text x="448" y="79" class="t-mid t-sm" data-bi>1a</text><rect class="s-2" x="487.5" y="50" width="60" height="48"/><text x="517.5" y="79" class="t-mid t-sm" data-bi>1b</text><rect class="s-2" x="557" y="50" width="60" height="48"/><text x="587" y="79" class="t-mid t-sm" data-bi>1c</text><rect class="s-2" x="626.5" y="50" width="60" height="48"/><text x="656.5" y="79" class="t-mid t-sm" data-bi>1d</text><text x="130" y="128" class="en t-end t-b">Bean rust</text><text x="130" y="128" class="zh t-end t-b">豆銹病</text><text x="130" y="144" class="en t-end t-sm t-dim">prompt 2</text><text x="130" y="144" class="zh t-end t-sm t-dim">提示 2</text><rect class="s-1" x="144" y="106" width="60" height="48"/><text x="174" y="135" class="t-mid t-sm" data-bi>2a</text><rect class="s-1" x="213.5" y="106" width="60" height="48"/><text x="243.5" y="135" class="t-mid t-sm" data-bi>2b</text><rect class="s-1" x="283" y="106" width="60" height="48"/><text x="313" y="135" class="t-mid t-sm" data-bi>2c</text><rect class="s-1" x="352.5" y="106" width="60" height="48"/><text x="382.5" y="135" class="t-mid t-sm" data-bi>2d</text><rect class="s-2" x="418" y="106" width="60" height="48"/><text x="448" y="135" class="t-mid t-sm" data-bi>2a</text><rect class="s-2" x="487.5" y="106" width="60" height="48"/><text x="517.5" y="135" class="t-mid t-sm" data-bi>2b</text><rect class="s-2" x="557" y="106" width="60" height="48"/><text x="587" y="135" class="t-mid t-sm" data-bi>2c</text><rect class="s-2" x="626.5" y="106" width="60" height="48"/><text x="656.5" y="135" class="t-mid t-sm" data-bi>2d</text><text x="130" y="184" class="en t-end t-b">Healthy</text><text x="130" y="184" class="zh t-end t-b">健康</text><text x="130" y="200" class="en t-end t-sm t-dim">prompt 3</text><text x="130" y="200" class="zh t-end t-sm t-dim">提示 3</text><rect class="s-1" x="144" y="162" width="60" height="48"/><text x="174" y="191" class="t-mid t-sm" data-bi>3a</text><rect class="s-1" x="213.5" y="162" width="60" height="48"/><text x="243.5" y="191" class="t-mid t-sm" data-bi>3b</text><rect class="s-1" x="283" y="162" width="60" height="48"/><text x="313" y="191" class="t-mid t-sm" data-bi>3c</text><rect class="s-1" x="352.5" y="162" width="60" height="48"/><text x="382.5" y="191" class="t-mid t-sm" data-bi>3d</text><rect class="s-2" x="418" y="162" width="60" height="48"/><text x="448" y="191" class="t-mid t-sm" data-bi>3a</text><rect class="s-2" x="487.5" y="162" width="60" height="48"/><text x="517.5" y="191" class="t-mid t-sm" data-bi>3b</text><rect class="s-2" x="557" y="162" width="60" height="48"/><text x="587" y="191" class="t-mid t-sm" data-bi>3c</text><rect class="s-2" x="626.5" y="162" width="60" height="48"/><text x="656.5" y="191" class="t-mid t-sm" data-bi>3d</text>
+</svg></div><figcaption><span class="en">A layout for HW3.2. Cells with the same name share prompt and starting noise, so they can be compared in pairs.</span><span class="zh">HW3.2 的一種排列方式。名稱相同的格子使用相同的提示與起始雜訊，可以成對比較。</span></figcaption></figure>
+<div class="demo" data-demo="hw3-seed">
+<p class="demo-fallback en">Interactive figure: points generated before and after a change of the model, with equal or different starting noise. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：模型改變前後生成的點，起始雜訊可設為相同或不同。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The figure is a toy in which a point stands for an image. Two lessons carry over. Images made with different seeds differ even if the training did nothing. And with four images per class you see examples, not a statistic: write “in three of four images”, not “the model always”.</p>
+<p class="zh">圖中以點代表影像，是一個玩具範例，但有兩點同樣適用於你的作業。種子不同時，即使訓練毫無作用，影像也會不同。另外，每類四張影像只是例子，不是統計結果：請寫「四張中有三張」，不要寫「模型總是」。</p>
+<div class="note"><h4><span class="en">Seeds in practice</span><span class="zh">種子的實務細節</span></h4>
+<p class="en">The diffusers documentation points out that a random generator is used up as it works: a second call with the same generator object gives another image. Set the seed anew before each image. It also recommends a generator on the CPU, because its numbers are more stable across machines. Test it: generate one image twice and compare the files.</p>
+<p class="zh">diffusers 官方文件提醒，亂數產生器的狀態會隨使用而改變：用同一個產生器物件呼叫第二次，會得到不同的影像。請在每張影像之前重新設定種子。文件也建議使用 CPU 上的產生器，因為在不同機器上較為一致。請實際測試：同一張影像生成兩次，再比較檔案。</p>
+</div>
+<h3><span class="en">Looking at the pictures</span><span class="zh">觀察影像</span></h3>
+<p class="en">Before generating anything, study real photographs of each class, best those you kept aside, and write down what separates the classes: shape, colour and position of the marks, and the state of the leaf between them. Then judge every generated image against that list, not against your general impression.</p>
+<p class="zh">在生成任何影像之前，先仔細看每一類的真實照片，最好是保留下來的那些，寫下區分各類別的特徵：斑點的形狀、顏色與位置，以及斑點之間葉片的狀態。之後依這份清單判斷每張生成影像，而不是憑整體印象。</p>
+<ul>
+<li><span class="en"><b>Prompt adherence:</b> does the image show what the caption says?</span><span class="zh"><b>提示遵循度：</b>影像是否呈現了文字所描述的內容？</span></li>
+<li><span class="en"><b>Class-specific appearance:</b> could someone who does not know the prompt name the class? Try it with a classmate and shuffled images.</span><span class="zh"><b>類別特徵：</b>不知道提示的人能說出類別嗎？可以打亂影像請同學試試。</span></li>
+<li><span class="en"><b>Visual consistency:</b> do the four images of a class belong together, and do they look like photographs from this data set?</span><span class="zh"><b>視覺一致性：</b>同一類的四張影像彼此相符嗎？看起來像這個資料集的照片嗎？</span></li>
+</ul>
+</section>
+
+<section id="checkpoints" data-slides="11">
+<h2><span class="en">Three checkpoints and overfitting</span><span class="zh">三個檢查點與過度擬合</span></h2>
+<p class="en">HW3.3 repeats the comparison along the training: steps 100, 300 and 500, with the prompts and seeds of HW3.2. If you reuse the settings, the images of step 500 already exist, and the base model gives you a column for step 0. One image per class and checkpoint is the minimum; more seeds make your statements safer.</p>
+<p class="zh">HW3.3 沿著訓練過程重複同樣的比較：第 100、300、500 步，使用 HW3.2 的提示與種子。若沿用相同設定，第 500 步的影像已經有了，基礎模型則可作為第 0 步的一欄。每個檢查點每類一張是最低要求，使用更多種子能讓結論更可靠。</p>
+<p class="en">Overfitting means that the model reproduces its training pictures instead of the class. The training loss cannot show this on its own. Look for it in the images, with a test for each suspicion:</p>
+<p class="zh">過度擬合是指模型重現訓練照片，而不是學會類別的特徵。單看訓練損失無法判斷，必須從影像中尋找，並為每個懷疑設計測試：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Possible sign</span><span class="zh">可能的跡象</span></th><th scope="col"><span class="en">How to test it</span><span class="zh">如何測試</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">An image looks like one particular training photograph</span><span class="zh">某張影像很像特定的一張訓練照片</span></th><td><span class="en">Search your 300 images for the most similar one and show both side by side. State how you measured similarity.</span><span class="zh">在你的 300 張影像中找出最相似的一張並排呈現，並說明如何衡量相似度。</span></td></tr>
+<tr><th scope="row"><span class="en">Different seeds give nearly the same leaf</span><span class="zh">不同種子生成幾乎相同的葉片</span></th><td><span class="en">Compare several seeds at one checkpoint, and the same seeds in the base model.</span><span class="zh">在同一個檢查點比較多個種子，並與基礎模型的相同種子對照。</span></td></tr>
+<tr><th scope="row"><span class="en">Side features of the photographs appear everywhere, such as hands or soil</span><span class="zh">照片的附帶特徵（例如手或土壤）到處出現</span></th><td><span class="en">Count them in the generated images and in your training images of that class.</span><span class="zh">分別在生成影像與該類的訓練影像中計數。</span></td></tr>
+<tr><th scope="row"><span class="en">The model has lost other abilities</span><span class="zh">模型失去其他能力</span></th><td><span class="en">Use an extra prompt that has nothing to do with beans, with the same seed, at every checkpoint.</span><span class="zh">以一個與豆類無關的額外提示，用相同種子在每個檢查點生成影像。</span></td></tr>
+</tbody></table></div>
+<p class="en">Report what you find, also if a test shows nothing. The three checkpoints need not get better in order, and a clean description of an unexpected result is worth more than the expected story without evidence.</p>
+<p class="zh">請如實報告你的發現，即使某項測試沒有看出任何跡象。三個檢查點不一定愈後面愈好；把意料之外的結果描述清楚，比沒有證據的理想說法更有價值。</p>
+<div class="warn"><h4><span class="en">One adapter at a time</span><span class="zh">一次只載入一個 LoRA</span></h4>
+<p class="en">Loading the checkpoint of step 300 while that of step 100 is still active can combine the two. Start from a clean base model for each checkpoint, or unload the adapter and confirm that the base images come back exactly.</p>
+<p class="zh">如果第 100 步的檢查點仍在作用中就載入第 300 步的，兩者可能會疊加。每個檢查點都請從乾淨的基礎模型開始，或先卸載 LoRA，並確認能重新得到與基礎模型完全相同的影像。</p>
+</div>
+</section>
+
+<section id="debugging" data-slides="7-11">
+<h2><span class="en">Common problems and how to find them</span><span class="zh">常見問題與除錯</span></h2>
+<p class="en">The right column lists places to look, not certain causes. They follow from how the parts work together; no training was run for this page.</p>
+<p class="zh">右欄列出的是值得檢查的地方，不是確定的原因。這些是由各組成的運作方式推得的，並非實際訓練的觀察結果。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">You see</span><span class="zh">現象</span></th><th scope="col"><span class="en">Look here first</span><span class="zh">先檢查這裡</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">The model cannot be downloaded</span><span class="zh">模型無法下載</span></th><td><span class="en">Which repository does the code name? Replace the old RunwayML name by a current one (see <a href="#setup">Model and data</a>).</span><span class="zh">程式使用的是哪個儲存庫？請把舊的 RunwayML 名稱換成目前的位置（見<a href="#setup">模型與資料</a>）。</span></td></tr>
+<tr><th scope="row"><span class="en">Before and after are identical</span><span class="zh">訓練前後完全相同</span></th><td><span class="en">Was the adapter loaded and switched on? Is $B$ still zero? Did the optimiser receive the LoRA weights?</span><span class="zh">LoRA 是否已載入並啟用？$B$ 是否仍為零？最佳化器是否拿到了 LoRA 的權重？</span></td></tr>
+<tr><th scope="row"><span class="en">Before and after differ completely, even in composition</span><span class="zh">訓練前後連構圖都完全不同</span></th><td><span class="en">Compare seed, generator, scheduler, steps and guidance scale. Test with an untrained adapter. If all of them agree, the change may be a real effect of the training.</span><span class="zh">比較種子、產生器、排程器、步數與引導強度，並以未訓練的 LoRA 測試。如果全部一致，這個變化就可能是訓練的真實效果。</span></td></tr>
+<tr><th scope="row"><span class="en">The loss is NaN</span><span class="zh">損失為 NaN</span></th><td><span class="en">Precision of the trained weights, learning rate, value range of the input.</span><span class="zh">訓練權重的數值精度、學習率、輸入的數值範圍。</span></td></tr>
+<tr><th scope="row"><span class="en">The loss stays far above the start for many steps, and images turn into noise or flat colour</span><span class="zh">損失長時間遠高於起始值，影像變成雜訊或單一色塊</span></th><td><span class="en">Possible causes: scale of the latent, learning rate, or a target that is not the noise that was really added.</span><span class="zh">可能的原因：潛在表示的縮放、學習率，或訓練目標不是實際加入的雜訊。</span></td></tr>
+<tr><th scope="row"><span class="en">Single images are completely black</span><span class="zh">個別影像全黑</span></th><td><span class="en">Read the warnings. The safety checker of the pipeline returns a black image when it reacts, also by mistake. NaN values are the other suspect.</span><span class="zh">請看警告訊息。流程中的安全檢查器一旦觸發（包括誤判），就會傳回全黑影像；另一個可能是出現 NaN。</span></td></tr>
+<tr><th scope="row"><span class="en">All classes look the same</span><span class="zh">所有類別看起來都一樣</span></th><td><span class="en">Print captions next to images during training, and check that the prompt reaches the U-Net. If both are right, this may be a genuine result to report.</span><span class="zh">訓練時把文字描述與影像一起印出，並確認提示確實傳到 U-Net。如果兩者都正確，這可能就是應該如實報告的結果。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="report" data-slides="8,10-12">
+<h2><span class="en">Writing the report</span><span class="zh">撰寫報告</span></h2>
+<p class="en">For each part, say what you see, why you think it happens, and how sure you can be. Point to a figure for every claim. The questions below are for thinking; they are not a list to answer one by one.</p>
+<p class="zh">每個部分都請說明你看到什麼、認為原因是什麼，以及有多大把握，並為每個主張指出對應的圖。以下問題是用來思考的，不需要逐條作答。</p>
+<h3><span class="en">HW3.1 Data and training</span><span class="zh">HW3.1 資料與訓練</span></h3>
+<ul>
+<li><span class="en">Would a classmate be able to repeat your run with the report alone?</span><span class="zh">同學只憑你的報告，能否重複你的訓練？</span></li>
+<li><span class="en">Which statement about convergence does your curve support, and which does it not?</span><span class="zh">你的曲線支持哪些關於收斂的說法？又有哪些無法支持？</span></li>
+</ul>
+<h3><span class="en">HW3.2 Before and after</span><span class="zh">HW3.2 訓練前後</span></h3>
+<ul>
+<li><span class="en">Which class changed most, and which least? What did the base model already know about it?</span><span class="zh">哪一類改變最多？哪一類最少？基礎模型原本對它了解多少？</span></li>
+<li><span class="en">Did only the disease change, or also background, light and framing? Where in your data could that come from?</span><span class="zh">只有疾病特徵改變，還是背景、光線與構圖也變了？這可能來自資料的哪個部分？</span></li>
+</ul>
+<h3><span class="en">HW3.3 Checkpoints</span><span class="zh">HW3.3 檢查點</span></h3>
+<ul>
+<li><span class="en">Follow one seed through all checkpoints. What appears first, and what changes late?</span><span class="zh">追蹤同一個種子經過所有檢查點的變化：什麼最先出現？什麼較晚才改變？</span></li>
+<li><span class="en">Which checkpoint would you hand to a user, and which of the three criteria decided it?</span><span class="zh">你會把哪個檢查點交給使用者？三項標準中，哪一項決定了你的選擇？</span></li>
+</ul>
+<h3><span class="en">HW3.4 Discussion</span><span class="zh">HW3.4 討論</span></h3>
+<ul>
+<li><span class="en">Stable Diffusion and LoRA: can you explain each part by what would go wrong without it?</span><span class="zh">Stable Diffusion 與 LoRA：你能否以「少了它會出什麼問題」來解釋每個組成？</span></li>
+<li><span class="en">300 images: which strengths come from the 300 images, and which from the pre-training? Would you use your generated pictures to train a disease classifier or to advise a farmer?</span><span class="zh">300 張影像：哪些優點來自這 300 張，哪些來自預訓練？你會用生成的影像訓練疾病分類器，或據此給農民建議嗎？</span></li>
+<li><span class="en">Diffusion and GANs: choose a few aspects that you can support, for example the number of network calls per image. <a href="../chapters/04-gan-principles.html">Chapter 4</a> and <a href="../chapters/06-diffusion-models.html">Chapter 6</a> have the material, and your own experience from <a href="hw2.html">homework 2</a> is evidence too.</span><span class="zh">擴散模型與 GAN：選幾個你能提出依據的面向來比較，例如生成一張影像需要呼叫網路幾次。<a href="../chapters/04-gan-principles.html">第 4 章</a>與<a href="../chapters/06-diffusion-models.html">第 6 章</a>有相關內容，你在<a href="hw2.html">作業 2</a> 的經驗也是證據。</span></li>
+</ul>
+</section>
+
+<section id="hand-in" data-slides="2,12">
+<h2><span class="en">Before you hand in</span><span class="zh">繳交前檢查</span></h2>
+<ul>
+<li><span class="en">Two files: the notebook as .ipynb with its outputs, and the report as PDF. The report contains the loss plot, the generated images and the answers.</span><span class="zh">兩個檔案：保留輸出結果的 .ipynb，以及 PDF 報告。報告包含損失曲線、生成影像與各題答案。</span></li>
+<li><span class="en">Three real images, one per class, are shown with their labels and cannot be mistaken for generated ones.</span><span class="zh">附上三張真實影像（每類一張）與標籤，並且不會與生成影像混淆。</span></li>
+<li><span class="en">Class counts, LoRA configuration with $\alpha$ and adapted layers, trainable parameters, GPU, versions, seeds and training time are stated.</span><span class="zh">已寫明各類別張數、含 $\alpha$ 與所選層的 LoRA 設定、可訓練參數量、GPU、版本、種子與訓練時間。</span></li>
+<li><span class="en">The loss axis runs from step 0 to 500 and counts optimiser steps.</span><span class="zh">損失曲線的橫軸由第 0 步到第 500 步，計算的是最佳化步。</span></li>
+<li><span class="en">24 images for HW3.2 and at least 9 for HW3.3, each with prompt, seed and checkpoint. Shared settings are given once.</span><span class="zh">HW3.2 有 24 張影像，HW3.3 至少 9 張，每張都標明提示、種子與檢查點；共用的設定寫一次即可。</span></li>
+<li><span class="en">Pictures were not chosen because they look good. If you left some out, the report says so.</span><span class="zh">影像不是因為好看才挑選的。若有省略，報告中已說明。</span></li>
+<li><span class="en">Model, data set and any code you built on are named with their source.</span><span class="zh">已註明模型、資料集與所參考程式碼的來源。</span></li>
+</ul>
+<p class="en">A late hand-in loses one point per day, and nothing is accepted more than three days after the deadline. Announcements on E3 take precedence.</p>
+<p class="zh">遲交每天扣一分，超過截止時間三天即不再收件。若有異動，以 E3 公告為準。</p>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考資料</span></h2>
+<ul class="refs" data-bi>
+<li>E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen. LoRA: Low-Rank Adaptation of Large Language Models. 2021. <a href="https://arxiv.org/abs/2106.09685">arXiv:2106.09685</a></li>
+<li>R. Rombach, A. Blattmann, D. Lorenz, P. Esser, B. Ommer. High-Resolution Image Synthesis with Latent Diffusion Models. CVPR, 2022. <a href="https://arxiv.org/abs/2112.10752">arXiv:2112.10752</a></li>
+<li>Stable Diffusion v1-5 model card (mirror). <a href="https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5">Hugging Face</a></li>
+<li>CompVis. Stable Diffusion, README (size of the U-Net). <a href="https://github.com/CompVis/stable-diffusion">GitHub</a></li>
+<li>CreativeML OpenRAIL-M licence. <a href="https://huggingface.co/spaces/CompVis/stable-diffusion-license">Hugging Face</a></li>
+<li>Makerere AI Lab. Bean disease dataset, 2020. <a href="https://github.com/AI-Lab-Makerere/ibean">GitHub</a>, <a href="https://huggingface.co/datasets/AI-Lab-Makerere/beans">Hugging Face</a></li>
+<li>Diffusers documentation. <a href="https://huggingface.co/docs/diffusers/main/en/training/lora">LoRA training</a>, <a href="https://huggingface.co/docs/diffusers/main/en/using-diffusers/reusing_seeds">Reproducibility</a>, <a href="https://huggingface.co/docs/diffusers/main/en/optimization/memory">Reduce memory usage</a>, <a href="https://github.com/huggingface/diffusers/blob/main/examples/text_to_image/README.md">text-to-image example</a></li>
+<li>PEFT documentation. <a href="https://huggingface.co/docs/peft/main/en/package_reference/lora">LoRA</a></li>
+<li>Google Colab. <a href="https://research.google.com/colaboratory/faq.html">Frequently asked questions</a></li>
+</ul>
+<p class="en">This page follows the slides of assignment 3. All figures were drawn for this site. The training itself was not run for this page, so it promises no particular result.</p>
+<p class="zh">本頁依作業 3 的投影片編寫，所有圖片皆為本網站重新繪製。編寫時並未實際執行訓練，因此不保證特定的結果。</p>
+</section>
+
+</main>
+</body>
+</html>

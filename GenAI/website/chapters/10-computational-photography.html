@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="計算攝影｜生成式人工智慧">Computational Photography | Generative AI</title>
+<meta name="description" content="From photons to pixels, and what changes when a model fills in the detail." data-zh-content="從光子到像素，以及由模型補上細節時會發生什麼改變。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/10-computational-photography.js"></script>
+</head>
+<body data-page="10-computational-photography">
+<main id="main" style="--ch:10">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 10</span><span class="zh">第 10 章</span></p>
+<h1><span class="en">Computational Photography</span><span class="zh">計算攝影</span></h1>
+<p class="en lead">A camera counts a small, noisy sample of the light and computes a picture from it. This chapter follows a photograph from photons to pixels, calculates what noise, sampling and time allow, and asks at each step whether the camera has measured, inferred or invented what you see.</p>
+<p class="zh lead">相機只數到一小部分帶有雜訊的光，再從中計算出影像。本章跟著一張照片從光子走到像素，計算雜訊、取樣與時間所允許的範圍，並在每一步追問：你看到的內容，是相機量測、推論，還是虛構出來的？</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Explain what the optics, the counting of electrons and the computation each contribute to a photograph, and which losses are final.</span><span class="zh">說明光學、電子計數與計算各自對照片有何貢獻，以及哪些損失無法挽回。</span></li>
+<li><span class="en">Calculate field of view, background blur, dynamic range, file size and data rate.</span><span class="zh">計算視角、背景模糊、動態範圍、檔案大小與資料率。</span></li>
+<li><span class="en">Derive the signal-to-noise ratio of a merged burst, and decide between many short frames and one long one.</span><span class="zh">推導合併連拍的訊雜比，並判斷該用多張短曝光還是一次長曝光。</span></li>
+<li><span class="en">Explain why exposure control can oscillate, when grey-world white balance fails, and why moving objects bend.</span><span class="zh">解釋曝光控制為何會振盪、灰世界白平衡何時失敗，以及移動的物體為何變形。</span></li>
+<li><span class="en">Tell apart the sources of detail in super-resolution: neighbours, shifted frames, and a learned prior.</span><span class="zh">分辨超解析度中細節的來源：鄰近像素、有位移的影像，以及學習到的先驗。</span></li>
+<li><span class="en">Test whether a detail in a picture was measured, inferred or invented, and decide what a viewer should be told.</span><span class="zh">檢驗影像中的細節是量測、推論還是虛構而來，並決定該告訴觀看者什麼。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Mean, variance and Bayes’ rule. The idea of a diffusion model helps for the second half: <a href="06-diffusion-models.html">Chapter 6</a>.</p>
+<p class="zh"><b>先備知識</b>平均值、變異數與貝氏定理。後半部需要擴散模型的基本概念，請見<a href="06-diffusion-models.html">第 6 章</a>。</p>
+</div>
+<div><p class="en"><b>About this chapter</b>It follows the guest lecture on computational photography and is based on public sources.</p>
+<p class="zh"><b>關於本章</b>本章配合計算攝影的客座演講，內容依據公開資料撰寫。</p>
+</div>
+</div>
+</section>
+
+<section id="overview" data-slides="3-6">
+<h2><span class="en">What a camera does before you see the picture</span><span class="zh">看到照片之前，相機做了什麼</span></h2>
+<p class="en">A photograph feels like a record: the light was there and the camera kept it. In fact a camera counts a small, noisy, incomplete sample of the light, and a computer estimates a picture from it. <b>Computational photography</b> is the field that designs this estimate. It combines image processing, which turns pictures into better pictures, with computer vision, which finds out what is in them. Generative models are its newest tool, and they raise a question the older tools hardly raised: how much of the picture was seen?</p>
+<p class="zh">照片給人的感覺像是紀錄：光曾經在那裡，相機把它留了下來。但相機其實只數到一小部分帶有雜訊、並不完整的光，再由電腦估計出一張影像。設計這個估計過程的領域就是<b>計算攝影</b>（computational photography）。它結合影像處理（把影像變成更好的影像）與電腦視覺（找出影像中有什麼）。生成模型是其中最新的工具，也帶來一個舊工具很少引起的問題：畫面中有多少是真正看到的？</p>
+<figure class="fig" id="fig-path"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 720 146" role="img" aria-label="Three stages of a photograph: optics, counting and computing, each with its question and its final loss" data-zh-aria-label="照片的三個階段：光學、計數與計算，以及各自的問題與無法挽回的損失">
+<rect class="s-1 box" x="4" y="8" width="226" height="86"/><text x="117" y="32" class="en t-mid t-b">Optics</text><text x="117" y="32" class="zh t-mid t-b">光學</text><text x="117" y="54" class="en t-mid t-sm">lens, aperture, colour filter</text><text x="117" y="54" class="zh t-mid t-sm">鏡頭、光圈、彩色濾光片</text><text x="117" y="80" class="en t-mid t-sm">Which light reaches which pixel?</text><text x="117" y="80" class="zh t-mid t-sm">哪些光到達哪個像素？</text><path class="ln" d="M231 51L246 51M240 48L246 51L240 54"/><text x="117" y="118" class="en t-mid t-sm t-2">Final loss: distance, two of</text><text x="117" y="118" class="zh t-mid t-sm t-2">無法挽回：距離、每個像素</text><text x="117" y="136" class="en t-mid t-sm t-2">three colours per pixel</text><text x="117" y="136" class="zh t-mid t-sm t-2">三種顏色中的兩種</text><rect class="s-1 box" x="247" y="8" width="226" height="86"/><text x="360" y="32" class="en t-mid t-b">Counting</text><text x="360" y="32" class="zh t-mid t-b">計數</text><text x="360" y="54" class="en t-mid t-sm">photodiode, amplifier, converter</text><text x="360" y="54" class="zh t-mid t-sm">光二極體、放大器、轉換器</text><text x="360" y="80" class="en t-mid t-sm">How many electrons were freed?</text><text x="360" y="80" class="zh t-mid t-sm">釋放了多少個電子？</text><path class="ln" d="M474 51L489 51M483 48L489 51L483 54"/><text x="360" y="118" class="en t-mid t-sm t-2">Final loss: clipped highlights,</text><text x="360" y="118" class="zh t-mid t-sm t-2">無法挽回：過曝的亮部、</text><text x="360" y="136" class="en t-mid t-sm t-2">signals below the noise</text><text x="360" y="136" class="zh t-mid t-sm t-2">低於雜訊的訊號</text><rect class="s-3 box" x="490" y="8" width="226" height="86"/><text x="603" y="32" class="en t-mid t-b">Computing</text><text x="603" y="32" class="zh t-mid t-b">計算</text><text x="603" y="54" class="en t-mid t-sm">processor, neural networks</text><text x="603" y="54" class="zh t-mid t-sm">處理器、神經網路</text><text x="603" y="80" class="en t-mid t-sm">Which picture fits these numbers?</text><text x="603" y="80" class="zh t-mid t-sm">哪張影像符合這些數值？</text><text x="603" y="118" class="en t-mid t-sm t-3">Its answer is an estimate and</text><text x="603" y="118" class="zh t-mid t-sm t-3">答案是估計值，</text><text x="603" y="136" class="en t-mid t-sm t-3">can be computed again from RAW</text><text x="603" y="136" class="zh t-mid t-sm t-3">可以由 RAW 重新計算</text>
+</svg>
+</div><figcaption><span class="en">Three stages and the question each of them answers. The first two happen once, when the picture is taken; the third can be repeated as long as the RAW data exist.</span><span class="zh">三個階段，以及各自回答的問題。前兩個只在拍攝時發生一次；第三個只要保有 RAW 資料，就能重做。</span></figcaption></figure>
+<p class="en">The chapter follows these stages. The first half asks what is measured and with what precision. The second half asks where the missing part comes from: from neighbouring pixels, from other frames, or from a model that has seen millions of other photographs.</p>
+<p class="zh">本章依照這些階段前進。前半部討論量測到什麼、精確度如何；後半部討論缺少的部分從何而來：鄰近的像素、其他張影像，還是看過數百萬張其他照片的模型。</p>
+</section>
+
+<section id="light-lens" data-slides="8-11,31">
+<h2><span class="en">Light and lens</span><span class="zh">光與鏡頭</span></h2>
+<h3><span class="en">Which light a sensor sees</span><span class="zh">感測器看得到哪些光</span></h3>
+<p class="en">Light arrives in packets, photons, with energy $E=hc/\lambda$. In practical units this is $E\approx1240\,\text{eV·nm}/\lambda$, so a green photon of 550 nm carries 2.25 eV. Silicon releases an electron when a photon brings at least its band gap of about 1.12 eV. Hence it responds up to</p>
+<p class="zh">光以一份一份的光子（photon）抵達，能量為 $E=hc/\lambda$。用實用單位寫成 $E\approx1240\,\text{eV·nm}/\lambda$，因此 550 nm 的綠光光子帶有 2.25 eV。光子的能量至少要達到矽的能隙（約 1.12 eV），才能釋放一個電子，所以矽能感應的波長上限是</p>
+<div class="eq">$$\lambda_{\max}\approx\frac{1240}{1.12}\approx1107\ \text{nm}$$</div>
+<p class="en">The eye stops near 700 nm. The light in between, near infrared, is invisible to us and visible to the sensor. Plants reflect it strongly, so leaves, for example, would be recorded in a wrong colour. Ordinary cameras therefore carry an infrared-cut filter. Cameras for face unlocking or night surveillance leave it out on purpose and bring their own infrared lamp.</p>
+<p class="zh">人眼的上限約在 700 nm。兩者之間的近紅外光，我們看不見，感測器卻看得見。植物會強烈反射近紅外光，因此樹葉等物體會記錄成錯誤的顏色。所以一般相機都裝有紅外線截止濾光片。用於臉部解鎖或夜間監視的相機則刻意不裝，並自備紅外光源。</p>
+<h3><span class="en">Focus and field of view</span><span class="zh">對焦與視角</span></h3>
+<p class="en">A lens of focal length $f$ collects all the light that leaves one object point at distance $u$ and brings it together again at distance $v$ behind the lens:</p>
+<p class="zh">焦距為 $f$ 的鏡頭，會把距離 $u$ 處某個物點發出的光收集起來，在鏡頭後方距離 $v$ 處重新會聚：</p>
+<div class="eq">$$\frac1f=\frac1u+\frac1v$$</div>
+<figure class="fig" id="fig-lens"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 300 216" role="img" aria-label="Thin lens: object at distance u, image at distance v" data-zh-aria-label="薄透鏡：物體在距離 u，成像在距離 v">
+<path class="ln-dim" d="M20 100L290 100"/><ellipse class="s-1 box" cx="170" cy="100" rx="7" ry="76"/><path class="ln thick" d="M44 100L44 46M41.1 52.4L44 46L46.9 52.4"/><path class="ln-2" d="M44 46L170 46"/><path class="ln-2" d="M170 46L233 127"/><path class="ln-2" d="M44 46L233 127"/><path class="ln thick" d="M233 100L233 127M235.9 120.6L233 127L230.1 120.6"/><circle class="f-ink" cx="212" cy="100" r="3.5"/><text x="212" y="91" class="t-mid t-i" data-bi>F</text><text x="44" y="36" class="en t-mid">object</text><text x="44" y="36" class="zh t-mid">物體</text><text x="241" y="131" class="en ">image</text><text x="241" y="131" class="zh ">成像</text><path class="ln-dim" d="M44 190L170 190"/><path class="ln-dim" d="M170 190L233 190"/><path class="ln-dim" d="M44 185L44 195"/><path class="ln-dim" d="M170 185L170 195"/><path class="ln-dim" d="M233 185L233 195"/><text x="107" y="208" class="t-mid t-i" data-bi>u</text><text x="201.5" y="208" class="t-mid t-i" data-bi>v</text>
+</svg>
+<p class="en"><b>Focus.</b> Two rays from the tip of the object meet at the image. A nearer object moves the image further back.</p>
+<p class="zh"><b>對焦。</b>物體頂端的兩條光線在成像處相交。物體愈近，成像位置愈往後。</p></div>
+<div><svg viewBox="0 0 300 216" role="img" aria-label="Horizontal field of view for 24 and 120 mm on a frame 36 mm wide" data-zh-aria-label="36 mm 寬的畫面在 24 與 120 mm 焦距下的水平視角">
+<path class="s-1" d="M30 105L145 18.8V191.3Z"/><path class="ln-1" d="M30 105L145 18.8"/><path class="ln-1" d="M30 105L145 191.3"/><path class="s-2" d="M30 105L250 72.0V138.0Z"/><path class="ln-2" d="M30 105L250 72"/><path class="ln-2" d="M30 105L250 138"/><text x="152" y="40" class="t-1 t-b" data-bi>24 mm: 73.7°</text><text x="172" y="160" class="t-2 t-b" data-bi>120 mm: 17.1°</text><circle class="f-ink" cx="30" cy="105" r="4"/>
+</svg>
+<p class="en"><b>Field of view.</b> Angles drawn to scale for a frame 36 mm wide.</p>
+<p class="zh"><b>視角。</b>依實際角度繪製，畫面寬度為 36 mm。</p></div>
+</div><figcaption><span class="en">What the focal length decides.</span><span class="zh">焦距決定了什麼。</span></figcaption></figure>
+<p class="en">Take a phone-sized example: $f=6$ mm. For a distant mountain $v=6$ mm. For a face at 1 m, $v=1/(1/6-1/1000)=6.036$ mm, and for a flower at 10 cm, $v=6.383$ mm. The whole focusing range is a movement of 0.4 mm away from the sensor, done by a small coil motor. A similar motor shifts the lens sideways to cancel the shaking of the hand (optical stabilisation).</p>
+<p class="zh">以手機大小的鏡頭為例，$f=6$ mm。遠山的 $v=6$ mm；1 m 處的臉，$v=1/(1/6-1/1000)=6.036$ mm；10 cm 處的花，$v=6.383$ mm。整個對焦範圍只是讓鏡頭遠離感測器約 0.4 mm，由小型線圈馬達完成。類似的馬達也能讓鏡頭橫向移動，抵消手的晃動（光學防手震）。</p>
+<p class="en">The field of view follows from the size $d$ of the sensor: $\text{FOV}=2\arctan\bigl(d/2f\bigr)$. Phones quote focal lengths as if the sensor were 36 × 24 mm. For the width of 36 mm, 24 mm gives 73.7° and 120 mm gives 17.1°. Check which side a data sheet means: along the diagonal of 43.3 mm the same 24 mm lens covers 84.1°. A phone picture is usually 4:3; with the same diagonal its width corresponds to 34.6 mm, and the horizontal angle is 71.6°. A phone is too thin for a long zoom lens, so it carries several fixed cameras and switches between them.</p>
+<p class="zh">視角由感測器的尺寸 $d$ 決定：$\text{FOV}=2\arctan\bigl(d/2f\bigr)$。手機標示的焦距是換算成 36 × 24 mm 感測器的等效值。以 36 mm 的寬度計算，24 mm 為 73.7°，120 mm 為 17.1°。閱讀規格時要注意指的是哪一邊：若沿著 43.3 mm 的對角線計算，同一支 24 mm 鏡頭的視角是 84.1°。手機照片通常是 4:3；對角線相同時，寬度相當於 34.6 mm，水平視角為 71.6°。手機太薄，放不下長變焦鏡頭，因此裝有數顆定焦相機並在其間切換。</p>
+<h3><span class="en">Zoom does not change perspective</span><span class="zh">變焦不會改變透視</span></h3>
+<p class="en">An object of height $H$ at distance $Z$ appears with height $fH/Z$. Two objects have the size ratio $(H_2/Z_2)\,/\,(H_1/Z_1)$, and $f$ has cancelled. Zooming enlarges everything by the same factor, exactly like a crop. Only moving the camera changes the distances and with them the perspective.</p>
+<p class="zh">高度為 $H$、距離為 $Z$ 的物體，成像高度為 $fH/Z$。兩個物體的大小比是 $(H_2/Z_2)\,/\,(H_1/Z_1)$，$f$ 已經消去。變焦讓所有東西以相同倍率放大，與裁切完全一樣。只有移動相機才會改變距離，透視也才會改變。</p>
+<div class="demo" data-demo="cp-dolly">
+<p class="demo-fallback en">Interactive figure: a person and a tree photographed with changing focal length and distance. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以不同焦距與距離拍攝人物與樹。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Aperture: light and depth of field</span><span class="zh">光圈：光量與景深</span></h3>
+<p class="en">The f-number is $N=f/D$, where $D$ is the diameter of the opening. The light per unit area of the sensor grows with $1/N^2$. Going from f/8 to f/2.8 gives $(8/2.8)^2\approx8$ times the light, or 3 <b>stops</b>; one stop is a factor of 2.</p>
+<p class="zh">光圈值為 $N=f/D$，$D$ 是開口的直徑。感測器單位面積接收的光量與 $1/N^2$ 成正比。從 f/8 開到 f/2.8，光量變為 $(8/2.8)^2\approx8$ 倍，也就是 3 <b>級</b>（stop）；一級是 2 倍。</p>
+<p class="en">The opening also decides how blurred the background is. If the lens is focused at distance $u$, light from very far away meets at $f$, in front of the sensor, and has spread again to a disc of diameter $c$ when it gets there. Similar triangles give</p>
+<p class="zh">開口大小也決定背景的模糊程度。鏡頭對焦在距離 $u$ 時，來自極遠處的光會在感測器前方的 $f$ 處會聚，到達感測器時又散開成直徑為 $c$ 的圓盤。由相似三角形可得</p>
+<div class="eq">$$c=D\,\frac{v-f}{f}=\frac{f^2}{N\,(u-f)}$$</div>
+<figure class="fig" id="fig-blur"><div class="fig-scroll" style="--min:18rem;max-width:22rem;margin-inline:auto">
+<svg viewBox="0 0 320 204" role="img" aria-label="Parallel light meets at the focal length and spreads to a disc of diameter c on the sensor" data-zh-aria-label="平行光在焦距處會聚，到感測器時散開成直徑為 c 的圓盤">
+<ellipse class="s-1 box" cx="60" cy="95" rx="8" ry="40"/><path class="ln-dim" d="M10 95L300 95"/><path class="ln-2" d="M14 63L60 63"/><path class="ln-2" d="M14 127L60 127"/><path class="ln-2" d="M60 63L232 105.3"/><path class="ln-2" d="M60 127L232 84.7"/><path class="ln thick" d="M232 25L232 165"/><text x="232" y="18" class="en t-mid">sensor</text><text x="232" y="18" class="zh t-mid">感測器</text><path class="ln-2 thick" d="M240 84.7L240 105.3"/><text x="248" y="100" class="t-i t-2" data-bi>c</text><text x="16" y="53" class="t-i" data-bi>D</text><path class="ln-dim" d="M60 178L190 178"/><path class="ln-dim" d="M60 173L60 183"/><path class="ln-dim" d="M190 173L190 183"/><text x="125" y="196" class="t-mid t-i" data-bi>f</text><path class="ln-dim" d="M190 178L232 178"/><path class="ln-dim" d="M232 173L232 183"/><text x="211" y="196" class="t-mid t-i" data-bi>v − f</text><circle class="f-ink" cx="190" cy="95" r="3.5"/>
+</svg>
+</div><figcaption><span class="en">A far point in a camera that is focused on something near.</span><span class="zh">相機對焦在近處時，遠方的一點如何成像。</span></figcaption></figure>
+<p class="en">With $f=6$ mm, $N=1.8$ and a subject at 1 m, $c=0.020$ mm, which is 0.21% of the width of a 9.6 mm sensor. A 36 mm sensor with the same view needs $f=22.5$ mm and gives 0.80% at the same f-number, almost four times more. This is why phones blur the background by computation. How that works, and why it fails at hair and glass, is part of <a href="09-3d-visual-effects.html">Chapter 9</a>.</p>
+<p class="zh">若 $f=6$ mm、$N=1.8$，主體在 1 m 處，則 $c=0.020$ mm，是 9.6 mm 寬感測器的 0.21%。視角相同的 36 mm 感測器需要 $f=22.5$ mm，在相同光圈值下可達 0.80%，將近四倍。因此手機必須以計算的方式模糊背景。其作法以及為何在頭髮與玻璃處失敗，請見<a href="09-3d-visual-effects.html">第 9 章</a>。</p>
+</section>
+
+<section id="sensor" data-slides="12-15">
+<h2><span class="en">The sensor: one number per pixel</span><span class="zh">感測器：每個像素一個數值</span></h2>
+<p class="en">Follow one photon into one pixel. A microlens steers it past the edges of the pixel. A colour filter lets it pass or absorbs it. In the silicon it frees an electron, which is stored in the photodiode. At the end of the exposure the charge is moved to a small capacitor, becomes a voltage, is amplified, and is converted into an integer of typically 10 to 14 bits. The result for the whole sensor is called <b>RAW</b>. Pixels are small: if a sensor 9.6 mm wide has 8000 pixels in a row, each of them is 1.2 µm wide.</p>
+<p class="zh">跟著一個光子進入一個像素。微透鏡把它導離像素邊緣，彩色濾光片讓它通過或將它吸收。它在矽中釋放一個電子，存放在光二極體裡。曝光結束後，電荷被移到小電容上轉成電壓，經過放大，再轉換成通常 10 到 14 位元的整數。整個感測器的結果稱為 <b>RAW</b>。像素非常小：若 9.6 mm 寬的感測器每列有 8000 個像素，每個像素的寬度就只有 1.2 µm。</p>
+<p class="en">Two limits are already visible. The photodiode can hold only a certain number of electrons, its <b>full-well capacity</b>; more light is lost and the pixel is clipped. And reading the voltage adds a small random error, the <b>read noise</b>, usually given in electrons.</p>
+<p class="zh">這裡已經可以看出兩個限制。光二極體只能容納一定數量的電子，稱為<b>滿井容量</b>（full-well capacity）；更多的光會流失，像素因而過曝。讀取電壓時還會加入小小的隨機誤差，稱為<b>讀出雜訊</b>（read noise），通常以電子數表示。</p>
+<h3><span class="en">The Bayer mosaic</span><span class="zh">Bayer 馬賽克</span></h3>
+<p class="en">Silicon counts electrons and does not know the colour that freed them. The usual remedy, patented by Bryce Bayer in 1976, puts a red, green or blue filter on each pixel in a repeating 2 × 2 pattern with two greens. Green is favoured because it contributes most to perceived brightness. The price: each pixel measures one of three values. In a 12-megapixel photograph 12 million numbers are measured and 24 million are estimated.</p>
+<p class="zh">矽只會計數電子，並不知道是哪種顏色的光釋放了它們。常見的解法由 Bryce Bayer 於 1976 年取得專利：在每個像素上放紅、綠或藍色濾光片，以 2 × 2 的圖樣重複，其中綠色占兩個。綠色較多，是因為它對亮度感受的貢獻最大。代價是每個像素只量測三個數值中的一個。一張 1200 萬像素的照片，有 1200 萬個數值是量測的，2400 萬個是估計的。</p>
+<p class="en">Filling in the missing values is called <b>demosaicing</b>. The simplest way averages the nearest pixels of the wanted colour. That goes wrong at an edge, because it mixes both sides. A better way first looks in which direction the values change least and interpolates along it (Hamilton and Adams, 1997).</p>
+<p class="zh">補上缺少的數值稱為<b>解馬賽克</b>（demosaicing）。最簡單的作法是把最近的同色像素取平均。但在邊緣處會出錯，因為它混合了兩側的數值。較好的作法先找出數值變化最小的方向，再沿著該方向內插（Hamilton 與 Adams，1997）。</p>
+<figure class="fig" id="fig-edge"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 300 196" role="img" aria-label="A red pixel with green neighbours 100, 100, 100 and 20 beside a horizontal edge" data-zh-aria-label="水平邊緣旁的紅色像素，四個綠色鄰居為 100、100、100 與 20">
+<rect class="s-1 box" x="66" y="14" width="56" height="56"/><text x="94" y="36" class="t-mid t-sm" data-bi>B</text><text x="94" y="57" class="t-mid t-b" data-bi>·</text><rect class="s-3 box" x="122" y="14" width="56" height="56"/><text x="150" y="36" class="t-mid t-sm" data-bi>G</text><text x="150" y="57" class="t-mid t-b" data-bi>100</text><rect class="s-1 box" x="178" y="14" width="56" height="56"/><text x="206" y="36" class="t-mid t-sm" data-bi>B</text><text x="206" y="57" class="t-mid t-b" data-bi>·</text><rect class="s-3 box" x="66" y="70" width="56" height="56"/><text x="94" y="92" class="t-mid t-sm" data-bi>G</text><text x="94" y="113" class="t-mid t-b" data-bi>100</text><rect class="s-2 box" x="122" y="70" width="56" height="56"/><text x="150" y="92" class="t-mid t-sm" data-bi>R</text><text x="150" y="113" class="t-mid t-b" data-bi>90</text><rect class="s-3 box" x="178" y="70" width="56" height="56"/><text x="206" y="92" class="t-mid t-sm" data-bi>G</text><text x="206" y="113" class="t-mid t-b" data-bi>100</text><rect class="s-1 box" x="66" y="126" width="56" height="56"/><text x="94" y="148" class="t-mid t-sm" data-bi>B</text><text x="94" y="169" class="t-mid t-b" data-bi>·</text><rect class="s-3 box" x="122" y="126" width="56" height="56"/><text x="150" y="148" class="t-mid t-sm" data-bi>G</text><text x="150" y="169" class="t-mid t-b" data-bi>20</text><rect class="s-1 box" x="178" y="126" width="56" height="56"/><text x="206" y="148" class="t-mid t-sm" data-bi>B</text><text x="206" y="169" class="t-mid t-b" data-bi>·</text><path class="ln thick dash" d="M66 126L234 126"/>
+</svg>
+<p class="en"><b>The mosaic.</b> Green is needed at the red pixel. The dashed line is an edge in the scene.</p>
+<p class="zh"><b>馬賽克。</b>要估計紅色像素處的綠色值。虛線是場景中的邊緣。</p></div>
+<div><svg viewBox="0 0 300 196" role="img" aria-label="Averaging four neighbours gives 80, averaging along the edge gives 100" data-zh-aria-label="四個鄰居平均得 80，沿邊緣平均得 100">
+<text x="14" y="36" class="en t-b">All four:</text><text x="14" y="36" class="zh t-b">四個都用：</text><text x="14" y="58" class="" data-bi>(100 + 100 + 100 + 20) / 4 = 80</text><text x="14" y="92" class="en ">Left and right differ by 0</text><text x="14" y="92" class="zh ">左右相差 0</text><text x="14" y="112" class="en ">Above and below differ by 80</text><text x="14" y="112" class="zh ">上下相差 80</text><text x="14" y="146" class="en t-b t-3">Along the edge:</text><text x="14" y="146" class="zh t-b t-3">沿著邊緣：</text><text x="14" y="168" class="t-3" data-bi>(100 + 100) / 2 = 100</text>
+</svg>
+<p class="en"><b>Two estimates.</b> The pixel lies on the bright side, so 100 is right.</p>
+<p class="zh"><b>兩種估計。</b>這個像素位於亮的一側，因此 100 才正確。</p></div>
+</div><figcaption><span class="en">A worked case: the four neighbours do not all belong to the same surface.</span><span class="zh">實際算一次：四個鄰居並不都屬於同一個表面。</span></figcaption></figure>
+<p class="en">Red, green and blue are sampled at different places, so detail that is finer than their grids is misread differently in each colour. The result is <b>false colour</b>. How bad is it?</p>
+<p class="zh">紅、綠、藍在不同位置取樣，因此比取樣網格更細的紋理，在各色中會被誤讀成不同的樣子，結果就是<b>假色</b>（false colour）。它有多嚴重？</p>
+<div class="demo" data-demo="cp-bayer">
+<p class="demo-fallback en">Interactive figure: a grey ring pattern or a still life is recorded through a Bayer mosaic and reconstructed by two methods. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以 Bayer 馬賽克記錄灰色圓環或靜物，再用兩種方法重建。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The idea reaches beyond demosaicing. A bilateral filter, for example, gives a neighbour little weight if its value is very different. Noise makes all such decisions uncertain: a direction test on noisy values may choose the wrong direction. This is a reason to remove noise and mosaic in one joint step, by an optimisation or by a trained network.</p>
+<p class="zh">這個想法不限於解馬賽克。例如雙邊濾波器（bilateral filter）遇到數值相差很大的鄰居時，只給很低的權重。雜訊會讓這類判斷變得不可靠：以帶雜訊的數值檢驗方向，可能選錯方向。因此有理由把去噪與解馬賽克合併成同一個步驟，以最佳化方法或訓練好的網路一起完成。</p>
+</section>
+
+<section id="isp" data-slides="7,16,17">
+<h2><span class="en">From RAW to picture: the image signal processor</span><span class="zh">從 RAW 到影像：影像訊號處理器</span></h2>
+<p class="en">RAW is not a picture yet. It is dark, greenish and mosaicked. The <b>image signal processor</b> (ISP) turns it into one, in a chain of small steps that run on every pixel of every frame. The order matters, because each step assumes something about the numbers it receives.</p>
+<p class="zh">RAW 還不是影像：它偏暗、偏綠，而且是馬賽克。<b>影像訊號處理器</b>（image signal processor，ISP）以一連串小步驟把它變成影像，並對每一張影像的每個像素執行。順序很重要，因為每個步驟都對輸入的數值有所假設。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Step</span><span class="zh">步驟</span></th><th scope="col"><span class="en">Works on</span><span class="zh">作用於</span></th><th scope="col"><span class="en">What it does</span><span class="zh">作用</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Black level</span><span class="zh">黑階校正</span></th><td data-bi>RAW</td><td><span class="en">Subtracts the value a pixel shows in total darkness.</span><span class="zh">減去像素在全黑時的數值。</span></td></tr>
+<tr><th scope="row"><span class="en">Bad pixels</span><span class="zh">壞點校正</span></th><td data-bi>RAW</td><td><span class="en">Replaces values far away from all neighbours of the same colour, for example by their median.</span><span class="zh">若數值遠離所有同色鄰居，就以其中位數等方式取代。</span></td></tr>
+<tr><th scope="row"><span class="en">Lens shading</span><span class="zh">鏡頭陰影校正</span></th><td data-bi>RAW</td><td><span class="en">Multiplies by a calibrated gain map that rises towards the corners.</span><span class="zh">乘上事先校正的增益圖，愈靠近角落增益愈大。</span></td></tr>
+<tr><th scope="row"><span class="en">Denoising</span><span class="zh">去噪</span></th><td data-bi>RAW</td><td><span class="en">Here the noise still follows a simple law.</span><span class="zh">此時的雜訊仍遵循簡單的規律。</span></td></tr>
+<tr><th scope="row"><span class="en">White balance</span><span class="zh">白平衡</span></th><td data-bi>RAW</td><td><span class="en">Multiplies red and blue so that white objects become neutral.</span><span class="zh">調整紅與藍的倍率，使白色物體呈中性。</span></td></tr>
+<tr><th scope="row"><span class="en">Demosaicing</span><span class="zh">解馬賽克</span></th><td data-bi>RAW → RGB</td><td><span class="en">Estimates the two missing colours.</span><span class="zh">估計缺少的兩種顏色。</span></td></tr>
+<tr><th scope="row"><span class="en">Colour correction</span><span class="zh">色彩校正</span></th><td data-bi>RGB</td><td><span class="en">A 3 × 3 matrix from the colours of this sensor to standard colours.</span><span class="zh">以 3 × 3 矩陣把此感測器的顏色轉成標準顏色。</span></td></tr>
+<tr><th scope="row"><span class="en">Tone mapping and gamma</span><span class="zh">色調映射與 gamma</span></th><td data-bi>RGB</td><td><span class="en">Compresses the range for a display. From here on values are not proportional to light.</span><span class="zh">壓縮範圍以配合顯示器。此後數值不再與光量成正比。</span></td></tr>
+<tr><th scope="row"><span class="en">Luma and chroma</span><span class="zh">亮度與色度</span></th><td data-bi>RGB → YUV</td><td><span class="en">Separates brightness from colour.</span><span class="zh">把亮度與顏色分開。</span></td></tr>
+<tr><th scope="row"><span class="en">Final denoising, sharpening, scaling</span><span class="zh">最後的去噪、銳化、縮放</span></th><td data-bi>YUV</td><td><span class="en">Tuned for the eye, not for accuracy.</span><span class="zh">依人眼感受調整，而非追求準確。</span></td></tr>
+<tr><th scope="row"><span class="en">Encoding</span><span class="zh">編碼</span></th><td data-bi>YUV</td><td><span class="en">Compresses to a photo or video format.</span><span class="zh">壓縮成照片或影片格式。</span></td></tr>
+</tbody></table></div>
+<p class="en">This is one common order; Brown’s tutorial (2019) explains the steps in detail. White balance, for instance, can also be applied after demosaicing, and real products differ. The important border is tone mapping: before it, twice the light gives twice the number, and exposures can be added, scaled and compared. After it, they cannot.</p>
+<p class="zh">這是常見的一種順序，Brown 的教學講義（2019）有詳細說明。例如白平衡也可以在解馬賽克之後進行，實際產品各有不同。真正重要的分界是色調映射：在它之前，光量加倍，數值也加倍，不同曝光可以相加、縮放與比較；在它之後就不行了。</p>
+<h3><span class="en">Example: lens shading</span><span class="zh">例子：鏡頭陰影</span></h3>
+<p class="en">Even a perfect simple lens gives less light to the corners. A light beam at angle $\theta$ from the axis delivers only $\cos^4\theta$ of the central amount: 56% at 30° and 25% at 45°. Real lenses and microlenses change this and add a colour tint, so the gain map is measured and not computed.</p>
+<p class="zh">即使是完美的簡單鏡頭，角落得到的光也較少。與光軸夾角為 $\theta$ 的光束，只能提供中央光量的 $\cos^4\theta$：30° 時為 56%，45° 時為 25%。真實的鏡頭與微透鏡會改變這個關係並帶來色偏，因此增益圖是量測得到的，而不是計算出來的。</p>
+<figure class="fig" id="fig-shading"><div class="fig-scroll" style="--min:18rem;max-width:22rem;margin-inline:auto">
+<svg viewBox="0 0 320 214" role="img" aria-label="Relative light cos to the fourth power and the gain that corrects it, from 0 to 45 degrees" data-zh-aria-label="相對光量 cos 四次方與其校正增益，角度由 0 到 45 度">
+<path class="ln-dim" d="M50 170L280 170"/><path class="ln-dim" d="M50 40L50 170"/><text x="42" y="144" class="t-end t-sm" data-bi>1</text><path class="ln-dim thin" d="M50 140L275 140"/><text x="42" y="114" class="t-end t-sm" data-bi>2</text><path class="ln-dim thin" d="M50 110L275 110"/><text x="42" y="84" class="t-end t-sm" data-bi>3</text><path class="ln-dim thin" d="M50 80L275 80"/><text x="42" y="54" class="t-end t-sm" data-bi>4</text><path class="ln-dim thin" d="M50 50L275 50"/><text x="50" y="187" class="t-mid t-sm" data-bi>0°</text><text x="125" y="187" class="t-mid t-sm" data-bi>15°</text><text x="200" y="187" class="t-mid t-sm" data-bi>30°</text><text x="275" y="187" class="t-mid t-sm" data-bi>45°</text><path class="ln-1 thick" d="M50 140L55 140L60 140.1L65 140.2L70 140.3L75 140.5L80 140.7L85 140.9L90 141.2L95 141.5L100 141.8L105 142.1L110 142.5L115 143L120 143.4L125 143.9L130 144.4L135 144.9L140 145.5L145 146L150 146.6L155 147.2L160 147.8L165 148.5L170 149.1L175 149.8L180 150.4L185 151.1L190 151.8L195 152.4L200 153.1L205 153.8L210 154.5L215 155.2L220 155.8L225 156.5L230 157.1L235 157.8L240 158.4L245 159.1L250 159.7L255 160.3L260 160.9L265 161.4L270 162L275 162.5"/><path class="ln-2 thick" d="M50 140L55 140L60 139.9L65 139.8L70 139.7L75 139.5L80 139.3L85 139.1L90 138.8L95 138.5L100 138.1L105 137.7L110 137.2L115 136.7L120 136.2L125 135.5L130 134.9L135 134.1L140 133.3L145 132.5L150 131.5L155 130.5L160 129.4L165 128.2L170 126.9L175 125.5L180 124L185 122.4L190 120.6L195 118.7L200 116.7L205 114.4L210 112L215 109.4L220 106.5L225 103.4L230 100L235 96.3L240 92.2L245 87.8L250 82.9L255 77.5L260 71.6L265 65.1L270 58L275 50"/><text x="70" y="132" class="en t-2 t-halo">gain 1/cos⁴</text><text x="70" y="132" class="zh t-2 t-halo">增益 1/cos⁴</text><text x="70" y="163" class="en t-1 t-halo">light cos⁴</text><text x="70" y="163" class="zh t-1 t-halo">光量 cos⁴</text><text x="165" y="206" class="en t-mid t-sm">angle from the axis</text><text x="165" y="206" class="zh t-mid t-sm">與光軸的夾角</text>
+</svg>
+</div><figcaption><span class="en">Natural fall-off of light and the gain that cancels it, computed from the cosine law.</span><span class="zh">光量的自然衰減與抵消它的增益，依餘弦定律計算。</span></figcaption></figure>
+<p class="en">The correction makes the picture even, but it cannot bring back photons. With a quarter of the light and a gain of 4, the corner is as bright as the centre and has about half its signal-to-noise ratio. The next section explains the factor one half.</p>
+<p class="zh">校正讓畫面亮度均勻，卻無法找回光子。只有四分之一的光再乘上 4 倍增益，角落與中央一樣亮，訊雜比卻只有約一半。下一節會說明為何是一半。</p>
+</section>
+
+<section id="noise" data-slides="18,29,30">
+<h2><span class="en">Noise: the uncertainty of counting</span><span class="zh">雜訊：計數的不確定性</span></h2>
+<p class="en">Photograph a perfectly even grey wall with a perfect sensor. The pixels still differ, because photons arrive independently, like raindrops on tiles. If $S$ electrons are expected in a pixel, the actual count follows a Poisson distribution with mean $S$ and variance $S$. This <b>shot noise</b> has standard deviation $\sqrt S$, so the <b>signal-to-noise ratio</b> is</p>
+<p class="zh">用完美的感測器拍攝一面均勻的灰牆，各像素的數值仍會不同，因為光子彼此獨立地抵達，就像雨滴落在磁磚上。若某像素預期得到 $S$ 個電子，實際數目會遵循平均值與變異數皆為 $S$ 的 Poisson 分布。這種<b>散粒雜訊</b>（shot noise）的標準差是 $\sqrt S$，因此<b>訊雜比</b>（signal-to-noise ratio，SNR）為</p>
+<div class="eq">$$\mathrm{SNR}=\frac{S}{\sqrt S}=\sqrt S$$</div>
+<p class="en">A hundred times more light gives an SNR that is ten times better. The absolute noise is larger in bright areas, but relative to the signal it is smaller. This is why noise is seen in shadows.</p>
+<p class="zh">光量增為一百倍，SNR 變為十倍。亮處的雜訊絕對值較大，但相對於訊號反而較小，所以雜訊多半出現在暗部。</p>
+<h3><span class="en">Many frames instead of one</span><span class="zh">以多張取代一張</span></h3>
+<p class="en">At night there are three ways to more light: a wider aperture, which is fixed on most phones; a longer exposure, which blurs when hand or subject move; or several short frames that are aligned and added. How much does the third way cost? Let $\sigma_r$ be the read noise of one frame.</p>
+<p class="zh">夜間要得到更多光有三種方法：更大的光圈，但多數手機的光圈是固定的；更長的曝光，但手或主體移動時會模糊；或是拍攝數張短曝光影像，對齊後相加。第三種方法要付出什麼代價？令 $\sigma_r$ 為單張影像的讀出雜訊。</p>
+<div class="derive">
+<h4><span class="en">SNR of n merged frames</span><span class="zh">合併 n 張影像的 SNR</span></h4>
+<p class="en">The signals add to $nS$. Independent variances add too: shot noise gives $nS$ and reading $n$ times gives $n\sigma_r^2$. Therefore</p>
+<p class="zh">訊號相加為 $nS$。獨立的變異數也相加：散粒雜訊貢獻 $nS$，讀取 $n$ 次貢獻 $n\sigma_r^2$。因此</p>
+<div class="eq">$$\boxed{\mathrm{SNR}_n=\frac{nS}{\sqrt{nS+n\sigma_r^2}}=\sqrt n\;\mathrm{SNR}_1}$$</div>
+<p class="en">One long exposure with the same total light is read only once: $nS/\sqrt{nS+\sigma_r^2}$. If $S\gg\sigma_r^2$, both agree and splitting the exposure is free. If $S\ll\sigma_r^2$, the burst loses, and each frame should be as long as motion allows.</p>
+<p class="zh">總光量相同的一次長曝光只讀取一次：$nS/\sqrt{nS+\sigma_r^2}$。當 $S\gg\sigma_r^2$ 時兩者相同，拆成多張沒有損失。當 $S\ll\sigma_r^2$ 時，連拍較差，每張都應在動態允許的範圍內盡量拍久一點。</p>
+</div>
+<div class="demo" data-demo="cp-noise">
+<p class="demo-fallback en">Interactive figure: a still scene is recorded with Poisson and read noise, once and as a merged burst. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以 Poisson 雜訊與讀出雜訊拍攝靜止場景，比較單張與合併的連拍。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Eight frames improve the SNR by $\sqrt8\approx2.8$. This holds only where the frames really show the same thing. A walking person is at eight different places, and simple averaging makes <b>ghosts</b>. Merging methods therefore align small tiles, compare them, and give little weight to tiles that differ by more than noise can explain. In such places the picture falls back to fewer frames and is noisier. Two published systems show how far this goes: HDR+ (Hasinoff et al., 2016) aligns and merges a burst of RAW frames, and Night Sight (Liba et al., 2019) adapts the exposure time and the number of frames to the motion.</p>
+<p class="zh">八張影像使 SNR 提高 $\sqrt8\approx2.8$ 倍，但前提是各張影像拍到的確實是同一個東西。走動的人會出現在八個不同的位置，直接平均就會產生<b>鬼影</b>（ghost）。因此合併方法會把小區塊對齊後互相比較，若差異超過雜訊所能解釋的程度，就給予很低的權重。這些地方等於只用較少的影像，雜訊也較多。兩個公開發表的系統展示了這條路能走多遠：HDR+（Hasinoff et al., 2016）對齊並合併一串 RAW 影像；Night Sight（Liba et al., 2019）則依動態調整曝光時間與張數。</p>
+<h3><span class="en">Learned denoising, and video</span><span class="zh">學習式去噪與影片</span></h3>
+<p class="en">A network can learn to denoise from pairs of noisy and clean pictures. RAW data is the best place, because shot and read noise follow the known law above (Foi et al., 2008, fit such a model to real sensors); after tone mapping and sharpening the noise has an unknown shape. It also allows training data to be made: Brooks et al. (2019) convert ordinary photographs back into RAW by undoing each processing step, and then add noise by that law.</p>
+<p class="zh">網路可以從帶雜訊與乾淨影像的配對中學習去噪。RAW 資料最適合，因為散粒與讀出雜訊遵循上述已知的規律（Foi et al., 2008 把這類模型擬合到真實的感測器）；經過色調映射與銳化後，雜訊的形態就不明了。這也讓訓練資料可以自行製作：Brooks et al.（2019）逐步還原各個處理步驟，把一般照片轉回 RAW，再依此規律加入雜訊。</p>
+<p class="en">Video adds a demand. If each frame is denoised alone, every frame gets a slightly different guess, and the guesses flicker although each picture looks fine. Temporal methods reuse aligned earlier frames. Their typical failure is the opposite one: moving objects are smeared. So a video denoiser must be judged by watching it move, not by single frames.</p>
+<p class="zh">影片多了一項要求。若每張影像各自去噪，每張得到的猜測會略有不同；即使單張看起來都不錯，連續播放仍會閃爍。時間性的方法會重複使用已對齊的先前影像，常見的失敗則正好相反：移動的物體會拖影。因此評估影片去噪必須看動態播放，不能只看單張。</p>
+</section>
+
+<section id="hdr" data-slides="19">
+<h2><span class="en">High dynamic range: more than one exposure can hold</span><span class="zh">高動態範圍：超出單次曝光的容量</span></h2>
+<p class="en">The brightest value a pixel can hold is the full well; the faintest it can tell from nothing is about the read noise. Their ratio is the <b>dynamic range</b>. With 6000 electrons and a read noise of 2 electrons it is 3000, or $\log_2 3000\approx11.55$ stops. A room with a sunlit window can span much more.</p>
+<p class="zh">像素能容納的最大值是滿井容量，能與「沒有訊號」區分的最小值大約是讀出雜訊。兩者的比值就是<b>動態範圍</b>（dynamic range）。滿井 6000 個電子、讀出雜訊 2 個電子時，比值為 3000，即 $\log_2 3000\approx11.55$ 級。有陽光照進窗戶的房間，亮度跨度可能大得多。</p>
+<figure class="fig" id="fig-hdr"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 720 196" role="img" aria-label="A scene of 17 stops, and two exposures of 11.55 stops that cover it together" data-zh-aria-label="17 級的場景，以及合起來能涵蓋它的兩次 11.55 級曝光">
+<path class="ln-dim" d="M150 150L708 150"/><path class="ln-dim" d="M150 150L150 155"/><text x="150" y="171" class="t-mid t-sm" data-bi>−8</text><path class="ln-dim" d="M212 150L212 155"/><text x="212" y="171" class="t-mid t-sm" data-bi>−6</text><path class="ln-dim" d="M274 150L274 155"/><text x="274" y="171" class="t-mid t-sm" data-bi>−4</text><path class="ln-dim" d="M336 150L336 155"/><text x="336" y="171" class="t-mid t-sm" data-bi>−2</text><path class="ln-dim" d="M398 150L398 155"/><text x="398" y="171" class="t-mid t-sm" data-bi>0</text><path class="ln-dim" d="M460 150L460 155"/><text x="460" y="171" class="t-mid t-sm" data-bi>2</text><path class="ln-dim" d="M522 150L522 155"/><text x="522" y="171" class="t-mid t-sm" data-bi>4</text><path class="ln-dim" d="M584 150L584 155"/><text x="584" y="171" class="t-mid t-sm" data-bi>6</text><path class="ln-dim" d="M646 150L646 155"/><text x="646" y="171" class="t-mid t-sm" data-bi>8</text><path class="ln-dim" d="M708 150L708 155"/><text x="708" y="171" class="t-mid t-sm" data-bi>10</text><text x="429" y="190" class="en t-mid t-sm">scene brightness in stops</text><text x="429" y="190" class="zh t-mid t-sm">場景亮度（級）</text><rect class="s-1 box" x="150" y="14" width="527" height="24"/><text x="142" y="31" class="en t-end t-b">Scene</text><text x="142" y="31" class="zh t-end t-b">場景</text><text x="413.5" y="31" class="en t-mid t-sm">shaded room and sunlit window: 17 stops</text><text x="413.5" y="31" class="zh t-mid t-sm">陰暗的室內與陽光下的窗外：17 級</text><rect class="s-3 box" x="150" y="56" width="358.1" height="24"/><text x="142" y="73" class="en t-end t-b">Long exposure</text><text x="142" y="73" class="zh t-end t-b">長曝光</text><text x="329.025" y="73" class="en t-mid t-sm">11.55 stops</text><text x="329.025" y="73" class="zh t-mid t-sm">11.55 級</text><rect class="s-2 box" x="336" y="98" width="358.1" height="24"/><text x="142" y="115" class="en t-end t-b">Short exposure</text><text x="142" y="115" class="zh t-end t-b">短曝光</text><text x="515.0250000000001" y="115" class="en t-mid t-sm">11.55 stops, 6 stops less light</text><text x="515.0250000000001" y="115" class="zh t-mid t-sm">11.55 級，光量少 6 級</text>
+</svg>
+</div><figcaption><span class="en">Two exposures six stops apart cover 17.55 stops together. In the overlap both are valid and can be averaged. The scene is an invented example.</span><span class="zh">相差六級的兩次曝光合計涵蓋 17.55 級。重疊處兩者都有效，可以平均。此場景為虛構的例子。</span></figcaption></figure>
+<p class="en">Because RAW is linear, exposures can be put on one scale by dividing by the exposure time: a pixel with value $S_i$ after time $t_i$ saw the light $S_i/t_i$. The merged value is a weighted mean that ignores clipped pixels and trusts long exposures more (the idea goes back to Debevec and Malik, 1997, who also had to recover the response curve of film).</p>
+<p class="zh">由於 RAW 是線性的，只要除以曝光時間，不同曝光就能放在同一個尺度上：曝光時間 $t_i$ 後數值為 $S_i$ 的像素，看到的光量是 $S_i/t_i$。合併值是加權平均，忽略過曝的像素，並較信任長曝光（這個想法可追溯到 Debevec 與 Malik，1997；他們還得還原底片的響應曲線）。</p>
+<p class="en">There is a second strategy. HDR+ takes all frames with the same short exposure, dark enough to keep the highlights, and merges them to clean the shadows. Equal frames are easier to align than frames of different brightness. In both strategies a moving object is at a different place in every frame, and the camera must decide pixel by pixel which frames still show the same thing.</p>
+<p class="zh">還有另一種策略。HDR+ 讓所有影像使用相同的短曝光，暗到足以保留亮部，再藉由合併來清理暗部。亮度相同的影像比亮度不同的影像更容易對齊。無論哪種策略，移動的物體在每張影像中的位置都不同，相機必須逐一判斷哪些影像拍到的仍是同一個東西。</p>
+<p class="en">The merged range is still too large for a screen. <b>Tone mapping</b> compresses it: the large differences between room and window are reduced, and the small local differences that show texture are kept. How strongly is a matter of taste, which is one reason why two phones render the same scene differently.</p>
+<p class="zh">合併後的範圍對螢幕而言仍然太大。<b>色調映射</b>（tone mapping）會加以壓縮：縮小室內與窗外之間的大差異，保留呈現質感的局部小差異。壓縮多少是品味問題，這也是兩支手機拍同一場景卻呈現不同結果的原因之一。</p>
+</section>
+
+<section id="three-a" data-slides="20-22">
+<h2><span class="en">Three controllers: exposure, focus, white balance</span><span class="zh">三個控制器：曝光、對焦與白平衡</span></h2>
+<p class="en">Before the shutter is pressed, the camera has already taken hundreds of pictures for itself. From each preview frame it computes statistics and uses them to set the next exposure, lens position and colour gains: auto exposure, auto focus and auto white balance, together called <b>3A</b>.</p>
+<p class="zh">在按下快門之前，相機早已為自己拍了數百張影像。它從每張預覽影像計算統計值，用來設定下一次的曝光、鏡頭位置與顏色增益：自動曝光（auto exposure）、自動對焦（auto focus）與自動白平衡（auto white balance），合稱 <b>3A</b>。</p>
+<h3><span class="en">Exposure is a feedback loop</span><span class="zh">曝光是回授迴路</span></h3>
+<p class="en">Measure brightness in stops relative to the target. Let $b_k$ be the error of frame $k$. A simple controller corrects a share $g$ of the error in each frame. The statistics need time to be computed and the sensor needs time to apply a setting, so the correction uses the error of $d$ frames ago:</p>
+<p class="zh">以級數表示亮度與目標的差距，令 $b_k$ 為第 $k$ 張影像的誤差。簡單的控制器每張修正誤差的一部分，比例為 $g$。計算統計值需要時間，感測器套用設定也需要時間，因此修正所依據的是 $d$ 張之前的誤差：</p>
+<div class="eq">$$b_{k+1}=b_k-g\,b_{k-d}$$</div>
+<p class="en">Without delay the error shrinks by the factor $1-g$ per frame, and $g=1$ would be perfect. With a delay the controller keeps correcting an error that has already been corrected.</p>
+<p class="zh">沒有延遲時，誤差每張縮小為 $1-g$ 倍，$g=1$ 就是完美的設定。有延遲時，控制器會繼續修正早已修正過的誤差。</p>
+<div class="derive">
+<h4><span class="en">How much gain is allowed?</span><span class="zh">增益最多能多大？</span></h4>
+<p class="en">Try $b_k=z^k$. The loop gives $z^{d+1}-z^d+g=0$, and the error dies out if every solution has $|z|<1$. At the limit $z=e^{i\omega}$, so $g=e^{i\omega d}(1-e^{i\omega})$. The right side is real and positive for the first time at $\omega=\pi/(2d+1)$, and its size there is</p>
+<p class="zh">代入 $b_k=z^k$，迴路給出 $z^{d+1}-z^d+g=0$；所有的解都滿足 $|z|<1$ 時，誤差才會消失。在極限處 $z=e^{i\omega}$，因此 $g=e^{i\omega d}(1-e^{i\omega})$。右側第一次成為正實數是在 $\omega=\pi/(2d+1)$，此時大小為</p>
+<div class="eq">$$\boxed{g_{\max}=2\sin\frac{\pi}{2(2d+1)}}$$</div>
+<p class="en">This is 2 for $d=0$, 1 for $d=1$, 0.618 for $d=2$ and 0.445 for $d=3$. To avoid even a single overshoot the gain must stay below $d^d/(d+1)^{d+1}$, which is 0.148 for $d=2$.</p>
+<p class="zh">$d=0$ 時為 2，$d=1$ 時為 1，$d=2$ 時為 0.618，$d=3$ 時為 0.445。若連一次過衝都不允許，增益必須低於 $d^d/(d+1)^{d+1}$，在 $d=2$ 時為 0.148。</p>
+</div>
+<div class="demo" data-demo="cp-ae">
+<p class="demo-fallback en">Interactive figure: a delayed exposure controller reacts to a sudden change of light. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：有延遲的曝光控制器對光線突然改變的反應。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Focus from contrast and from two half-pictures</span><span class="zh">對焦：利用對比，或利用左右兩半的影像</span></h3>
+<p class="en">A sharp picture has more contrast. <b>Contrast autofocus</b> moves the lens, computes the contrast, and stops at the maximum. It has to pass the maximum to know that it was there, which is the visible hunting of the picture. <b>Phase detection</b> uses pixels whose left and right halves are read separately. Each half sees the scene through a different side of the lens. Out of focus the two views are shifted against each other. The sign of the shift tells the direction and its size tells the distance, so the lens can go there in one movement.</p>
+<p class="zh">清晰的影像對比較高。<b>對比式自動對焦</b>移動鏡頭、計算對比，並停在最大值處。它必須越過最大值才知道最大值在哪裡，這就是畫面來回「拉風箱」的現象。<b>相位偵測</b>（phase detection）使用左右兩半可分開讀取的像素，每一半透過鏡頭的不同側看場景。失焦時，兩個影像會彼此錯開。位移的正負號指出方向，大小指出距離，因此鏡頭可以一次到位。</p>
+<figure class="fig" id="fig-af"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 300 196" role="img" aria-label="Contrast against lens position with six search steps past the maximum" data-zh-aria-label="對比隨鏡頭位置的變化，六個搜尋步驟越過最大值">
+<path class="ln-dim" d="M30 160L285 160"/><path class="ln-dim" d="M30 25L30 160"/><path class="ln-1 thick" d="M30 144.9L32.5 144.8L35 144.8L37.5 144.7L40 144.7L42.5 144.6L45 144.5L47.5 144.4L50 144.3L52.5 144.2L55 144L57.5 143.8L60 143.6L62.5 143.4L65 143.1L67.5 142.7L70 142.3L72.5 141.9L75 141.4L77.5 140.8L80 140.1L82.5 139.3L85 138.5L87.5 137.5L90 136.5L92.5 135.3L95 134L97.5 132.5L100 131L102.5 129.2L105 127.4L107.5 125.3L110 123.1L112.5 120.8L115 118.3L117.5 115.6L120 112.8L122.5 109.8L125 106.7L127.5 103.5L130 100.1L132.5 96.6L135 93.1L137.5 89.4L140 85.8L142.5 82.1L145 78.4L147.5 74.7L150 71.1L152.5 67.6L155 64.1L157.5 60.8L160 57.7L162.5 54.8L165 52.1L167.5 49.7L170 47.5L172.5 45.6L175 44.1L177.5 42.9L180 42L182.5 41.4L185 41.3L187.5 41.4L190 42L192.5 42.9L195 44.1L197.5 45.6L200 47.5L202.5 49.7L205 52.1L207.5 54.8L210 57.7L212.5 60.8L215 64.1L217.5 67.6L220 71.1L222.5 74.7L225 78.4L227.5 82.1L230 85.8L232.5 89.4L235 93.1L237.5 96.6L240 100.1L242.5 103.5L245 106.7L247.5 109.8L250 112.8L252.5 115.6L255 118.3L257.5 120.8L260 123.1L262.5 125.3L265 127.4L267.5 129.2L270 131L272.5 132.5L275 134L277.5 135.3L280 136.5"/><circle class="f-2" cx="80" cy="140.1" r="5"/><text x="70" y="134.09585363160934" class="t-end t-2 t-b" data-bi>1</text><circle class="f-2" cx="110" cy="123.1" r="5"/><text x="100" y="117.13492240884025" class="t-end t-2 t-b" data-bi>2</text><circle class="f-2" cx="140" cy="85.8" r="5"/><text x="130" y="79.76986047741424" class="t-end t-2 t-b" data-bi>3</text><circle class="f-2" cx="170" cy="47.5" r="5"/><text x="160" y="41.5148145763187" class="t-end t-2 t-b" data-bi>4</text><circle class="f-2" cx="200" cy="47.5" r="5"/><text x="210" y="41.51481457631873" class="t-2 t-b" data-bi>5</text><circle class="f-2" cx="230" cy="85.8" r="5"/><text x="240" y="79.76986047741427" class="t-2 t-b" data-bi>6</text><text x="158" y="182" class="en t-mid t-sm">lens position</text><text x="158" y="182" class="zh t-mid t-sm">鏡頭位置</text><text x="34" y="20" class="en t-sm">contrast</text><text x="34" y="20" class="zh t-sm">對比</text>
+</svg>
+<p class="en"><b>Contrast.</b> Six measurements. Only steps 5 and 6 show that the peak lies between 4 and 5.</p>
+<p class="zh"><b>對比。</b>六次量測。直到第 5、6 步才看得出最大值位於第 4 與第 5 步之間。</p></div>
+<div><svg viewBox="0 0 300 196" role="img" aria-label="Brightness profiles of the left and the right half pixels, shifted against each other" data-zh-aria-label="左半與右半像素的亮度剖面，彼此錯開">
+<path class="ln-dim" d="M30 150L285 150"/><path class="ln-1 thick" d="M30 150L32 150L34 150L36 150L38 150L40 150L42 150L44 150L46 150L48 150L50 150L52 150L54 150L56 150L58 150L60 150L62 150L64 150L66 150L68 149.9L70 149.9L72 149.9L74 149.9L76 149.8L78 149.7L80 149.7L82 149.5L84 149.3L86 149.1L88 148.8L90 148.3L92 147.7L94 146.8L96 145.7L98 144.1L100 142.1L102 139.5L104 136.1L106 131.8L108 126.6L110 120.6L112 113.7L114 106.3L116 98.7L118 91.3L120 84.5L122 78.4L124 73.3L126 69L128 65.7L130 63.1L132 61.1L134 59.6L136 58.6L138 57.9L140 57.5L142 57.3L144 57.4L146 57.7L148 58.2L150 59.1L152 60.3L154 62L156 64.3L158 67.2L160 71L162 75.7L164 81.3L166 87.8L168 95L170 102.5L172 110L174 117.2L176 123.7L178 129.3L180 134L182 137.9L184 140.9L186 143.2L188 145L190 146.3L192 147.3L194 148L196 148.5L198 148.9L200 149.2L202 149.4L204 149.6L206 149.7L208 149.8L210 149.8L212 149.9L214 149.9L216 149.9L218 150L220 150L222 150L224 150L226 150L228 150L230 150L232 150L234 150L236 150L238 150L240 150L242 150L244 150L246 150L248 150L250 150L252 150L254 150L256 150L258 150L260 150L262 150L264 150L266 150L268 150L270 150L272 150L274 150L276 150L278 150L280 150"/><path class="ln-2 thick dash" d="M30 150L32 150L34 150L36 150L38 150L40 150L42 150L44 150L46 150L48 150L50 150L52 150L54 150L56 150L58 150L60 150L62 150L64 150L66 150L68 150L70 150L72 150L74 150L76 150L78 150L80 150L82 150L84 150L86 150L88 150L90 150L92 150L94 150L96 150L98 149.9L100 149.9L102 149.9L104 149.9L106 149.8L108 149.7L110 149.7L112 149.5L114 149.3L116 149.1L118 148.8L120 148.3L122 147.7L124 146.8L126 145.7L128 144.1L130 142.1L132 139.5L134 136.1L136 131.8L138 126.6L140 120.6L142 113.7L144 106.3L146 98.7L148 91.3L150 84.5L152 78.4L154 73.3L156 69L158 65.7L160 63.1L162 61.1L164 59.6L166 58.6L168 57.9L170 57.5L172 57.3L174 57.4L176 57.7L178 58.2L180 59.1L182 60.3L184 62L186 64.3L188 67.2L190 71L192 75.7L194 81.3L196 87.8L198 95L200 102.5L202 110L204 117.2L206 123.7L208 129.3L210 134L212 137.9L214 140.9L216 143.2L218 145L220 146.3L222 147.3L224 148L226 148.5L228 148.9L230 149.2L232 149.4L234 149.6L236 149.7L238 149.8L240 149.8L242 149.9L244 149.9L246 149.9L248 150L250 150L252 150L254 150L256 150L258 150L260 150L262 150L264 150L266 150L268 150L270 150L272 150L274 150L276 150L278 150L280 150"/><text x="112" y="34" class="en t-1 t-end">left half</text><text x="112" y="34" class="zh t-1 t-end">左半</text><text x="210" y="34" class="en t-2">right half</text><text x="210" y="34" class="zh t-2">右半</text><text x="158" y="182" class="en t-mid t-sm">position on the sensor</text><text x="158" y="182" class="zh t-mid t-sm">感測器上的位置</text><path class="ln" d="M130 103L115 103M119.6 105L115 103L119.6 101"/><path class="ln" d="M130 103L145 103M140.4 101L145 103L140.4 105"/><text x="107" y="107" class="en t-end t-sm">shift</text><text x="107" y="107" class="zh t-end t-sm">位移</text>
+</svg>
+<p class="en"><b>Phase.</b> One bright stripe, seen by both halves. The shift is measured in a single frame.</p>
+<p class="zh"><b>相位。</b>左右兩半看到的同一條亮紋。只需一張影像就能量得位移。</p></div>
+</div><figcaption><span class="en">Two ways to find focus. Schematic curves.</span><span class="zh">兩種找到焦點的方法。曲線為示意。</span></figcaption></figure>
+<p class="en">Phase detection is a small stereo camera behind one lens; the relation between shift and distance is treated in <a href="09-3d-visual-effects.html">Chapter 9</a>. It becomes unreliable in dim light and on surfaces without texture, so phones combine it with contrast and with active range sensors. Recognition adds the part that no physics can supply: which object the user wants sharp.</p>
+<p class="zh">相位偵測相當於在同一支鏡頭後方的小型立體相機；位移與距離的關係請見<a href="09-3d-visual-effects.html">第 9 章</a>。它在昏暗光線或缺乏紋理的表面上不可靠，因此手機會搭配對比式對焦與主動測距感測器。辨識技術則補上物理無法提供的部分：使用者想讓哪個物體清晰。</p>
+<h3><span class="en">White balance: which colour does the light have?</span><span class="zh">白平衡：光是什麼顏色？</span></h3>
+<p class="en">A sheet of paper that is neutral at noon turns orange in the light of an old light bulb and bluish in the shadow of a house. The recorded colour is the product of the light and the surface, and one product does not reveal its two factors. An assumption is needed. The <b>grey-world</b> assumption (Buchsbaum, 1980) says that surfaces average to grey, so that the mean of the picture is the colour of the light. With channel means $\bar R,\bar G,\bar B$ the gains are</p>
+<p class="zh">一張在正午呈中性的白紙，到了白熾燈泡下會變成橘色，在房屋的陰影裡則偏藍。記錄到的顏色是光與表面的乘積，單憑乘積無法得知兩個因數，因此需要假設。<b>灰世界</b>（grey world）假設（Buchsbaum，1980）認為所有表面平均起來是灰色，因此影像的平均就是光的顏色。令各通道的平均為 $\bar R,\bar G,\bar B$，增益為</p>
+<div class="eq">$$g_R=\bar G/\bar R,\qquad g_G=1,\qquad g_B=\bar G/\bar B$$</div>
+<div class="demo" data-demo="cp-awb">
+<p class="demo-fallback en">Interactive figure: a scene with a varying share of grass is balanced under lamps of different colour temperature. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在不同色溫的光源下，對草地比例不同的場景做白平衡。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The colours of the lights in this toy come from the Planck formula in three narrow bands, with 6500 K taken as neutral. Modern cameras learn the estimate from many photographs with known light, and use what is in the scene: if a network recognises grass, green pixels no longer speak for a green light. That is a prior as well. It works better than grey world, and it can fail in the same way, when a scene is unlike the training pictures.</p>
+<p class="zh">這個玩具模型的光源顏色由 Planck 公式在三個窄頻帶計算，並以 6500 K 為中性。現代相機從許多已知光源的照片學習如何估計，並利用場景內容：網路若認得草地，綠色像素就不再代表綠色的光。這同樣是一種先驗。它比灰世界更準，但也會以同樣的方式失敗：當場景與訓練影像差異很大時。</p>
+</section>
+
+<section id="formats" data-slides="23,24,28">
+<h2><span class="en">Formats, streams and budgets</span><span class="zh">格式、串流與預算</span></h2>
+<p class="en">How large is a picture? Count values per pixel and bits per value. RAW has one value. RGB has three. <b>YUV 4:2:0</b> uses the fact that the eye sees fine detail in brightness and hardly in colour: it keeps brightness (Y) for every pixel and the two colour differences (U, V) once for every 2 × 2 block, so 1.5 values per pixel.</p>
+<p class="zh">一張影像有多大？計算每個像素有幾個數值、每個數值有幾個位元即可。RAW 有一個數值，RGB 有三個。<b>YUV 4:2:0</b> 利用人眼對亮度細節敏感、對顏色細節遲鈍的特性：每個像素保留亮度（Y），兩個色差（U、V）則每 2 × 2 區塊只存一次，因此每像素 1.5 個數值。</p>
+<figure class="fig" id="fig-yuv"><div class="fig-scroll" style="--min:27rem;max-width:31rem;margin-inline:auto">
+<svg viewBox="0 0 466 176" role="img" aria-label="Sixteen luma values, four U values and four V values for a block of 4 by 4 pixels" data-zh-aria-label="4 × 4 像素區塊有 16 個亮度值、4 個 U 值與 4 個 V 值">
+<rect class="f-panel2 box" x="16" y="24" width="30" height="30"/><text x="31" y="43" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="46" y="24" width="30" height="30"/><text x="61" y="43" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="76" y="24" width="30" height="30"/><text x="91" y="43" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="106" y="24" width="30" height="30"/><text x="121" y="43" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="16" y="54" width="30" height="30"/><text x="31" y="73" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="46" y="54" width="30" height="30"/><text x="61" y="73" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="76" y="54" width="30" height="30"/><text x="91" y="73" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="106" y="54" width="30" height="30"/><text x="121" y="73" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="16" y="84" width="30" height="30"/><text x="31" y="103" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="46" y="84" width="30" height="30"/><text x="61" y="103" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="76" y="84" width="30" height="30"/><text x="91" y="103" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="106" y="84" width="30" height="30"/><text x="121" y="103" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="16" y="114" width="30" height="30"/><text x="31" y="133" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="46" y="114" width="30" height="30"/><text x="61" y="133" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="76" y="114" width="30" height="30"/><text x="91" y="133" class="t-mid t-sm" data-bi>Y</text><rect class="f-panel2 box" x="106" y="114" width="30" height="30"/><text x="121" y="133" class="t-mid t-sm" data-bi>Y</text><rect class="s-1 box" x="180" y="24" width="60" height="60"/><text x="210" y="58" class="t-mid" data-bi>U</text><rect class="s-1 box" x="240" y="24" width="60" height="60"/><text x="270" y="58" class="t-mid" data-bi>U</text><rect class="s-1 box" x="180" y="84" width="60" height="60"/><text x="210" y="118" class="t-mid" data-bi>U</text><rect class="s-1 box" x="240" y="84" width="60" height="60"/><text x="270" y="118" class="t-mid" data-bi>U</text><rect class="s-2 box" x="330" y="24" width="60" height="60"/><text x="360" y="58" class="t-mid" data-bi>V</text><rect class="s-2 box" x="390" y="24" width="60" height="60"/><text x="420" y="58" class="t-mid" data-bi>V</text><rect class="s-2 box" x="330" y="84" width="60" height="60"/><text x="360" y="118" class="t-mid" data-bi>V</text><rect class="s-2 box" x="390" y="84" width="60" height="60"/><text x="420" y="118" class="t-mid" data-bi>V</text><text x="76" y="166" class="en t-mid t-sm">16 values</text><text x="76" y="166" class="zh t-mid t-sm">16 個數值</text><text x="240" y="166" class="en t-mid t-sm">4 values</text><text x="240" y="166" class="zh t-mid t-sm">4 個數值</text><text x="390" y="166" class="en t-mid t-sm">4 values</text><text x="390" y="166" class="zh t-mid t-sm">4 個數值</text>
+</svg>
+</div><figcaption><span class="en">A block of 4 × 4 pixels in YUV 4:2:0: 24 values instead of 48.</span><span class="zh">YUV 4:2:0 中的 4 × 4 像素區塊：24 個數值，而不是 48 個。</span></figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Format</span><span class="zh">格式</span></th><th scope="col"><span class="en">Values per pixel</span><span class="zh">每像素數值個數</span></th><th scope="col"><span class="en">Bits per pixel</span><span class="zh">每像素位元數</span></th><th scope="col"><span class="en">12 megapixels</span><span class="zh">1200 萬像素</span></th><th scope="col"><span class="en">4K video, 60 fps</span><span class="zh">4K 影片，60 fps</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>RAW, 10 bit</th><td data-bi>1</td><td data-bi>10</td><td data-bi>15 MB</td><td data-bi>0.62 GB/s</td></tr>
+<tr><th scope="row" data-bi>RAW, 12 bit</th><td data-bi>1</td><td data-bi>12</td><td data-bi>18 MB</td><td data-bi>0.75 GB/s</td></tr>
+<tr><th scope="row" data-bi>YUV 4:2:0, 8 bit</th><td data-bi>1.5</td><td data-bi>12</td><td data-bi>18 MB</td><td data-bi>0.75 GB/s</td></tr>
+<tr><th scope="row" data-bi>RGB, 8 bit</th><td data-bi>3</td><td data-bi>24</td><td data-bi>36 MB</td><td data-bi>1.49 GB/s</td></tr>
+</tbody></table></div>
+<p class="en">The video column is $3840\times2160\times60\approx0.5$ billion pixels per second times the bits. These are uncompressed sizes for reading a stream <i>once</i>. A denoiser that also reads the previous frame doubles the traffic, and each network layer that does not fit into on-chip memory adds more. The format follows from the task: RAW while exposures are still to be added, RGB for a screen, and YUV for the encoder of a photo or video file.</p>
+<p class="zh">影片一欄為 $3840\times2160\times60\approx5$ 億像素／秒，再乘上位元數。這些是未壓縮時讀取<i>一次</i>的資料量。去噪時若還要讀取前一張影像，流量就加倍；神經網路中每個無法放進晶片內記憶體的層，還會再增加流量。使用哪種格式取決於工作：還要把曝光相加時用 RAW，送往螢幕時用 RGB，交給照片或影片編碼器時用 YUV。</p>
+<h3><span class="en">Deadlines</span><span class="zh">時限</span></h3>
+<p class="en">How much computing a frame may receive depends on who waits for it. The live picture on the screen must follow the hand, so a late frame is worse than a slightly noisy one, and a small frame is enough. A recording at 60 frames per second leaves 16.7 ms per frame and at 240 only 4.2 ms. One slow frame can be caught by a buffer; a method that is too slow on average cannot. A still photograph has no such rhythm: processing can continue for a moment after the press while the next picture is already being framed.</p>
+<p class="zh">一張影像能分配到多少計算，取決於誰在等它。螢幕上的即時畫面必須跟上手的動作，因此遲到的影像比稍有雜訊的影像更糟，而且小尺寸就夠了。每秒 60 張的錄影，每張只有 16.7 ms；240 張時只有 4.2 ms。偶爾一張較慢，可以靠緩衝區吸收；平均速度太慢就無法補救。單張照片沒有這種節奏：按下快門後，處理可以再持續一會兒，使用者則已經在取下一張的景。</p>
+<p class="en">Photos have a trick of their own. While the preview runs, the last few full frames are kept in a ring buffer. When the button is pressed, the photo is made from frames that already exist. This is called <b>zero shutter lag</b>. Android’s CameraX library, for example, documents such a mode: it takes the buffered frame whose time stamp is closest to the press.</p>
+<p class="zh">拍照還有一個巧妙的作法。預覽進行時，最近幾張完整影像會保存在環狀緩衝區。按下快門時，照片由已經存在的影像合成。這稱為<b>零快門延遲</b>（zero shutter lag）。例如 Android 的 CameraX 程式庫文件就說明了這種模式：從緩衝區取出時間戳記最接近按下快門時刻的影像。</p>
+<p class="en">The clock is not the only limit. Every multiplication and, above all, every access to external memory costs energy, the energy becomes heat, and a hot phone lowers its speed. A method should therefore be tested in continuous use, together with its memory traffic, and not on one picture with a cold phone. <a href="08-industry-intelligence.html">Chapter 8</a> shows how to find out whether computing or memory is the limit.</p>
+<p class="zh">時間不是唯一的限制。每次乘法都消耗能量，存取外部記憶體更是如此；能量變成熱，手機過熱就會降速。因此測試一個方法時，應該連續使用並一併計算記憶體流量，而不是在冷機狀態下只處理一張影像。如何判斷瓶頸是運算還是記憶體，請見<a href="08-industry-intelligence.html">第 8 章</a>。</p>
+</section>
+
+<section id="rolling-shutter" data-slides="25,26">
+<h2><span class="en">Motion: rolling shutter and stabilisation</span><span class="zh">動態：捲簾快門與影像穩定</span></h2>
+<p class="en">Most phone sensors cannot read all pixels at once. They start and end the exposure row by row, so each row covers its own time interval, a little later than the row above. This is a <b>rolling shutter</b>. If the readout of $H$ rows takes $T_r$, row $y$ is late by $T_r\,y/H$. An object that moves sideways with speed $s$ (pixels per second) is therefore displaced by</p>
+<p class="zh">多數手機感測器無法同時讀取所有像素，而是逐列（row）開始與結束曝光，因此每一列各有自己的時間區間，比上一列稍晚。這就是<b>捲簾快門</b>（rolling shutter）。若讀出 $H$ 列需要 $T_r$，第 $y$ 列就晚了 $T_r\,y/H$。以速度 $s$（像素／秒）橫向移動的物體，位移量因此為</p>
+<div class="eq">$$\Delta x(y)=s\,T_r\,\frac{y}{H}$$</div>
+<p class="en">With 20 ms readout and 2000 pixels per second, the bottom of a lamp post is drawn 40 pixels beside its top. A shorter exposure time reduces blur, but not this skew, because the delay between rows stays the same. A flash that is shorter than the readout is seen only by the rows that are exposed at that moment, and a stereo pair needs both cameras to read the same row at the same time.</p>
+<p class="zh">讀出時間 20 ms、速度每秒 2000 像素時，燈柱底部會畫在頂部旁邊 40 個像素處。縮短曝光時間可以減少模糊，卻不能減少這種傾斜，因為各列之間的延遲不變。若閃光比讀出時間短，只有當時正在曝光的列才拍得到；立體相機則必須讓兩台相機同時讀出同一列。</p>
+<div class="demo" data-demo="cp-rolling">
+<p class="demo-fallback en">Interactive figure: a propeller and a row of posts are recorded with a global and a rolling shutter. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以全域快門與捲簾快門拍攝螺旋槳與一排直柱。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Stabilising video</span><span class="zh">影片的穩定</span></h3>
+<p class="en">The part of hand shake that disturbs most is rotation, and a gyroscope measures it more often than the camera takes pictures: Karpenko et al. (2011) read the one in a phone 100 times per second, against 30 frames. <b>Electronic stabilisation</b> integrates the angular speed to the camera orientation, smooths this path, and warps each frame from the real to the smooth orientation. For a rotation by a small angle $\alpha$ the picture moves by about $f\alpha$, with $f$ in pixels: at $f=3000$ pixels, half a degree is 26 pixels. The warp needs a margin around the picture, so stabilised video has a narrower view. Since the orientation is known for every row, the same warp can also straighten the rolling-shutter skew caused by the rotation of the camera.</p>
+<p class="zh">手的晃動以旋轉的影響最大，而陀螺儀量測的頻率比相機拍攝更高：Karpenko et al.（2011）每秒讀取手機陀螺儀 100 次，相機則為 30 張。<b>電子式影像穩定</b>（electronic stabilisation）把角速度積分成相機的方向，將這條路徑平滑化，再把每張影像從實際方向變形到平滑後的方向。旋轉一個小角度 $\alpha$ 時，畫面約移動 $f\alpha$（$f$ 以像素表示）：$f=3000$ 像素時，半度就是 26 像素。變形需要在畫面周圍預留邊界，因此穩定後的影片視角較窄。由於每一列的方向都已知，同一個變形也能校正相機旋轉所造成的捲簾快門傾斜。</p>
+<p class="en">Two things remain. The gyroscope knows nothing about moving objects or about a camera that walks forward, so image content must help. And a frame that was blurred during its exposure stays blurred: the warp makes it stand still, which makes the blur more visible.</p>
+<p class="zh">還有兩個問題無法解決。陀螺儀不知道物體的移動，也不知道相機是否向前走，因此需要影像內容輔助。此外，曝光時已經模糊的影像仍是模糊的：變形讓它靜止不動，反而使模糊更明顯。</p>
+</section>
+
+<section id="where-learning-enters" data-slides="27,32,35,42,43">
+<h2><span class="en">Where learning enters</span><span class="zh">學習方法從何處進入</span></h2>
+<p class="en">So far every step could be written down as a formula. Learned methods now take part everywhere. To judge one of them, ask two questions: does it write pixels, and if so, can its output be checked against the recorded numbers?</p>
+<p class="zh">到目前為止，每個步驟都能寫成公式，如今學習式方法則處處參與。要評估其中一種方法，可以問兩個問題：它會寫入像素嗎？如果會，輸出能否與記錄到的數值核對？</p>
+<ul>
+<li><span class="en"><b>It writes no pixels.</b> A detector finds a face, a tracker follows a dog, a segmentation network outlines the sky, a language-vision model suggests a step to the left. The answer steers the lens, the exposure or another program. If it is wrong, the photographer sees it at once: the wrong thing is sharp.</span><span class="zh"><b>不寫入像素。</b>偵測器找出人臉，追蹤器跟著一隻狗，分割網路描出天空的輪廓，視覺語言模型建議往左一步。答案用來引導鏡頭、曝光或另一個程式。答錯時攝影者馬上看得出來：清晰的是錯誤的東西。</span></li>
+<li><span class="en"><b>It writes pixels that can be checked.</b> A network that removes noise or mosaic should return a picture which, sent through the model of the camera again, gives the recorded numbers up to noise. What remains as a difference should look like noise. If the outline of an object appears in it, detail has been lost.</span><span class="zh"><b>寫入可以核對的像素。</b>去噪或解馬賽克的網路所輸出的影像，再次通過相機模型後，應該得到與記錄相同的數值，只差雜訊。剩下的差異看起來應該像雜訊；若其中出現物體的輪廓，就表示有細節遺失了。</span></li>
+<li><span class="en"><b>It writes pixels that cannot be checked.</b> Under strong zoom many different pictures pass the same test, and where something was erased there is nothing to compare with. The next three sections are about this case.</span><span class="zh"><b>寫入無法核對的像素。</b>高倍變焦時，許多不同的影像都能通過同樣的檢驗；而在消除物體的地方，根本沒有可以比對的數值。接下來三節討論的就是這種情況。</span></li>
+</ul>
+<p class="en">How long the answer may take depends on what the user is doing. While someone looks for a good position, advice every second or so is enough, provided that it does not slow down the live picture. When the button is pressed, the camera may pick among the buffered frames, merge them and add detail, while the user waits a moment at most. Later, in the album, several seconds are acceptable, and the whole picture may be changed. Models that connect language and images are the subject of <a href="11-vlm-lmm.html">Chapter 11</a>.</p>
+<p class="zh">答案可以花多久，取決於使用者正在做什麼。使用者還在找位置時，大約每秒給一次建議就夠了，前提是不能拖慢即時畫面。按下快門時，相機可以從緩衝的影像中挑選、合併並補上細節，使用者頂多等待片刻。之後在相簿裡，花幾秒鐘也能接受，整張畫面都可能改變。連結語言與影像的模型請見<a href="11-vlm-lmm.html">第 11 章</a>。</p>
+<h3><span class="en">What can still be repaired afterwards?</span><span class="zh">事後還能補救什麼？</span></h3>
+<p class="en">Open the RAW file a week later. A wrong white balance costs nothing: it was never applied to the RAW numbers, only noted beside them, and three new factors replace the old ones. (In a finished JPEG the values have been clipped and rounded, so the correction is only approximate.) A dark picture can be multiplied to the right brightness, and its noise is multiplied too; but a pixel that was full when the exposure ended says only “at least this much”. Missed focus is the worst case. The blur has reduced fine detail below the noise, and no factor brings it back. A model can draw sharp eyes into a blurred face, but then they are the eyes of the model.</p>
+<p class="zh">假設一週後再打開 RAW 檔。白平衡設錯沒有損失：它從未套用到 RAW 數值上，只是記錄在旁邊，換上三個新的倍率即可。（完成的 JPEG 數值已經截斷並取整，因此只能大致修正。）太暗的影像可以乘上倍率調到正確亮度，雜訊也會一起放大；但曝光結束時已經滿載的像素，只能告訴我們「至少有這麼多」。失焦最難處理。模糊已把細節減弱到雜訊以下，乘上任何倍率都找不回來。模型可以在模糊的臉上畫出清晰的眼睛，但那就是模型的眼睛了。</p>
+</section>
+
+<section id="super-resolution" data-slides="36-38">
+<h2><span class="en">Super-resolution: 48 outputs for each measurement</span><span class="zh">超解析度：每個量測值要產生 48 個輸出</span></h2>
+<p class="en">Digital zoom crops. At 4× zoom, a 12-megapixel sensor has $12/4^2=0.75$ megapixels left, and with the mosaic these are 0.75 million numbers. The user still expects a picture of 12 megapixels with three colours, 36 million numbers. For each measured number 48 must be produced. This is <b>super-resolution</b>. The missing numbers can come from neighbouring pixels, from further frames, or from other photographs.</p>
+<p class="zh">數位變焦就是裁切。變焦 4 倍時，1200 萬像素的感測器只剩 $12/4^2=0.75$ 百萬像素，而且因為馬賽克，只有 75 萬個數值。使用者仍期待一張 1200 萬像素、三種顏色的影像，也就是 3600 萬個數值。每個量測到的數值要產生 48 個輸出。這就是<b>超解析度</b>（super-resolution）。缺少的數值可以來自鄰近的像素、更多張影像，或其他照片。</p>
+<figure class="fig" id="fig-sources"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 720 166" role="img" aria-label="Measured share of 36 million output values at 4 times zoom: one frame 0.75 million, eight frames up to 6 million, a telephoto camera 12 million" data-zh-aria-label="4 倍變焦時，3600 萬個輸出值中量測所占的比例：單張 75 萬，八張最多 600 萬，望遠相機 1200 萬">
+<text x="160" y="30" class="en t-end t-b">One frame</text><text x="160" y="30" class="zh t-end t-b">單張影像</text><rect class="f-panel2 box" x="170" y="10" width="536" height="30"/><rect class="f-1" x="170" y="10" width="11.2" height="30"/><text x="191.2" y="30" class="en t-sm">0.75 million measured, the rest estimated</text><text x="191.2" y="30" class="zh t-sm">量測 75 萬個，其餘為估計</text><text x="160" y="74" class="en t-end t-b">Burst of 8 frames</text><text x="160" y="74" class="zh t-end t-b">連拍 8 張</text><rect class="f-panel2 box" x="170" y="54" width="536" height="30"/><rect class="f-1" x="170" y="54" width="89.3" height="30"/><text x="269.3" y="74" class="en t-sm">at most 6 million measured</text><text x="269.3" y="74" class="zh t-sm">量測最多 600 萬個</text><text x="160" y="118" class="en t-end t-b">Telephoto camera</text><text x="160" y="118" class="zh t-end t-b">望遠相機</text><rect class="f-panel2 box" x="170" y="98" width="536" height="30"/><rect class="f-1" x="170" y="98" width="178.7" height="30"/><text x="358.7" y="118" class="en t-sm">12 million measured, as without zoom</text><text x="358.7" y="118" class="zh t-sm">量測 1200 萬個，與不變焦時相同</text><path class="ln-dim" d="M170 138L706 138M170 134L170 142M706 134L706 142"/><text x="438" y="158" class="en t-mid t-sm">36 million output values</text><text x="438" y="158" class="zh t-mid t-sm">3600 萬個輸出值</text>
+</svg>
+</div><figcaption><span class="en">Measurements behind a 12-megapixel colour picture at 4× zoom, drawn to scale. The telephoto camera is assumed to have 12 megapixels and four times the focal length.</span><span class="zh">4 倍變焦時，一張 1200 萬像素彩色影像背後的量測值，依實際比例繪製。假設望遠相機為 1200 萬像素，焦距為四倍。</span></figcaption></figure>
+<h3><span class="en">One frame: nothing new</span><span class="zh">單張影像：沒有新的資訊</span></h3>
+<p class="en">Bicubic or Lanczos interpolation computes new pixels from their neighbours. The new values are inferred: they rest on the assumption that a picture changes smoothly from pixel to pixel. They add no information. The sampling theorem says where the limit lies: with pixel spacing $p$, detail finer than $1/(2p)$ cycles per unit length cannot be represented. If the lens passes such detail nevertheless, it appears as a coarser pattern, an <b>alias</b>.</p>
+<p class="zh">雙三次或 Lanczos 內插由鄰近像素計算新的像素。新的數值是推論得來的，依據的假設是影像在像素之間平滑變化；它們不會增加資訊。取樣定理說明了極限所在：像素間距為 $p$ 時，比每單位長度 $1/(2p)$ 週期更細的紋理無法表示。如果鏡頭仍讓這些紋理通過，它們就會以較粗的圖樣出現，稱為<b>混疊</b>（alias）。</p>
+<h3><span class="en">Many frames: aliasing becomes useful</span><span class="zh">多張影像：混疊變得有用</span></h3>
+<p class="en">Take a second picture, shifted by half a pixel. It samples the scene at the places in between, and the true pattern can be told from its alias. Wronski et al. (2019) obtain these shifts from the natural trembling of the hand, and merge the RAW burst directly into a colour picture, without a separate demosaicing step.</p>
+<p class="zh">再拍一張位移半個像素的影像。它在原取樣點之間取樣，因此能把真正的圖樣與混疊區分開來。Wronski et al.（2019）利用手的自然顫動得到這些位移，並把 RAW 連拍直接合併成彩色影像，不需要獨立的解馬賽克步驟。</p>
+<figure class="fig" id="fig-alias"><div class="fig-scroll" style="--min:42rem">
+<svg viewBox="0 0 720 166" role="img" aria-label="A pattern of 0.7 cycles per pixel sampled by two frames; one frame alone fits a pattern of 0.3 cycles" data-zh-aria-label="每像素 0.7 週期的圖樣由兩張影像取樣；只有一張時也符合 0.3 週期的圖樣">
+<path class="ln-dim" d="M30 78L690 78"/><path class="ln-1" d="M30 30L31.6 30.3L33.3 31.2L35 32.6L36.6 34.6L38.3 37.1L39.9 40.1L41.5 43.5L43.2 47.4L44.9 51.6L46.5 56.2L48.2 61L49.8 66.1L51.5 71.2L53.1 76.5L54.8 81.8L56.4 87L58 92.1L59.7 97.1L61.3 101.8L63 106.2L64.7 110.3L66.3 114L67.9 117.3L69.6 120.1L71.3 122.3L72.9 124.1L74.6 125.3L76.2 125.9L77.8 125.9L79.5 125.4L81.2 124.3L82.8 122.6L84.4 120.4L86.1 117.7L87.8 114.5L89.4 110.9L91.1 106.8L92.7 102.4L94.3 97.8L96 92.8L97.6 87.7L99.3 82.5L101 77.2L102.6 72L104.3 66.8L105.9 61.7L107.5 56.9L109.2 52.3L110.9 48L112.5 44.1L114.1 40.5L115.8 37.5L117.5 34.9L119.1 32.8L120.8 31.3L122.4 30.4L124 30L125.7 30.2L127.4 31L129 32.3L130.6 34.3L132.3 36.7L133.9 39.6L135.6 43L137.3 46.8L138.9 51L140.6 55.5L142.2 60.3L143.9 65.3L145.5 70.5L147.1 75.7L148.8 81L150.4 86.3L152.1 91.4L153.8 96.4L155.4 101.1L157.1 105.6L158.7 109.7L160.3 113.5L162 116.8L163.7 119.7L165.3 122.1L167 123.9L168.6 125.1L170.3 125.9L171.9 126L173.5 125.5L175.2 124.5L176.8 122.9L178.5 120.8L180.2 118.1L181.8 115L183.5 111.4L185.1 107.4L186.8 103.1L188.4 98.4L190 93.5L191.7 88.5L193.3 83.3L195 78L196.7 72.7L198.3 67.5L200 62.5L201.6 57.6L203.3 52.9L204.9 48.6L206.5 44.6L208.2 41L209.8 37.9L211.5 35.2L213.2 33.1L214.8 31.5L216.5 30.5L218.1 30L219.8 30.1L221.4 30.9L223 32.1L224.7 33.9L226.3 36.3L228 39.2L229.7 42.5L231.3 46.3L233 50.4L234.6 54.9L236.3 59.6L237.9 64.6L239.5 69.7L241.2 75L242.8 80.3L244.5 85.5L246.2 90.7L247.8 95.7L249.5 100.5L251.1 105L252.8 109.2L254.4 113L256 116.4L257.7 119.3L259.4 121.7L261 123.7L262.6 125L264.3 125.8L266 126L267.6 125.6L269.3 124.7L270.9 123.2L272.5 121.1L274.2 118.5L275.9 115.5L277.5 111.9L279.1 108L280.8 103.7L282.5 99.1L284.1 94.3L285.8 89.2L287.4 84L289.1 78.8L290.7 73.5L292.4 68.3L294 63.2L295.7 58.2L297.3 53.6L298.9 49.2L300.6 45.1L302.3 41.5L303.9 38.3L305.6 35.6L307.2 33.4L308.8 31.7L310.5 30.6L312.2 30.1L313.8 30.1L315.4 30.7L317.1 31.9L318.8 33.7L320.4 35.9L322.1 38.7L323.7 42L325.3 45.7L327 49.8L328.7 54.2L330.3 58.9L331.9 63.9L333.6 69L335.3 74.2L336.9 79.5L338.6 84.8L340.2 89.9L341.8 95L343.5 99.8L345.2 104.4L346.8 108.6L348.4 112.5L350.1 115.9L351.8 118.9L353.4 121.4L355.1 123.4L356.7 124.8L358.3 125.7L360 126L361.7 125.7L363.3 124.8L364.9 123.4L366.6 121.4L368.3 118.9L369.9 115.9L371.6 112.5L373.2 108.6L374.8 104.4L376.5 99.8L378.2 95L379.8 89.9L381.4 84.8L383.1 79.5L384.8 74.2L386.4 69L388.1 63.9L389.7 58.9L391.3 54.2L393 49.8L394.7 45.7L396.3 42L397.9 38.7L399.6 35.9L401.3 33.7L402.9 31.9L404.6 30.7L406.2 30.1L407.8 30.1L409.5 30.6L411.2 31.7L412.8 33.4L414.4 35.6L416.1 38.3L417.8 41.5L419.4 45.1L421.1 49.2L422.7 53.6L424.3 58.2L426 63.2L427.7 68.3L429.3 73.5L430.9 78.8L432.6 84L434.3 89.2L435.9 94.3L437.6 99.1L439.2 103.7L440.8 108L442.5 111.9L444.2 115.5L445.8 118.5L447.4 121.1L449.1 123.2L450.8 124.7L452.4 125.6L454.1 126L455.7 125.8L457.3 125L459 123.7L460.7 121.7L462.3 119.3L463.9 116.4L465.6 113L467.3 109.2L468.9 105L470.6 100.5L472.2 95.7L473.8 90.7L475.5 85.5L477.2 80.3L478.8 75L480.4 69.7L482.1 64.6L483.8 59.6L485.4 54.9L487.1 50.4L488.7 46.3L490.3 42.5L492 39.2L493.7 36.3L495.3 33.9L496.9 32.1L498.6 30.9L500.3 30.1L501.9 30L503.6 30.5L505.2 31.5L506.8 33.1L508.5 35.2L510.2 37.9L511.8 41L513.5 44.6L515.1 48.6L516.8 52.9L518.4 57.6L520 62.5L521.7 67.5L523.3 72.7L525 78L526.7 83.3L528.3 88.5L530 93.5L531.6 98.4L533.3 103.1L534.9 107.4L536.5 111.4L538.2 115L539.8 118.1L541.5 120.8L543.1 122.9L544.8 124.5L546.5 125.5L548.1 126L549.8 125.9L551.4 125.1L553 123.9L554.7 122.1L556.4 119.7L558 116.8L559.6 113.5L561.3 109.7L562.9 105.6L564.6 101.1L566.3 96.4L567.9 91.4L569.6 86.3L571.2 81L572.9 75.7L574.5 70.5L576.1 65.3L577.8 60.3L579.4 55.5L581.1 51L582.8 46.8L584.4 43L586.1 39.6L587.7 36.7L589.4 34.3L591 32.3L592.6 31L594.3 30.2L595.9 30L597.6 30.4L599.3 31.3L600.9 32.8L602.6 34.9L604.2 37.5L605.9 40.5L607.5 44.1L609.1 48L610.8 52.3L612.4 56.9L614.1 61.7L615.8 66.8L617.4 72L619.1 77.2L620.7 82.5L622.4 87.7L624 92.8L625.6 97.8L627.3 102.4L628.9 106.8L630.6 110.9L632.3 114.5L633.9 117.7L635.6 120.4L637.2 122.6L638.9 124.3L640.5 125.4L642.1 125.9L643.8 125.9L645.4 125.3L647.1 124.1L648.8 122.3L650.4 120.1L652.1 117.3L653.7 114L655.4 110.3L657 106.2L658.6 101.8L660.3 97.1L661.9 92.1L663.6 87L665.3 81.8L666.9 76.5L668.6 71.2L670.2 66.1L671.9 61L673.5 56.2L675.1 51.6L676.8 47.4L678.4 43.5L680.1 40.1L681.8 37.1L683.4 34.6L685.1 32.6L686.7 31.2L688.4 30.3L690 30"/><path class="ln-2 dash" d="M30 30L31.6 30.1L33.3 30.2L35 30.5L36.6 30.9L38.3 31.3L39.9 31.9L41.5 32.6L43.2 33.4L44.9 34.3L46.5 35.2L48.2 36.3L49.8 37.5L51.5 38.7L53.1 40.1L54.8 41.5L56.4 43L58 44.6L59.7 46.3L61.3 48L63 49.8L64.7 51.6L66.3 53.6L67.9 55.5L69.6 57.6L71.3 59.6L72.9 61.7L74.6 63.9L76.2 66.1L77.8 68.3L79.5 70.5L81.2 72.7L82.8 75L84.4 77.2L86.1 79.5L87.8 81.8L89.4 84L91.1 86.3L92.7 88.5L94.3 90.7L96 92.8L97.6 95L99.3 97.1L101 99.1L102.6 101.1L104.3 103.1L105.9 105L107.5 106.8L109.2 108.6L110.9 110.3L112.5 111.9L114.1 113.5L115.8 115L117.5 116.4L119.1 117.7L120.8 118.9L122.4 120.1L124 121.1L125.7 122.1L127.4 122.9L129 123.7L130.6 124.3L132.3 124.8L133.9 125.3L135.6 125.6L137.3 125.9L138.9 126L140.6 126L142.2 125.9L143.9 125.7L145.5 125.4L147.1 125L148.8 124.5L150.4 123.9L152.1 123.2L153.8 122.3L155.4 121.4L157.1 120.4L158.7 119.3L160.3 118.1L162 116.8L163.7 115.5L165.3 114L167 112.5L168.6 110.9L170.3 109.2L171.9 107.4L173.5 105.6L175.2 103.7L176.8 101.8L178.5 99.8L180.2 97.8L181.8 95.7L183.5 93.5L185.1 91.4L186.8 89.2L188.4 87L190 84.8L191.7 82.5L193.3 80.3L195 78L196.7 75.7L198.3 73.5L200 71.2L201.6 69L203.3 66.8L204.9 64.6L206.5 62.5L208.2 60.3L209.8 58.2L211.5 56.2L213.2 54.2L214.8 52.3L216.5 50.4L218.1 48.6L219.8 46.8L221.4 45.1L223 43.5L224.7 42L226.3 40.5L228 39.2L229.7 37.9L231.3 36.7L233 35.6L234.6 34.6L236.3 33.7L237.9 32.8L239.5 32.1L241.2 31.5L242.8 31L244.5 30.6L246.2 30.3L247.8 30.1L249.5 30L251.1 30L252.8 30.1L254.4 30.4L256 30.7L257.7 31.2L259.4 31.7L261 32.3L262.6 33.1L264.3 33.9L266 34.9L267.6 35.9L269.3 37.1L270.9 38.3L272.5 39.6L274.2 41L275.9 42.5L277.5 44.1L279.1 45.7L280.8 47.4L282.5 49.2L284.1 51L285.8 52.9L287.4 54.9L289.1 56.9L290.7 58.9L292.4 61L294 63.2L295.7 65.3L297.3 67.5L298.9 69.7L300.6 72L302.3 74.2L303.9 76.5L305.6 78.8L307.2 81L308.8 83.3L310.5 85.5L312.2 87.7L313.8 89.9L315.4 92.1L317.1 94.3L318.8 96.4L320.4 98.4L322.1 100.5L323.7 102.4L325.3 104.4L327 106.2L328.7 108L330.3 109.7L331.9 111.4L333.6 113L335.3 114.5L336.9 115.9L338.6 117.3L340.2 118.5L341.8 119.7L343.5 120.8L345.2 121.7L346.8 122.6L348.4 123.4L350.1 124.1L351.8 124.7L353.4 125.1L355.1 125.5L356.7 125.8L358.3 125.9L360 126L361.7 125.9L363.3 125.8L364.9 125.5L366.6 125.1L368.3 124.7L369.9 124.1L371.6 123.4L373.2 122.6L374.8 121.7L376.5 120.8L378.2 119.7L379.8 118.5L381.4 117.3L383.1 115.9L384.8 114.5L386.4 113L388.1 111.4L389.7 109.7L391.3 108L393 106.2L394.7 104.4L396.3 102.4L397.9 100.5L399.6 98.4L401.3 96.4L402.9 94.3L404.6 92.1L406.2 89.9L407.8 87.7L409.5 85.5L411.2 83.3L412.8 81L414.4 78.8L416.1 76.5L417.8 74.2L419.4 72L421.1 69.7L422.7 67.5L424.3 65.3L426 63.2L427.7 61L429.3 58.9L430.9 56.9L432.6 54.9L434.3 52.9L435.9 51L437.6 49.2L439.2 47.4L440.8 45.7L442.5 44.1L444.2 42.5L445.8 41L447.4 39.6L449.1 38.3L450.8 37.1L452.4 35.9L454.1 34.9L455.7 33.9L457.3 33.1L459 32.3L460.7 31.7L462.3 31.2L463.9 30.7L465.6 30.4L467.3 30.1L468.9 30L470.6 30L472.2 30.1L473.8 30.3L475.5 30.6L477.2 31L478.8 31.5L480.4 32.1L482.1 32.8L483.8 33.7L485.4 34.6L487.1 35.6L488.7 36.7L490.3 37.9L492 39.2L493.7 40.5L495.3 42L496.9 43.5L498.6 45.1L500.3 46.8L501.9 48.6L503.6 50.4L505.2 52.3L506.8 54.2L508.5 56.2L510.2 58.2L511.8 60.3L513.5 62.5L515.1 64.6L516.8 66.8L518.4 69L520 71.2L521.7 73.5L523.3 75.7L525 78L526.7 80.3L528.3 82.5L530 84.8L531.6 87L533.3 89.2L534.9 91.4L536.5 93.5L538.2 95.7L539.8 97.8L541.5 99.8L543.1 101.8L544.8 103.7L546.5 105.6L548.1 107.4L549.8 109.2L551.4 110.9L553 112.5L554.7 114L556.4 115.5L558 116.8L559.6 118.1L561.3 119.3L562.9 120.4L564.6 121.4L566.3 122.3L567.9 123.2L569.6 123.9L571.2 124.5L572.9 125L574.5 125.4L576.1 125.7L577.8 125.9L579.4 126L581.1 126L582.8 125.9L584.4 125.6L586.1 125.3L587.7 124.8L589.4 124.3L591 123.7L592.6 122.9L594.3 122.1L595.9 121.1L597.6 120.1L599.3 118.9L600.9 117.7L602.6 116.4L604.2 115L605.9 113.5L607.5 111.9L609.1 110.3L610.8 108.6L612.4 106.8L614.1 105L615.8 103.1L617.4 101.1L619.1 99.1L620.7 97.1L622.4 95L624 92.8L625.6 90.7L627.3 88.5L628.9 86.3L630.6 84L632.3 81.8L633.9 79.5L635.6 77.2L637.2 75L638.9 72.7L640.5 70.5L642.1 68.3L643.8 66.1L645.4 63.9L647.1 61.7L648.8 59.6L650.4 57.6L652.1 55.5L653.7 53.6L655.4 51.6L657 49.8L658.6 48L660.3 46.3L661.9 44.6L663.6 43L665.3 41.5L666.9 40.1L668.6 38.7L670.2 37.5L671.9 36.3L673.5 35.2L675.1 34.3L676.8 33.4L678.4 32.6L680.1 31.9L681.8 31.3L683.4 30.9L685.1 30.5L686.7 30.2L688.4 30.1L690 30"/><circle class="f-2" cx="30" cy="30" r="5"/><circle class="f-2" cx="96" cy="92.8" r="5"/><circle class="f-2" cx="162" cy="116.8" r="5"/><circle class="f-2" cx="228" cy="39.2" r="5"/><circle class="f-2" cx="294" cy="63.2" r="5"/><circle class="f-2" cx="360" cy="126" r="5"/><circle class="f-2" cx="426" cy="63.2" r="5"/><circle class="f-2" cx="492" cy="39.2" r="5"/><circle class="f-2" cx="558" cy="116.8" r="5"/><circle class="f-2" cx="624" cy="92.8" r="5"/><circle class="f-2" cx="690" cy="30" r="5"/><rect class="f-3" x="58.5" y="101.7" width="9" height="9"/><rect class="f-3" x="124.5" y="27.8" width="9" height="9"/><rect class="f-3" x="190.5" y="73.5" width="9" height="9"/><rect class="f-3" x="256.5" y="119.2" width="9" height="9"/><rect class="f-3" x="322.5" y="45.3" width="9" height="9"/><rect class="f-3" x="388.5" y="45.3" width="9" height="9"/><rect class="f-3" x="454.5" y="119.2" width="9" height="9"/><rect class="f-3" x="520.5" y="73.5" width="9" height="9"/><rect class="f-3" x="586.5" y="27.8" width="9" height="9"/><rect class="f-3" x="652.5" y="101.7" width="9" height="9"/><circle class="f-2" cx="40" cy="154" r="5"/><text x="52" y="158" class="en t-sm">frame 1</text><text x="52" y="158" class="zh t-sm">第 1 張</text><rect class="f-3" x="125" y="149.5" width="9" height="9"/><text x="142" y="158" class="en t-sm">frame 2, shifted by half a pixel</text><text x="142" y="158" class="zh t-sm">第 2 張，位移半個像素</text><path class="ln-1" d="M370 154L392 154"/><text x="398" y="158" class="en t-sm">scene</text><text x="398" y="158" class="zh t-sm">場景</text><path class="ln-2 dash" d="M470 154L492 154"/><text x="498" y="158" class="en t-sm">what frame 1 alone suggests</text><text x="498" y="158" class="zh t-sm">只看第 1 張會以為的樣子</text>
+</svg>
+</div><figcaption><span class="en">A pattern of 0.7 cycles per pixel. The dots of frame 1 also fit the dashed curve of 0.3 cycles. The squares of frame 2 rule it out.</span><span class="zh">每像素 0.7 週期的圖樣。第 1 張的圓點同樣符合 0.3 週期的虛線；第 2 張的方塊則排除了這個可能。</span></figcaption></figure>
+<p class="en">This detail is measured, and it has a limit. The lens blurs, and each pixel averages over its area, so very fine patterns do not reach the sensor at all. No number of frames brings them back. The published method is accordingly used for moderate zoom.</p>
+<p class="zh">這些細節是量測得到的，但有其極限。鏡頭會造成模糊，每個像素也對其面積取平均，因此極細的圖樣根本沒有到達感測器，再多張影像也找不回來。所以這個已發表的方法用於中等倍率的變焦。</p>
+<h3><span class="en">A prior: detail from other photographs</span><span class="zh">先驗：來自其他照片的細節</span></h3>
+<p class="en">Write the camera as $y=Ax+\text{noise}$, where $x$ is the sharp picture and $A$ blurs and samples. Many $x$ explain the same $y$. Bayes' rule says how to weigh them:</p>
+<p class="zh">把相機寫成 $y=Ax+\text{雜訊}$，其中 $x$ 是清晰的影像，$A$ 代表模糊與取樣。許多不同的 $x$ 都能解釋同一個 $y$。貝氏定理告訴我們如何衡量它們：</p>
+<div class="eq">$$p(x\mid y)\;\propto\;p(y\mid x)\;p(x)$$</div>
+<p class="en">The first factor is the camera. The second is the <b>prior</b>: which pictures are likely at all. A network trained with squared error on pairs of small and large pictures (SRCNN by Dong et al. was an early one) returns the mean of all plausible answers, which is blurred where they disagree. GAN losses (SRGAN, <a href="04-gan-principles.html">Chapter 4</a>) and diffusion models (explained in <a href="06-diffusion-models.html">Chapter 6</a>; SR3 applies one to super-resolution) instead return something close to <i>one</i> plausible answer. It is sharp, and it is a choice.</p>
+<p class="zh">第一個因子是相機，第二個是<b>先驗</b>：哪些影像本來就比較可能出現。以平方誤差在大小影像配對上訓練的網路（Dong et al. 的 SRCNN 是早期例子），會輸出所有合理答案的平均，在答案不一致的地方就變得模糊。使用 GAN 損失的方法（SRGAN，見<a href="04-gan-principles.html">第 4 章</a>）與擴散模型（原理見<a href="06-diffusion-models.html">第 6 章</a>；SR3 將其用於超解析度）則輸出接近<i>某一個</i>合理答案的結果。它很清晰，而它是一個選擇。</p>
+<p class="en">The following toy makes this exact. Its prior knows 36 characters and nothing else, so the posterior can be computed completely. A diffusion model has a far richer prior, but it stands in the same position: it draws from what it considers likely.</p>
+<p class="zh">以下的玩具模型能精確呈現這件事。它的先驗只認識 36 個字元，因此可以完整計算後驗。擴散模型的先驗豐富得多，但處境相同：它從自己認為可能的影像中抽取。</p>
+<div class="demo" data-demo="cp-prior">
+<p class="demo-fallback en">Interactive figure: four signs are photographed with few pixels and reconstructed once from measurements only and once with a prior over 36 characters. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以很少的像素拍攝四個符號，分別只用量測值以及借助 36 個字元的先驗來重建。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Commercial phones have taken this step. Google, for example, described in 2025 a zoom that runs a single-step diffusion model on the phone, within seconds. At which factor the invention begins cannot be read off the zoom number: it depends on the lens, the light, the number of frames and the scene. Counting as in the figure above says more than the zoom factor does.</p>
+<p class="zh">市售手機已經走到這一步。例如 Google 在 2025 年介紹了一種變焦功能，在手機上執行單步擴散模型，幾秒內完成。從幾倍開始屬於虛構，無法由變焦倍率判斷：它取決於鏡頭、光線、張數與場景。像上圖那樣計算量測值的數目，比變焦倍率更有參考價值。</p>
+</section>
+
+<section id="plausible-or-true" data-slides="39-41">
+<h2><span class="en">Plausible is not the same as true</span><span class="zh">合理不等於真實</span></h2>
+<p class="en">Is a better model the answer? Partly. A better prior makes fewer mistakes, but its mistakes also look better. Three results help to think about it.</p>
+<p class="zh">更好的模型就能解決問題嗎？只能解決一部分。更好的先驗犯的錯較少，但它的錯誤看起來也更逼真。以下三項結果有助於思考這個問題。</p>
+<ul>
+<li><span class="en"><b>Quality and accuracy conflict.</b> Blau and Michaeli (2018) prove that, beyond a certain point, an algorithm cannot lower its average error without making its outputs easier to tell from real pictures, and the reverse. Hence one number never describes a restoration method.</span><span class="zh"><b>畫質與準確度互相衝突。</b>Blau 與 Michaeli（2018）證明，超過某個程度後，演算法若要降低平均誤差，輸出就會更容易與真實影像區分，反之亦然。因此單一數字無法完整描述一個影像復原方法。</span></li>
+<li><span class="en"><b>Agreement with the input proves little.</b> PULSE (Menon et al., 2020) searches the output space of a face generator for a sharp face that, when reduced, equals the small input. Many different faces pass this test.</span><span class="zh"><b>與輸入一致說明不了什麼。</b>PULSE（Menon et al., 2020）在人臉生成器的輸出空間中，尋找縮小後與小圖相同的清晰人臉。許多不同的臉都能通過這個檢驗。</span></li>
+<li><span class="en"><b>Small regions carry the meaning.</b> A wrong leaf does not matter; a wrong digit on a number plate does. The average error over the picture hardly notices the difference.</span><span class="zh"><b>小區域承載著意義。</b>樹葉畫錯無所謂，車牌上的數字錯了就有關係。整張影像的平均誤差幾乎察覺不到這種差別。</span></li>
+</ul>
+<h3><span class="en">Faces</span><span class="zh">人臉</span></h3>
+<p class="en">Faces are the hardest case, because we notice the smallest errors and because a slightly different face is a different person. A common design restores the face with a specialised network and pastes it into a picture restored by a general one, which can leave a visible border. HeadsUp (Li et al., 2025) treats the portrait as a whole, supervises the face region separately during training, and can use a reference picture of the same person to reduce ambiguity. A reference narrows the choice: the shape of an eyebrow no longer comes from strangers in the training set. It is still evidence from another day, and the people in an album have not all agreed to serve as references. A test of such a system needs the true sharp portrait, a face-recognition score between result and truth, and separate results for different groups of people, because an average can hide that the method fails for some of them.</p>
+<p class="zh">人臉是最困難的情況，因為我們能察覺極小的錯誤，也因為稍有不同的臉就是另一個人。常見的作法是用專門的網路修復臉部，再貼回由通用網路修復的影像，可能留下明顯的邊界。HeadsUp（Li et al., 2025）把人像視為整體處理，訓練時另外監督臉部區域，並可使用同一人的參考影像來降低歧義。參考影像縮小了選擇範圍：眉毛的形狀不再取自訓練資料中的陌生人。但它仍是另一天留下的證據，而且相簿裡的人並非都同意被當成參考。測試這類系統需要真正清晰的人像、結果與真值之間的人臉辨識分數，還要分別列出不同族群的結果，因為平均值可能掩蓋了方法對某些人無效的事實。</p>
+<h3><span class="en">Keeping the way back</span><span class="zh">保留回頭的路</span></h3>
+<p class="en">If a generative step changes a picture, the state before the step can be kept. Storing a second photograph is expensive. Masud et al. (2026) instead fit a tiny network for each picture that maps the enhanced version back to the version before content was added. It takes about 180 KB and can travel as metadata inside a JPEG or HEIC file. This leaves a decision that no algorithm can make. If the earlier version travels with the file, every recipient can see what was added; if it stays with the owner, nobody else will know that there is something to ask for. Which would you choose for a holiday picture, and which for a picture of an accident?</p>
+<p class="zh">如果生成步驟改變了影像，可以保留該步驟之前的狀態。儲存第二張照片的代價很高。Masud et al.（2026）改為替每張影像配一個很小的網路，把增強後的版本映射回加入內容之前的版本。它約占 180 KB，可作為中繼資料存放在 JPEG 或 HEIC 檔案中。剩下的問題就不是演算法能決定的了。如果先前的版本隨檔案一起傳送，每個收到的人都能看到加了什麼；如果只留在拍攝者手上，別人甚至不知道有東西可以詢問。度假照片你會選哪一種？車禍現場的照片呢？</p>
+</section>
+
+<section id="editing" data-slides="46-48">
+<h2><span class="en">After the shot: erase, extend, restyle</span><span class="zh">拍攝之後：消除、延伸與風格轉換</span></h2>
+<p class="en">Erasing a passer-by takes two steps. A segmentation network finds the pixels of the person, including the shadow if it is good. A generative model then fills the hole so that it fits the surroundings. With the mask $M$ (1 inside the hole), the picture $x$ and the generated content $\hat x$, the result is</p>
+<p class="zh">消除路人需要兩個步驟。分割網路先找出屬於這個人的像素，好的網路也會包含影子。生成模型再填補空洞，使其與周圍相符。以遮罩 $M$（空洞內為 1）、原圖 $x$ 與生成內容 $\hat x$ 表示，結果為</p>
+<div class="eq">$$x'=(1-M)\odot x+M\odot\hat x$$</div>
+<p class="en">The formula contains a promise: outside the mask nothing changes. Many editing models work in a compressed latent space and return a completely new picture, so the promise holds only if the original pixels are put back at the end. Extending a picture (<b>outpainting</b>) is the same formula with a mask around the picture. How a diffusion model keeps the known part during sampling is explained in <a href="09-3d-visual-effects.html">Chapter 9</a>.</p>
+<p class="zh">這條公式包含一項承諾：遮罩以外的部分不變。許多編輯模型在壓縮的潛在空間中運作，輸出的是一張全新的影像，因此只有最後把原始像素貼回去，承諾才成立。延伸畫面（<b>outpainting</b>）是同一條公式，只是遮罩位於影像周圍。擴散模型如何在取樣過程中保留已知部分，請見<a href="09-3d-visual-effects.html">第 9 章</a>。</p>
+<figure class="fig" id="fig-edit"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 300 194" role="img" aria-label="Erasing: a mask inside the picture is filled" data-zh-aria-label="消除：填補影像內部的遮罩">
+<rect class="f-panel2 box" x="20" y="20" width="260" height="120"/><path class="ln-dim" d="M40 20L40 140"/><path class="ln-dim" d="M60 20L60 140"/><path class="ln-dim" d="M80 20L80 140"/><path class="ln-dim" d="M100 20L100 140"/><path class="ln-dim" d="M120 20L120 140"/><path class="ln-dim" d="M140 20L140 140"/><path class="ln-dim" d="M160 20L160 140"/><path class="ln-dim" d="M180 20L180 140"/><path class="ln-dim" d="M200 20L200 140"/><path class="ln-dim" d="M220 20L220 140"/><path class="ln-dim" d="M240 20L240 140"/><path class="ln-dim" d="M260 20L260 140"/><path class="s-2 box" d="M110 60H190V120H110Z"/><text x="150" y="95" class="en t-mid t-b">mask M</text><text x="150" y="95" class="zh t-mid t-b">遮罩 M</text><text x="150" y="162" class="en t-mid t-1">kept: pixels outside M</text><text x="150" y="162" class="zh t-mid t-1">保留：M 以外的像素</text><text x="150" y="182" class="en t-mid t-2">generated: only inside M</text><text x="150" y="182" class="zh t-mid t-2">生成：只在 M 之內</text>
+</svg>
+<p class="en"><b>Erase.</b> The hole is surrounded by evidence on all sides.</p>
+<p class="zh"><b>消除。</b>空洞的四周都有線索。</p></div>
+<div><svg viewBox="0 0 300 194" role="img" aria-label="Extending: new areas left and right of the picture" data-zh-aria-label="延伸：在影像左右加入新的區域">
+<rect class="s-2 box" x="20" y="20" width="260" height="120"/><rect class="f-panel2 box" x="90" y="20" width="120" height="120"/><path class="ln-dim" d="M110 20L110 140"/><path class="ln-dim" d="M130 20L130 140"/><path class="ln-dim" d="M150 20L150 140"/><path class="ln-dim" d="M170 20L170 140"/><path class="ln-dim" d="M190 20L190 140"/><text x="150" y="85" class="en t-mid t-b t-halo">original</text><text x="150" y="85" class="zh t-mid t-b t-halo">原圖</text><text x="55" y="85" class="en t-mid t-2 t-b">new</text><text x="55" y="85" class="zh t-mid t-2 t-b">新增</text><text x="245" y="85" class="en t-mid t-2 t-b">new</text><text x="245" y="85" class="zh t-mid t-2 t-b">新增</text><text x="150" y="162" class="en t-mid t-1">evidence only at the border</text><text x="150" y="162" class="zh t-mid t-1">只有邊界提供線索</text><text x="150" y="182" class="en t-mid t-2">further out, only the prior</text><text x="150" y="182" class="zh t-mid t-2">更遠處只剩先驗</text>
+</svg>
+<p class="en"><b>Extend.</b> Evidence lies on one side only, and it gets weaker with distance.</p>
+<p class="zh"><b>延伸。</b>線索只在一側，而且距離愈遠愈弱。</p></div>
+</div><figcaption><span class="en">The same operation with different support from the measurements.</span><span class="zh">同一種運算，但得到的量測支持程度不同。</span></figcaption></figure>
+<p class="en">Restyling and editing by instruction (“make it evening”) go further, because every pixel may change. The user asked for this, so it is not deception by the camera. It can still deceive the next person who sees the picture.</p>
+<p class="zh">風格轉換與以文字指示編輯（「改成傍晚」）走得更遠，因為每個像素都可能改變。這是使用者要求的，所以不是相機在欺騙；但它仍可能欺騙下一個看到照片的人。</p>
+</section>
+
+<section id="placement" data-slides="34,49,50">
+<h2><span class="en">What it costs, and where it runs</span><span class="zh">成本與執行位置</span></h2>
+<p class="en">Start with the most distant computer. A server can hold a model that no phone could store, but the picture has to get there. A photograph of 4 MB over a connection of 20 megabits per second takes $4\cdot8/20=1.6$ s for the upload alone. That is acceptable for an edit in the album. For a live picture with 60 frames per second it is about a hundred frames too late, whatever the server can do.</p>
+<p class="zh">先看距離最遠的電腦。伺服器能容納手機放不下的模型，但影像得先送到那裡。一張 4 MB 的照片以每秒 20 百萬位元的連線上傳，光是上傳就要 $4\cdot8/20=1.6$ 秒。對相簿中的編輯來說可以接受；對每秒 60 張的即時畫面來說，則晚了大約一百張，無論伺服器有多快。</p>
+<p class="en">Inside the phone the choice is between efficiency and freedom. The ISP is a circuit built for its task. It processes the pixels of every stream with little energy, but its steps are decided when the chip is designed, and software can only set their parameters. A neural processor (NPU) is built for one kind of arithmetic, multiplying and adding large blocks of numbers with few bits. It suits the learned steps of this chapter as long as the memory delivers the numbers fast enough and the network uses operations that the circuit knows. A graphics processor (GPU) runs arbitrary small programs on many pixels at once, for example the warp of the stabilisation, and pays for this freedom with more energy. The ordinary processor cores (CPU) do what consists of decisions and not of pixels: running the 3A controllers, starting the other units, signing the file.</p>
+<p class="zh">在手機內部，則要在效率與彈性之間取捨。ISP 是為特定工作打造的電路，能以很少的能量處理每個串流的像素，但步驟在晶片設計時就已決定，軟體只能設定參數。神經處理器（NPU）專為一種運算打造：以低位元數對大批數值做乘法與加法。只要記憶體供應得夠快，而且網路使用的運算是電路所支援的，它就很適合本章的學習式步驟。圖形處理器（GPU）能同時對許多像素執行任意的小程式，例如影像穩定所需的變形，彈性的代價是耗能較高。一般的處理器核心（CPU）負責以判斷為主、而非以像素為主的工作：執行 3A 控制、啟動其他單元、為檔案簽章。</p>
+<h3><span class="en">Example: diffusion on a whole photograph</span><span class="zh">例子：在整張照片上執行擴散模型</span></h3>
+<p class="en">Most diffusion networks work on small pictures. A 4000 × 3000 photograph is therefore cut into tiles of 512 × 512, which overlap by 64 pixels to hide the seams. The step is $512-64=448$, so the number of tiles is</p>
+<p class="zh">多數擴散網路處理的是小圖。因此 4000 × 3000 的照片要切成 512 × 512 的區塊，彼此重疊 64 像素以隱藏接縫。步距為 $512-64=448$，區塊數為</p>
+<div class="eq">$$\left(\left\lceil\frac{4000-512}{448}\right\rceil+1\right)\left(\left\lceil\frac{3000-512}{448}\right\rceil+1\right)=9\times7=63$$</div>
+<p class="en">Wu et al. (2024) report 0.11 s for their one-step super-resolution network on one 512 × 512 picture on a data-centre GPU (A100), against 4.3 s and 11.5 s for two methods with 50 and 200 steps. Multiply: 63 tiles one after another would take 6.9 s. This is our extrapolation for that data-centre GPU; it is not a measurement, and it is not the time of a phone, whose chip is far weaker. A phone needs a much smaller network. This explains the direction of research: fewer steps, smaller networks, fewer bits, and running only on the regions that need it. For video the budget is 16.7 to 33 ms for a whole frame.</p>
+<p class="zh">Wu et al.（2024）指出，他們的單步超解析度網路在資料中心等級的 GPU（A100）上處理一張 512 × 512 影像需 0.11 秒；另外兩種需要 50 步與 200 步的方法則為 4.3 秒與 11.5 秒。相乘可得：63 個區塊逐一處理約需 6.9 秒。這是本章針對該資料中心 GPU 所做的外推，不是實測值，更不是手機的時間；手機晶片弱得多，必須使用小得多的網路。這說明了研究的方向：更少的步數、更小的網路、更低的位元數，以及只處理有需要的區域。影片的預算則是整張影像只有 16.7 到 33 ms。</p>
+<p class="en">Speed is not the only reason to stay on the device. A photograph shows faces, homes and habits, and what never leaves the phone cannot be stored by anyone else. If a task does need a large model, the server can at least be built so that it keeps nothing. Apple’s Private Cloud Compute (2024) is one public design with this aim. According to its description, requests are processed without being stored, and outsiders can inspect the software. Quantisation and memory limits on the device are treated in <a href="08-industry-intelligence.html">Chapter 8</a>.</p>
+<p class="zh">留在裝置端的理由不只是速度。照片透露了人臉、住家與生活習慣，從未離開手機的內容，別人就無法儲存。若工作確實需要大型模型，至少可以把伺服器設計成什麼都不保留。Apple 的 Private Cloud Compute（2024）是以此為目標的一個公開設計。依其說明，系統處理請求而不儲存，並讓外部人員檢查軟體。裝置端的量化與記憶體限制請見<a href="08-industry-intelligence.html">第 8 章</a>。</p>
+</section>
+
+<section id="provenance" data-slides="51-55">
+<h2><span class="en">Measured, inferred or invented: a test, and a record</span><span class="zh">量測、推論或虛構：一個檢驗與一份紀錄</span></h2>
+<p class="en">The question of this chapter can be turned into a test. Keep the recorded numbers fixed and ask which other pictures would explain them just as well. If the alternatives differ only by noise, the detail was <b>measured</b>. If one mild assumption about pictures in general excludes them, for example that neighbouring pixels are similar, it was <b>inferred</b>. If clearly different pictures remain and a model has picked one of them, it was <b>invented</b>. Cover the middle column and answer it yourself first.</p>
+<p class="zh">本章的問題可以變成一個檢驗。固定記錄到的數值，再問還有哪些影像也能同樣解釋這些數值。如果其他可能只差在雜訊，這個細節就是<b>量測</b>到的。如果靠一個關於影像的溫和假設就能排除其他可能，例如相鄰像素通常相似，它就是<b>推論</b>出來的。如果仍有明顯不同的影像，而模型挑了其中一張，它就是<b>虛構</b>的。請先遮住中間一欄，自己回答看看。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Detail in the picture</span><span class="zh">影像中的細節</span></th><th scope="col"><span class="en">What else would fit the recorded numbers?</span><span class="zh">還有什麼也符合記錄到的數值？</span></th><th scope="col"><span class="en">Verdict</span><span class="zh">判斷</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Bricks in a wall, from eight merged frames</span><span class="zh">八張合併影像中的磚牆紋理</span></th><td><span class="en">The same bricks with slightly different grain</span><span class="zh">同樣的磚塊，只是雜訊顆粒稍有不同</span></td><td><span class="en">Measured</span><span class="zh">量測</span></td></tr>
+<tr><th scope="row"><span class="en">Colour of a red pixel after demosaicing, inside a smooth area</span><span class="zh">平滑區域內，解馬賽克後紅色像素的完整顏色</span></th><td><span class="en">A tiny coloured dot exactly on this pixel, which is unlikely</span><span class="zh">恰好落在這個像素上的微小色點，但不太可能</span></td><td><span class="en">Inferred</span><span class="zh">推論</span></td></tr>
+<tr><th scope="row"><span class="en">Outline of a person against a computed blur</span><span class="zh">計算出的模糊背景前，人物的輪廓</span></th><td><span class="en">An outline that runs a few pixels further out, through the hair</span><span class="zh">往外幾個像素、穿過頭髮的另一條輪廓</span></td><td><span class="en">Inferred, with errors at fine structures</span><span class="zh">推論，在細小結構處會出錯</span></td></tr>
+<tr><th scope="row"><span class="en">Letters on a distant sign, sharpened by a generative model</span><span class="zh">遠方招牌上由生成模型變清晰的字母</span></th><td><span class="en">Other letters of similar shape, as in the demo above</span><span class="zh">形狀相近的其他字母，如前面的互動圖所示</span></td><td><span class="en">Invented, unless enough pixels exclude the others</span><span class="zh">虛構，除非有足夠的像素排除其他字母</span></td></tr>
+<tr><th scope="row"><span class="en">Pavement where a parked car was erased</span><span class="zh">消除停放車輛後露出的路面</span></th><td><span class="en">Any pavement at all: the numbers recorded there describe the car</span><span class="zh">任何路面都可以：那裡記錄到的數值描述的是車子</span></td><td><span class="en">Invented</span><span class="zh">虛構</span></td></tr>
+</tbody></table></div>
+<p class="en">The verdict belongs to a detail and not to a whole picture or a product: one photograph can contain all three kinds. How serious an invention is depends on who relies on it. A pavement seldom matters; a letter on a sign can decide a dispute, and a sharp letter gives no hint that it was a guess.</p>
+<p class="zh">判斷的對象是細節，不是整張影像或某項產品：同一張照片可以同時包含這三種。虛構有多嚴重，則取決於誰會依據它行事。路面很少有影響；招牌上的一個字母卻可能左右一場爭執，而清晰的字母不會透露它只是猜測。</p>
+<h3><span class="en">Provenance</span><span class="zh">內容來源</span></h3>
+<p class="en">How can a file say what happened to it? The open standard of the Coalition for Content Provenance and Authenticity (<b>C2PA</b>) attaches a signed record to the file, called <b>Content Credentials</b>. It can state which device or program made the picture, which edits followed, and whether AI was involved. The record contains a hash of the content and a digital signature. Software that checks them notices if the picture or the record was changed after signing. (Some accompanying data, such as the time in the EXIF fields, may be left out of the hash; the specification requires that such parts are not attributed to the signer.) A camera can sign at capture with a key kept in secure hardware; Google describes this for its phones (2025).</p>
+<p class="zh">檔案如何說明自己經歷過什麼？內容來源與真實性聯盟（Coalition for Content Provenance and Authenticity，<b>C2PA</b>）的開放標準，為檔案附上一份經過簽章的紀錄，稱為<b>內容憑證</b>（Content Credentials）。紀錄可以說明影像由哪個裝置或程式產生、之後做過哪些編輯，以及是否使用 AI。其中包含內容的雜湊值與數位簽章，檢查軟體因此能發現影像或紀錄在簽章後是否被更動。（部分附帶資料，例如 EXIF 欄位中的時間，可以不納入雜湊計算；規格要求不得將這些部分視為簽署者的陳述。）相機可以在拍攝當下，用存放在安全硬體中的金鑰簽章；Google 說明其手機採用了這種作法（2025）。</p>
+<div class="warn">
+<h4><span class="en">What a valid signature does not say</span><span class="zh">有效的簽章沒有說的事</span></h4>
+<p class="en">It says that the holder of a certain key signed the record, and that the signed content has not changed since. The entries of the record are statements by the signer: the check confirms that they are unaltered and not that they are correct, so you still have to trust the signer. It says nothing about whether the scene was staged. An edit made with a program that does not write records leaves no entry; the check then fails, but it cannot say what was changed. The record can also be stripped from the file, so a missing record proves nothing. If only AI pictures are labelled, people may conclude that every picture without a label is authentic; it is better to give all pictures a history.</p>
+<p class="zh">它說明某把金鑰的持有者簽了這份紀錄，以及簽章的內容此後沒有更動。紀錄中的各項內容是簽署者的陳述：檢查只能確認它們未遭竄改，不能確認它們正確，因此仍須信任簽署者。它也沒有說明場景是否為擺拍。若使用不寫入紀錄的程式編輯，就不會留下這一筆；檢查會失敗，但無法說明改了什麼。紀錄還可能從檔案中移除，因此沒有紀錄不代表什麼。如果只標示 AI 影像，人們可能會以為沒有標示的影像都是真的；較好的作法是讓所有影像都帶有來歷。</p>
+</div>
+<h3><span class="en">Questions for research</span><span class="zh">值得研究的問題</span></h3>
+<ul>
+<li><span class="en"><b>Can the picture show its own doubt?</b> Draw several samples from the prior instead of one. Where they disagree, the detail is invented, and the camera could mark or soften that region. The demo above does this with bars; for photographs it costs many times the computation.</span><span class="zh"><b>影像能否顯示自己的不確定？</b>從先驗抽取好幾個樣本，而不是一個。樣本不一致的地方就是虛構的細節，相機可以標示或柔化該區域。前面的互動圖以長條做到這一點；對照片而言，計算量則是好幾倍。</span></li>
+<li><span class="en"><b>How should invention be scored?</b> An average over pixels does not notice a changed digit. Tests that read the text or recognise the person before and after processing do.</span><span class="zh"><b>虛構該如何評分？</b>對像素取平均，察覺不到一個數字被改掉。在處理前後讀取文字或辨識人物的測試，就能發現。</span></li>
+<li><span class="en"><b>How can video stay the same scene?</b> If each frame draws its own sample, the invented detail changes from frame to frame. The choice has to be made once and carried along, within the time of a frame.</span><span class="zh"><b>影片如何維持同一個場景？</b>如果每張影像各自抽取樣本，虛構的細節就會張張不同。選擇必須只做一次並一路沿用，而且要在一張影像的時間內完成。</span></li>
+<li><span class="en"><b>Where do the training pictures come from?</b> A pair of noisy and clean RAW pictures is valid for one sensor only, and pictures of people need their consent. Simulating the camera from its noise model avoids both problems, as far as the simulation is right.</span><span class="zh"><b>訓練影像從何而來？</b>一組帶雜訊與乾淨的 RAW 影像只適用於一種感測器，拍攝人物則需要當事人同意。依雜訊模型模擬相機可以避開這兩個問題，前提是模擬夠準確。</span></li>
+</ul>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: planning a night shot</span><span class="zh">手算例題：規劃一張夜景照片</span></h2>
+<p class="en">A 12-megapixel phone camera sees a dark street. In 1/15 s a mid-grey pixel collects $S=16$ electrons. The read noise is $\sigma_r=2$ electrons. The hand moves the picture by 30 pixels per second. Compare one frame, a burst of 8 frames of 1/15 s, and one exposure of 8/15 s.</p>
+<p class="zh">一台 1200 萬像素的手機相機對著昏暗的街道。在 1/15 秒內，中灰像素收集到 $S=16$ 個電子，讀出雜訊為 $\sigma_r=2$ 個電子，手的晃動使畫面每秒移動 30 像素。請比較單張、8 張 1/15 秒的連拍，以及一次 8/15 秒的曝光。</p>
+<ol class="algo">
+<li><p class="en">One frame.</p>
+<p class="zh">單張。</p>
+<div class="eq">$$\mathrm{SNR}_1=\frac{16}{\sqrt{16+2^2}}=3.58$$</div>
+</li>
+<li><p class="en">The burst: eight times the signal, eight times the shot variance, eight readouts.</p>
+<p class="zh">連拍：訊號為八倍，散粒變異數為八倍，讀出八次。</p>
+<div class="eq">$$\mathrm{SNR}_8=\frac{128}{\sqrt{128+8\cdot4}}=10.1=\sqrt8\cdot3.58$$</div>
+</li>
+<li><p class="en">The long exposure (index L) is read once.</p>
+<p class="zh">長曝光（下標 L）只讀出一次。</p>
+<div class="eq">$$\mathrm{SNR}_{L}=\frac{128}{\sqrt{128+4}}=11.1$$</div>
+</li>
+<li><p class="en">Motion. In 1/15 s the picture moves $30/15=2$ pixels, in 8/15 s it moves 16 pixels. The burst can be aligned, so its blur stays at 2 pixels.</p>
+<p class="zh">晃動。1/15 秒內畫面移動 $30/15=2$ 像素，8/15 秒則移動 16 像素。連拍可以對齊，因此模糊維持在 2 像素。</p>
+</li>
+<li><p class="en">Memory. A frame of 10-bit RAW has $12\cdot10^6\cdot10/8=15$ MB, the burst 120 MB. If merging may take 0.5 s and reads every frame once, the traffic is 240 MB/s. A network that reads all data ten times needs 2.4 GB/s.</p>
+<p class="zh">記憶體。一張 10 位元 RAW 為 $12\cdot10^6\cdot10/8=15$ MB，連拍共 120 MB。若合併須在 0.5 秒內完成，且每張只讀一次，流量為 240 MB/s；若網路要把所有資料讀十次，則需 2.4 GB/s。</p>
+</li>
+<li><p class="en">Zoom 4× on top. The crop leaves $0.75$ million measured numbers per frame, 6 million in the burst, for 36 million output values: 6 outputs per measurement instead of 48. This is the best case, because the shifts are random and not every frame adds something new.</p>
+<p class="zh">再加上 4 倍變焦。裁切後每張剩下 $75$ 萬個量測值，連拍共 600 萬個，而輸出有 3600 萬個數值：每個量測值對應 6 個輸出，而不是 48 個。這是最理想的情況，因為位移是隨機的，並非每張都帶來新的資訊。</p>
+</li>
+</ol>
+<p class="en">The burst gives up 9% of the SNR of the long exposure and has an eighth of its blur. In a scene four times darker, $S=4$, the same steps give 4.0 for the burst and 5.3 for the long exposure. Now a quarter is lost, and it pays to use fewer, longer frames.</p>
+<p class="zh">連拍的 SNR 比長曝光低 9%，模糊卻只有八分之一。若場景再暗四倍，$S=4$，同樣的步驟得到連拍 4.0、長曝光 5.3。此時損失達四分之一，較少但較長的影像才划算。</p>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">You photograph a friend from 1 m at 24 mm, and the nose looks too large. You stay where you are and switch to 72 mm. What happens?</p>
+<p class="zh">你在 1 m 處用 24 mm 拍朋友，鼻子看起來太大。你站在原地改用 72 mm。結果如何？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The nose looks normal, because long lenses flatten faces.</span><span class="zh">鼻子看起來正常，因為長焦鏡頭會壓平臉部。</span></div><div class="why"><span class="en">Flat-looking portraits come from standing farther away, which a long lens invites you to do.</span><span class="zh">看起來較平的人像來自站得較遠，長焦鏡頭只是讓你這麼做。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The face is three times larger and has the same proportions.</span><span class="zh">臉放大三倍，比例不變。</span></div><div class="why"><span class="en">The focal length cancels in the ratio of two image sizes.</span><span class="zh">計算兩個成像大小的比值時，焦距會消去。</span></div></li>
+<li><div class="opt"><span class="en">The nose looks even larger relative to the ears.</span><span class="zh">相對於耳朵，鼻子顯得更大。</span></div><div class="why"><span class="en">That would need a shorter distance to the face.</span><span class="zh">那需要更靠近臉部。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">Each pixel collects 4 electrons per frame, and the read noise is 2 electrons. What is the SNR after merging 8 aligned frames?</p>
+<p class="zh">每張每像素收集 4 個電子，讀出雜訊為 2 個電子。合併 8 張已對齊的影像後，SNR 是多少？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">1.4</span><span class="zh">1.4</span></div><div class="why"><span class="en">That is one frame: 4 / √(4 + 4).</span><span class="zh">那是單張的值：4 / √(4 + 4)。</span></div></li>
+<li><div class="opt"><span class="en">5.7</span><span class="zh">5.7</span></div><div class="why"><span class="en">That is √32, which forgets the read noise.</span><span class="zh">那是 √32，忽略了讀出雜訊。</span></div></li>
+<li><div class="opt"><span class="en">5.3</span><span class="zh">5.3</span></div><div class="why"><span class="en">That is one long exposure with a single readout: 32 / √(32 + 4).</span><span class="zh">那是只讀出一次的長曝光：32 / √(32 + 4)。</span></div></li>
+<li data-correct><div class="opt"><span class="en">4.0</span><span class="zh">4.0</span></div><div class="why"><span class="en">32 / √(32 + 8 · 4) = 32 / 8.</span><span class="zh">32 / √(32 + 8 · 4) = 32 / 8。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">An exposure controller acts with a delay of 3 frames and corrects 50% of the error per frame. What will it do after the light changes?</p>
+<p class="zh">曝光控制器有 3 張的延遲，每張修正 50% 的誤差。光線改變後會如何？</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">It oscillates with growing amplitude.</span><span class="zh">以愈來愈大的幅度振盪。</span></div><div class="why"><span class="en">The limit for three frames is 2 sin(π/14) = 0.445, and 0.5 lies above it.</span><span class="zh">延遲三張時的極限為 2 sin(π/14) = 0.445，0.5 已超過。</span></div></li>
+<li><div class="opt"><span class="en">It overshoots a few times and settles.</span><span class="zh">過衝幾次後穩定。</span></div><div class="why"><span class="en">That happens between 0.105 and 0.445.</span><span class="zh">那發生在增益 0.105 到 0.445 之間。</span></div></li>
+<li><div class="opt"><span class="en">It halves the error in each frame.</span><span class="zh">每張都讓誤差減半。</span></div><div class="why"><span class="en">That is the behaviour without delay.</span><span class="zh">那是沒有延遲時的行為。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q"><p class="en">A meadow fills the picture on an overcast day. Grey-world white balance is applied. What is the result?</p>
+<p class="zh">陰天時，草地占滿整個畫面，並套用灰世界白平衡。結果如何？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The meadow becomes a more vivid green.</span><span class="zh">草地變得更鮮綠。</span></div><div class="why"><span class="en">Green is divided down, not raised.</span><span class="zh">綠色會被壓低，而不是提高。</span></div></li>
+<li><div class="opt"><span class="en">Correct colours, because the light is neutral.</span><span class="zh">顏色正確，因為光源是中性的。</span></div><div class="why"><span class="en">The method does not see the light. It sees only the average of the picture.</span><span class="zh">這個方法看不到光源，只看得到影像的平均。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The meadow turns greyish and neutral objects turn purple.</span><span class="zh">草地變得灰灰的，中性的物體則偏紫。</span></div><div class="why"><span class="en">The green of the grass is taken for the light, so red and blue are raised.</span><span class="zh">草的綠色被當成光的顏色，因此紅與藍被提高。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">From a moving train, posts lean in your photographs. You shorten the exposure from 1/100 s to 1/1000 s. What changes?</p>
+<p class="zh">從行駛的火車上拍照，直柱是傾斜的。你把曝光時間從 1/100 秒縮短為 1/1000 秒。什麼會改變？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The posts lean ten times less.</span><span class="zh">傾斜減為十分之一。</span></div><div class="why"><span class="en">The lean depends on the readout time of the sensor.</span><span class="zh">傾斜取決於感測器的讀出時間。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The posts have sharper edges and lean as before.</span><span class="zh">直柱的邊緣更清晰，傾斜程度不變。</span></div><div class="why"><span class="en">Exposure time controls the blur in each row, readout time the delay between rows.</span><span class="zh">曝光時間決定每一列的模糊，讀出時間決定各列之間的延遲。</span></div></li>
+<li><div class="opt"><span class="en">Nothing, because both effects come from the readout.</span><span class="zh">沒有改變，因為兩種現象都來自讀出過程。</span></div><div class="why"><span class="en">Blur does come from the exposure time.</span><span class="zh">模糊確實來自曝光時間。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6" data-multi>
+<div class="quiz-q"><p class="en">Which of these can add <b>measured</b> detail to a single digitally zoomed frame? Several answers are right.</p>
+<p class="zh">下列哪些能為單張數位變焦影像增加<b>量測到的</b>細節？答案不只一個。</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">A burst with small shifts from hand shake.</span><span class="zh">帶有手震小位移的連拍。</span></div><div class="why"><span class="en">Shifted samples separate fine patterns from their aliases, within the limits of lens and pixel.</span><span class="zh">有位移的取樣能在鏡頭與像素的極限內，把細紋理與混疊區分開來。</span></div></li>
+<li><div class="opt"><span class="en">Lanczos interpolation.</span><span class="zh">Lanczos 內插。</span></div><div class="why"><span class="en">It only combines numbers that are already there.</span><span class="zh">它只是組合已有的數值。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Switching to the telephoto camera.</span><span class="zh">改用望遠相機。</span></div><div class="why"><span class="en">More pixels fall on the same object.</span><span class="zh">同一物體會落在更多像素上。</span></div></li>
+<li><div class="opt"><span class="en">A diffusion model trained on ten times more photographs.</span><span class="zh">以十倍照片訓練的擴散模型。</span></div><div class="why"><span class="en">The prior improves, but nothing more is known about this scene.</span><span class="zh">先驗變好了，但對這個場景並沒有知道更多。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">A restored number plate, reduced to the size of the original crop, matches it exactly. What follows?</p>
+<p class="zh">修復後的車牌縮小到原本裁切影像的大小時，與原圖完全相符。由此可以推論什麼？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The characters are correct.</span><span class="zh">字元是正確的。</span></div><div class="why"><span class="en">Other characters can lead to the same few pixels.</span><span class="zh">其他字元也可能產生相同的少數像素。</span></div></li>
+<li><div class="opt"><span class="en">The model did not use a prior.</span><span class="zh">模型沒有使用先驗。</span></div><div class="why"><span class="en">A prior chooses among the pictures that match.</span><span class="zh">先驗正是用來在相符的影像中做選擇。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The result is one of possibly many pictures that fit the measurement.</span><span class="zh">結果是符合量測的眾多可能影像之一。</span></div><div class="why"><span class="en">Consistency is necessary, but it does not single out the truth.</span><span class="zh">一致性是必要條件，但無法從中指出真相。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">A photograph carries valid Content Credentials from a camera. What do you know?</p>
+<p class="zh">一張照片帶有相機所簽的有效內容憑證。你能知道什麼？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The scene really happened as shown.</span><span class="zh">場景確實如畫面所示發生過。</span></div><div class="why"><span class="en">A staged scene or a photographed screen can be signed as well.</span><span class="zh">擺拍的場景或翻拍的螢幕同樣可以簽章。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Whose key signed the recorded history, and that the signed picture and record were not altered afterwards.</span><span class="zh">是誰的金鑰簽署了這份歷程紀錄，以及簽章後的影像與紀錄沒有被更動。</span></div><div class="why"><span class="en">This is what a hash and a signature can establish.</span><span class="zh">這就是雜湊值與簽章所能確立的事。</span></div></li>
+<li><div class="opt"><span class="en">No AI was used.</span><span class="zh">沒有使用 AI。</span></div><div class="why"><span class="en">The record may state that AI was used. It is a history, not a seal of purity.</span><span class="zh">紀錄可能載明使用了 AI。它是一份歷程，不是純淨的保證。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q9">
+<div class="quiz-q"><p class="en">You have the RAW file. Which mistake can be corrected without inventing anything?</p>
+<p class="zh">你手上有 RAW 檔。哪一種失誤可以在不虛構任何內容的情況下修正？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The focus was on the background.</span><span class="zh">焦點落在背景上。</span></div><div class="why"><span class="en">The fine detail of the subject did not reach the sensor.</span><span class="zh">主體的細節沒有到達感測器。</span></div></li>
+<li><div class="opt"><span class="en">The sky is clipped.</span><span class="zh">天空過曝。</span></div><div class="why"><span class="en">Clipped pixels all have the same value, and the differences are lost.</span><span class="zh">過曝的像素數值都相同，差異已經消失。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The white balance was set for lamplight, but the scene was in daylight.</span><span class="zh">白平衡設定為燈光，但場景是日光。</span></div><div class="why"><span class="en">White balance only multiplies the recorded RAW values, which are unchanged.</span><span class="zh">白平衡只是把記錄到的 RAW 數值乘上倍率，而原始數值並未改變。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary" data-slides="56">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">A camera records one noisy number per pixel. Two of three colour values and the colour of the light are estimated.</span><span class="zh">相機每個像素只記錄一個帶雜訊的數值。三個顏色值中的兩個，以及光源的顏色，都是估計的。</span></li>
+<li><span class="en">Position sets the perspective, focal length sets the crop, and the aperture sets light ($\propto1/N^2$) and depth of field.</span><span class="zh">位置決定透視，焦距決定裁切範圍，光圈決定光量（$\propto1/N^2$）與景深。</span></li>
+<li><span class="en">Light is random: $\mathrm{SNR}=\sqrt S$. Merging $n$ frames gains $\sqrt n$, minus the price of $n$ readouts, provided that the frames can be aligned.</span><span class="zh">光是隨機的：$\mathrm{SNR}=\sqrt S$。合併 $n$ 張可提高 $\sqrt n$ 倍，但要付出讀出 $n$ 次的代價，而且各張必須能夠對齊。</span></li>
+<li><span class="en">Exposure, focus and white balance are decided from past frames. Delay limits how fast the exposure loop may react.</span><span class="zh">曝光、對焦與白平衡都依據過去的影像決定。延遲限制了曝光迴路的反應速度。</span></li>
+<li><span class="en">Rows are read one after another, so motion bends shapes. Time per frame, energy and memory traffic decide which methods can be used.</span><span class="zh">各列依序讀出，因此移動會使形狀變形。每張的時間、能量與記憶體流量決定哪些方法可用。</span></li>
+<li><span class="en">Detail beyond one frame comes from more measurements or from a prior. A generative model returns one plausible picture, which is sharp whether or not it is right.</span><span class="zh">超出單張影像的細節，不是來自更多的量測，就是來自先驗。生成模型給出一張合理的影像，無論對錯都很清晰。</span></li>
+<li><span class="en">A detail is measured, inferred or invented, depending on what else would fit the recorded numbers. A signed provenance record shows who states the history of a file; it does not prove that the picture is true.</span><span class="zh">細節是量測、推論還是虛構，取決於還有什麼也符合記錄到的數值。經過簽章的內容來源紀錄說明是誰陳述了檔案的歷程，並不能證明畫面屬實。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Image signal processor (ISP)</th><td data-bi lang="zh-Hant">影像訊號處理器</td><td><span class="en">Hardware that turns RAW into a picture.</span><span class="zh">把 RAW 變成影像的硬體。</span></td></tr>
+<tr><th scope="row" data-bi>RAW</th><td data-bi lang="zh-Hant">RAW 影像</td><td><span class="en">The numbers read from the sensor, one per pixel.</span><span class="zh">從感測器讀出的數值，每像素一個。</span></td></tr>
+<tr><th scope="row" data-bi>Bayer mosaic</th><td data-bi lang="zh-Hant">Bayer 馬賽克</td><td><span class="en">Repeating pattern of red, green and blue filters.</span><span class="zh">紅、綠、藍濾光片重複排列的圖樣。</span></td></tr>
+<tr><th scope="row" data-bi>Demosaicing</th><td data-bi lang="zh-Hant">解馬賽克</td><td><span class="en">Estimating the two colours that a pixel did not measure.</span><span class="zh">估計像素沒有量測到的兩種顏色。</span></td></tr>
+<tr><th scope="row" data-bi>False colour</th><td data-bi lang="zh-Hant">假色</td><td><span class="en">Colour errors where detail is finer than the mosaic.</span><span class="zh">紋理比馬賽克更細時出現的顏色錯誤。</span></td></tr>
+<tr><th scope="row" data-bi>Shot noise</th><td data-bi lang="zh-Hant">散粒雜訊</td><td><span class="en">Random variation of the number of photons.</span><span class="zh">光子數目的隨機變動。</span></td></tr>
+<tr><th scope="row" data-bi>Read noise</th><td data-bi lang="zh-Hant">讀出雜訊</td><td><span class="en">Random error added when a pixel is read.</span><span class="zh">讀取像素時加入的隨機誤差。</span></td></tr>
+<tr><th scope="row" data-bi>Signal-to-noise ratio (SNR)</th><td data-bi lang="zh-Hant">訊雜比</td><td><span class="en">Signal divided by the standard deviation of the noise.</span><span class="zh">訊號除以雜訊的標準差。</span></td></tr>
+<tr><th scope="row" data-bi>Full-well capacity</th><td data-bi lang="zh-Hant">滿井容量</td><td><span class="en">Largest number of electrons a pixel can hold.</span><span class="zh">像素能容納的最大電子數。</span></td></tr>
+<tr><th scope="row" data-bi>Dynamic range</th><td data-bi lang="zh-Hant">動態範圍</td><td><span class="en">Ratio of the largest to the smallest usable signal.</span><span class="zh">可用的最大與最小訊號之比。</span></td></tr>
+<tr><th scope="row" data-bi>Stop</th><td data-bi lang="zh-Hant">級</td><td><span class="en">A factor of 2 in light.</span><span class="zh">光量相差 2 倍。</span></td></tr>
+<tr><th scope="row" data-bi>f-number</th><td data-bi lang="zh-Hant">光圈值</td><td><span class="en">Focal length divided by the diameter of the aperture.</span><span class="zh">焦距除以光圈直徑。</span></td></tr>
+<tr><th scope="row" data-bi>Depth of field</th><td data-bi lang="zh-Hant">景深</td><td><span class="en">Range of distances that look sharp.</span><span class="zh">看起來清晰的距離範圍。</span></td></tr>
+<tr><th scope="row" data-bi>Burst</th><td data-bi lang="zh-Hant">連拍</td><td><span class="en">Several frames taken in quick succession.</span><span class="zh">快速連續拍攝的數張影像。</span></td></tr>
+<tr><th scope="row" data-bi>Ghost</th><td data-bi lang="zh-Hant">鬼影</td><td><span class="en">Trace of a moving object after merging.</span><span class="zh">合併後移動物體留下的殘影。</span></td></tr>
+<tr><th scope="row" data-bi>Tone mapping</th><td data-bi lang="zh-Hant">色調映射</td><td><span class="en">Compressing a large range of light for a display.</span><span class="zh">壓縮很大的光量範圍以配合顯示器。</span></td></tr>
+<tr><th scope="row" data-bi>3A</th><td data-bi lang="zh-Hant">3A 控制</td><td><span class="en">Auto exposure, auto focus and auto white balance.</span><span class="zh">自動曝光、自動對焦與自動白平衡。</span></td></tr>
+<tr><th scope="row" data-bi>Grey world</th><td data-bi lang="zh-Hant">灰世界假設</td><td><span class="en">Assumption that the average colour of a scene is neutral.</span><span class="zh">假設場景的平均顏色為中性。</span></td></tr>
+<tr><th scope="row" data-bi>Phase detection</th><td data-bi lang="zh-Hant">相位偵測</td><td><span class="en">Measuring focus from the shift between two views through one lens.</span><span class="zh">由同一鏡頭兩側視角的位移量測對焦狀態。</span></td></tr>
+<tr><th scope="row" data-bi>Zero shutter lag</th><td data-bi lang="zh-Hant">零快門延遲</td><td><span class="en">Making the photo from frames buffered before the press.</span><span class="zh">用按下快門前已緩衝的影像合成照片。</span></td></tr>
+<tr><th scope="row" data-bi>Rolling shutter</th><td data-bi lang="zh-Hant">捲簾快門</td><td><span class="en">Exposing and reading the rows one after another.</span><span class="zh">逐列依序曝光與讀出。</span></td></tr>
+<tr><th scope="row" data-bi>Electronic stabilisation</th><td data-bi lang="zh-Hant">電子式影像穩定</td><td><span class="en">Warping frames to a smoothed camera path.</span><span class="zh">把影像變形到平滑後的相機路徑。</span></td></tr>
+<tr><th scope="row" data-bi>Super-resolution</th><td data-bi lang="zh-Hant">超解析度</td><td><span class="en">Producing more pixels than were measured.</span><span class="zh">產生比量測更多的像素。</span></td></tr>
+<tr><th scope="row" data-bi>Aliasing</th><td data-bi lang="zh-Hant">混疊</td><td><span class="en">Fine detail that appears as a coarser pattern.</span><span class="zh">細紋理以較粗的圖樣出現。</span></td></tr>
+<tr><th scope="row" data-bi>Outpainting</th><td data-bi lang="zh-Hant">畫面延伸</td><td><span class="en">Generating content outside the original frame.</span><span class="zh">生成原始畫面以外的內容。</span></td></tr>
+<tr><th scope="row" data-bi>Provenance / Content Credentials</th><td data-bi lang="zh-Hant">內容來源／內容憑證</td><td><span class="en">Signed record of the origin and edits of a file.</span><span class="zh">檔案來源與編輯歷程的簽章紀錄。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>B. E. Bayer. Color imaging array. US patent 3,971,065, 1976. <a href="https://patents.google.com/patent/US3971065A/en">Patent</a></li>
+<li>J. F. Hamilton Jr. and J. E. Adams Jr. Adaptive color plan interpolation in single sensor color electronic camera. US patent 5,629,734, 1997. <a href="https://patents.google.com/patent/US5629734A/en">Patent</a></li>
+<li>G. Buchsbaum. A spatial processor model for object colour perception. Journal of the Franklin Institute 310(1):1–26, 1980. <a href="https://doi.org/10.1016/0016-0032(80)90058-7">doi:10.1016/0016-0032(80)90058-7</a></li>
+<li>P. E. Debevec and J. Malik. Recovering high dynamic range radiance maps from photographs. SIGGRAPH, 1997. <a href="https://doi.org/10.1145/258734.258884">doi:10.1145/258734.258884</a></li>
+<li>A. Foi, M. Trimeche, V. Katkovnik and K. Egiazarian. Practical Poissonian-Gaussian noise modeling and fitting for single-image raw-data. IEEE Transactions on Image Processing 17(10):1737–1754, 2008. <a href="https://doi.org/10.1109/TIP.2008.2001399">doi:10.1109/TIP.2008.2001399</a></li>
+<li>S. W. Hasinoff et al. Burst photography for high dynamic range and low-light imaging on mobile cameras. ACM Transactions on Graphics 35(6), 2016. <a href="https://doi.org/10.1145/2980179.2980254">doi:10.1145/2980179.2980254</a></li>
+<li>O. Liba et al. Handheld mobile photography in very low light. ACM Transactions on Graphics 38(6), 2019. <a href="https://doi.org/10.1145/3355089.3356508">doi:10.1145/3355089.3356508</a></li>
+<li>B. Wronski et al. Handheld multi-frame super-resolution. ACM Transactions on Graphics 38(4), 2019. <a href="https://doi.org/10.1145/3306346.3323024">doi:10.1145/3306346.3323024</a></li>
+<li>A. Karpenko, D. Jacobs, J. Baek and M. Levoy. Digital video stabilization and rolling shutter correction using gyroscopes. Stanford Tech Report CTSR 2011-03, 2011. <a href="https://graphics.stanford.edu/papers/stabilization/">Project page</a></li>
+<li>T. Brooks, B. Mildenhall, T. Xue, J. Chen, D. Sharlet and J. T. Barron. Unprocessing images for learned raw denoising. CVPR, 2019. <a href="https://arxiv.org/abs/1811.11127">arXiv:1811.11127</a></li>
+<li>M. S. Brown. Understanding color and the in-camera image processing pipeline for computer vision. ICCV tutorial, 2019. <a href="https://www.eecs.yorku.ca/~mbrown/ICCV2019_Brown.html">Slides</a></li>
+<li>C. Dong, C. C. Loy, K. He and X. Tang. Image super-resolution using deep convolutional networks. IEEE TPAMI 38(2):295–307, 2016. <a href="https://arxiv.org/abs/1501.00092">arXiv:1501.00092</a></li>
+<li>C. Ledig et al. Photo-realistic single image super-resolution using a generative adversarial network. CVPR, 2017. <a href="https://arxiv.org/abs/1609.04802">arXiv:1609.04802</a></li>
+<li>C. Saharia, J. Ho, W. Chan, T. Salimans, D. J. Fleet and M. Norouzi. Image super-resolution via iterative refinement (SR3). IEEE TPAMI, 2022. <a href="https://arxiv.org/abs/2104.07636">arXiv:2104.07636</a></li>
+<li>R. Wu, L. Sun, Z. Ma and L. Zhang. One-step effective diffusion network for real-world image super-resolution (OSEDiff). NeurIPS, 2024. <a href="https://arxiv.org/abs/2406.08177">arXiv:2406.08177</a></li>
+<li>Y. Blau and T. Michaeli. The perception-distortion tradeoff. CVPR, 2018. <a href="https://arxiv.org/abs/1711.06077">arXiv:1711.06077</a></li>
+<li>S. Menon, A. Damian, S. Hu, N. Ravi and C. Rudin. PULSE: Self-supervised photo upsampling via latent space exploration of generative models. CVPR, 2020. <a href="https://arxiv.org/abs/2003.03808">arXiv:2003.03808</a></li>
+<li>R. Li, Z. Zhu, X. Wang and Z. Tu. HeadsUp! High-fidelity portrait image super-resolution. arXiv, 2025. <a href="https://arxiv.org/abs/2510.09924">arXiv:2510.09924</a></li>
+<li>U. Masud, A. Punnappurath, L. Zhao, D. B. Lindell and M. S. Brown. Addressing image authenticity when cameras use generative AI. arXiv, 2026. <a href="https://arxiv.org/abs/2604.21879">arXiv:2604.21879</a></li>
+<li>C2PA. Content Credentials: C2PA technical specification, version 2.2, 2025. <a href="https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html">Specification</a>, <a href="https://c2pa.org/faqs/">FAQ</a></li>
+<li>Google. How Pixel and Android are bringing a new level of trust to your images with C2PA Content Credentials, 2025. <a href="https://blog.google/security/pixel-android-trusted-images-c2pa-content-credentials/">Article</a></li>
+<li>Google. See Pixel 10 Pro’s new zoom tech in action, 2025. <a href="https://blog.google/products-and-platforms/devices/pixel/google-pixel-pro-zoom/">Article</a></li>
+<li>Android Developers. Reduce latency with Zero-Shutter Lag (CameraX documentation). <a href="https://developer.android.com/media/camera/camerax/take-photo/zsl">Documentation</a></li>
+<li>Apple Security Research. Private Cloud Compute: A new frontier for AI privacy in the cloud, 2024. <a href="https://security.apple.com/blog/private-cloud-compute/">Article</a></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

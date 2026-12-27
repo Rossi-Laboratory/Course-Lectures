@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="三維視覺效果｜生成式人工智慧">3D Visual Effects | Generative AI</title>
+<meta name="description" content="How depth, view change and time are measured, warped, generated and rendered, and what limits each effect: geometry, computation, bandwidth and latency. With twelve figures that compute in the browser." data-zh-content="深度、視角變化與時間如何被量測、變形、生成與渲染，以及各種效果的限制：幾何、計算、頻寬與延遲。附十二個在瀏覽器中計算的互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/09-3d-visual-effects.js"></script>
+</head>
+<body data-page="09-3d-visual-effects">
+<main id="main" style="--ch:9">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 9</span><span class="zh">第 9 章</span></p>
+<h1><span class="en">3D Visual Effects</span><span class="zh">三維視覺效果</span></h1>
+<p class="en lead">Blur the background, move the camera after the shot, stop time, walk into a picture. Each effect needs information that a photograph does not contain. This chapter asks where it comes from, whether it is measured or invented, and what it costs to compute.</p>
+<p class="zh lead">模糊背景、在拍攝後移動相機、讓時間停住、走進一張照片。每種效果都需要照片中沒有的資訊。本章要問：這些資訊從何而來？是量測的還是補出的？計算它需要多少代價？</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Compute depth from disparity, and predict how the depth error grows with distance and shrinks with the baseline.</span><span class="zh">由視差計算深度，並預測深度誤差如何隨距離增加、隨基線縮小。</span></li>
+<li><span class="en">Name the situations in which matching must fail, and explain what a prior contributes there.</span><span class="zh">指出匹配必然失敗的情況，並說明先驗在其中的作用。</span></li>
+<li><span class="en">Explain refocusing, motion parallax and 3D photos with one formula, and compute the width of the holes.</span><span class="zh">用同一個公式說明重新對焦、運動視差與三維照片，並計算破洞的寬度。</span></li>
+<li><span class="en">Describe how a diffusion model fills holes without changing the observed pixels, and why seams appear.</span><span class="zh">描述擴散模型如何在不改變觀測像素的情況下填補破洞，以及接縫為何出現。</span></li>
+<li><span class="en">Place an effect in the grid of time and viewpoint, and say which cells are measured and which are generated.</span><span class="zh">把一種效果放進時間與視角的表格，並指出哪些格是量測的、哪些是生成的。</span></li>
+<li><span class="en">Estimate tokens, operations, bytes and latency, and find the limit that decides where an effect can run.</span><span class="zh">估計 token、運算次數、位元組與延遲，並找出決定效果能在哪裡執行的限制。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Projection and similar triangles, the forward process of <a href="06-diffusion-models.html">diffusion models</a>, and NeRF and Gaussian splatting from <a href="07-3d-vision.html">Chapter 7</a>.</p>
+<p class="zh"><b>先備知識</b>投影與相似三角形、<a href="06-diffusion-models.html">擴散模型</a>的前向過程，以及<a href="07-3d-vision.html">第 7 章</a>的 NeRF 與高斯潑濺。</p>
+</div>
+<div><p class="en"><b>About this chapter</b>It follows the topics of a guest lecture and is based on public sources. The state of research is that of the end of 2026.</p>
+<p class="zh"><b>關於本章</b>內容依循一場業界演講的主題，並以公開資料為依據。研究現況截至 2026 年底。</p>
+</div>
+</div>
+</section>
+
+<section id="depth-lost" data-slides="3-4">
+<h2><span class="en">What a photograph loses</span><span class="zh">照片失去了什麼</span></h2>
+<p class="en">A 3D effect moves the camera after the shot, blurs the background, or lets you walk through a scene. All of these need to know how far away things are. A photograph does not say. Why not?</p>
+<p class="zh">三維效果可以在拍攝後移動相機、模糊背景，或讓人走進場景。這些都必須知道物體有多遠，而照片並沒有告訴我們。為什麼？</p>
+<p class="en">In the pinhole model a scene point $(X,Y,Z)$, measured from the camera, lands on the pixel</p>
+<p class="zh">在針孔模型中，以相機為原點的場景點 $(X,Y,Z)$ 會落在像素</p>
+<div class="eq">$$x=f\,\frac{X}{Z}+c_x,\qquad y=f\,\frac{Y}{Z}+c_y$$</div>
+<p class="en">Here $f$ is the focal length in pixels and $(c_x,c_y)$ is the image centre. Multiply $X$, $Y$ and $Z$ by the same number, and the pixel stays where it is. A pixel therefore fixes a direction, and the distance along this direction is lost.</p>
+<p class="zh">其中 $f$ 是以像素為單位的焦距，$(c_x,c_y)$ 是影像中心。把 $X$、$Y$、$Z$ 同乘一個數，像素位置不變。因此一個像素只決定方向，沿著這個方向的距離則遺失了。</p>
+<figure class="fig" id="fig-pinhole"><div class="fig-scroll" style="--min:36rem">
+<svg viewBox="0 0 680 190" role="img" aria-label="Three upright bars of different size and distance fill the same angle and give the same image" data-zh-aria-label="三根大小與距離都不同的直桿占據相同的視角，形成相同的影像">
+<path class="ln-dim dash" d="M60 95L620 16.6"/><path class="ln-dim dash" d="M60 95L620 173.4"/><path class="ln-3 thick" d="M200 75.4V114.6"/><path class="ln-3 thick" d="M340 55.8V134.2"/><path class="ln-3 thick" d="M620 16.6V173.4"/><path class="ln-dim" d="M120 60V130"/><path class="ln-2 thick" d="M120 86.6V103.4"/><circle class="f-ink" cx="60" cy="95" r="6"/><text x="60" y="122" class="en t-mid">camera</text><text x="60" y="122" class="zh t-mid">相機</text><text x="120" y="50" class="en t-mid t-2">image</text><text x="120" y="50" class="zh t-mid t-2">影像</text><text x="210" y="100" data-bi>1 m</text><text x="350" y="100" data-bi>2 m</text><text x="610" y="100" class="t-end" data-bi>4 m</text>
+</svg>
+</div><figcaption><span class="en">Twice as large and twice as far away gives the same image. From the image alone the three bars cannot be told apart.</span><span class="zh">大小加倍、距離也加倍，影像完全相同。只看影像無法分辨這三根直桿。</span></figcaption></figure>
+<p class="en">The missing number has to come from somewhere else. There are three kinds of source:</p>
+<p class="zh">缺少的這個數必須另有來源，來源可分為三類：</p>
+<ul>
+<li><span class="en"><b>Triangulation.</b> See the same point from two positions and intersect the two rays. The positions can belong to two cameras, or to one camera that moves while the scene holds still. If nobody measured how far the camera moved, the result has an unknown scale.</span><span class="zh"><b>三角量測。</b>從兩個位置看同一個點，再求兩條射線的交點。這兩個位置可以是兩台相機，也可以是一台相機在靜止場景中先後所在之處。若沒有量測相機移動了多遠，結果就會差一個未知的尺度。</span></li>
+<li><span class="en"><b>Own light.</b> Send out a pulse or a pattern and observe what returns. This also works on a plain wall, but sunlight and distance drown the signal.</span><span class="zh"><b>自備光源。</b>發出光脈衝或圖樣，再觀察回來的光。素面牆也適用，但陽光與距離會蓋過訊號。</span></li>
+<li><span class="en"><b>Experience.</b> A trained network predicts depth from one image. The result is plausible, often without a scale, and geometry offers no formula for its error.</span><span class="zh"><b>經驗。</b>訓練好的網路由單張影像預測深度。結果合理，但常常沒有尺度，幾何上也沒有公式能給出它的誤差。</span></li>
+</ul>
+<p class="en">Keep one question in mind for the whole chapter: <b>was this value measured, or was it invented?</b> A measurement can be wrong by an amount we can estimate. An invention can look perfect and still be wrong by any amount. Both are useful, for different purposes.</p>
+<p class="zh">整章都請記住一個問題：<b>這個數值是量到的，還是模型補出來的？</b>量測會有誤差，但誤差的大小可以估計；補出來的內容看起來可能毫無破綻，卻可能錯得離譜。兩者都有用，只是用途不同。</p>
+</section>
+
+<section id="epipolar" data-slides="5-7">
+<h2><span class="en">Two views: search along a line</span><span class="zh">兩個視角：沿著一條線搜尋</span></h2>
+<p class="en">Take a pixel in the left image. The scene point behind it lies somewhere on a known ray. Seen from the right camera, that ray is a line in the right image. The matching pixel must lie on it. This is the <b>epipolar constraint</b>, and the line is the <b>epipolar line</b>.</p>
+<p class="zh">取左影像中的一個像素，它背後的場景點落在一條已知射線上的某處。從右相機看過去，這條射線在右影像中是一條直線，對應的像素必定落在上面。這就是<b>對極約束</b>（epipolar constraint），這條線稱為<b>對極線</b>（epipolar line）。</p>
+<p class="en">With homogeneous pixel coordinates $\tilde x_l$ and $\tilde x_r$ the constraint is one equation:</p>
+<p class="zh">以齊次像素座標 $\tilde x_l$ 與 $\tilde x_r$ 表示，這個約束是一條方程式：</p>
+<div class="eq">$$\tilde x_r\T F\,\tilde x_l=0,\qquad F=K_r^{-\mathsf T}\,[t]_\times R\,K_l^{-1}$$</div>
+<p class="en">$K_l$ and $K_r$ hold the focal lengths and image centres, and $R$, $t$ are the rotation and translation from the left to the right camera. The matrix $[t]_\times$ carries out the cross product with $t$. The product $F\tilde x_l$ gives the coefficients of the epipolar line. A search over the whole image has become a search along one line.</p>
+<p class="zh">$K_l$、$K_r$ 包含焦距與影像中心，$R$、$t$ 是由左相機到右相機的旋轉與平移，矩陣 $[t]_\times$ 代表與 $t$ 的外積。$F\tilde x_l$ 就是對極線的係數。原本要在整張影像中搜尋，現在只需要沿著一條線搜尋。</p>
+<h3><span class="en">Rectification</span><span class="zh">影像校正</span></h3>
+<p class="en">In general, epipolar lines are slanted and different for every pixel. <b>Rectification</b> warps both images as if the two cameras had been turned until they look in exactly the same direction, at a right angle to the line that connects them. Since a pure rotation needs no depth, this warp is an exact homography for each image. Afterwards every epipolar line is an image row, and a match differs only in its column.</p>
+<p class="zh">一般而言，對極線是傾斜的，而且每個像素都不同。<b>影像校正</b>（rectification）會對兩張影像做變形，相當於把兩台相機轉到完全相同的方向，並與兩者的連線垂直。純旋轉不需要深度，因此每張影像的變形都是精確的單應性（homography）。校正之後，每條對極線都是一列影像，對應點只在行（column）的位置上不同。</p>
+<figure class="fig" id="fig-rectify"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 320 150" role="img" aria-label="Before rectification three pixels have three different slanted epipolar lines" data-zh-aria-label="校正前，三個像素各有一條方向不同的對極線">
+<rect class="f-panel" x="8" y="20" width="144" height="110"/><rect class="f-panel" x="168" y="20" width="144" height="110"/><text x="80" y="14" class="en t-mid">left</text><text x="80" y="14" class="zh t-mid">左</text><text x="240" y="14" class="en t-mid">right</text><text x="240" y="14" class="zh t-mid">右</text><path class="ln-1" d="M168 62.6L312 45.4"/><path class="ln-1" d="M168 80.6L312 83.4"/><path class="ln-1" d="M168 97.2L312 118.8"/><circle class="f-2" cx="50" cy="45" r="5"/><text x="58" y="39" class="t-halo" data-bi>1</text><circle class="f-2" cx="90" cy="75" r="5"/><text x="98" y="69" class="t-halo" data-bi>2</text><circle class="f-2" cx="60" cy="108" r="5"/><text x="68" y="102" class="t-halo" data-bi>3</text><circle class="f-2" cx="215" cy="57" r="5"/><text x="223" y="51" class="t-halo" data-bi>1</text><circle class="f-2" cx="255" cy="82.3" r="5"/><text x="263" y="76.3" class="t-halo" data-bi>2</text><circle class="f-2" cx="222" cy="105.3" r="5"/><text x="230" y="99.3" class="t-halo" data-bi>3</text>
+</svg>
+<p class="en"><b>As taken.</b> Each of the three pixels has its own line, with its own direction.</p>
+<p class="zh"><b>拍攝時。</b>三個像素各有一條線，方向各不相同。</p>
+</div>
+<div><svg viewBox="0 0 320 150" role="img" aria-label="After rectification the three epipolar lines are image rows" data-zh-aria-label="校正後，三條對極線都是影像列">
+<rect class="f-panel" x="8" y="20" width="144" height="110"/><rect class="f-panel" x="168" y="20" width="144" height="110"/><text x="80" y="14" class="en t-mid">left</text><text x="80" y="14" class="zh t-mid">左</text><text x="240" y="14" class="en t-mid">right</text><text x="240" y="14" class="zh t-mid">右</text><path class="ln-1 dash" d="M8 45H152M8 75H152M8 108H152"/><path class="ln-1" d="M168 45H312M168 75H312M168 108H312"/><circle class="f-2" cx="50" cy="45" r="5"/><text x="58" y="39" class="t-halo" data-bi>1</text><circle class="f-2" cx="90" cy="75" r="5"/><text x="98" y="69" class="t-halo" data-bi>2</text><circle class="f-2" cx="60" cy="108" r="5"/><text x="68" y="102" class="t-halo" data-bi>3</text><circle class="f-2" cx="200" cy="45" r="5"/><text x="208" y="39" class="t-halo" data-bi>1</text><circle class="f-2" cx="230" cy="75" r="5"/><text x="238" y="69" class="t-halo" data-bi>2</text><circle class="f-2" cx="206" cy="108" r="5"/><text x="214" y="102" class="t-halo" data-bi>3</text>
+</svg>
+<p class="en"><b>Rectified.</b> Every line is a row, and only the column is unknown.</p>
+<p class="zh"><b>校正後。</b>每條線都是一列，未知的只剩行的位置。</p>
+</div>
+</div><figcaption><span class="en">Three pixels of the left image and the lines on which their matches lie in the right image.</span><span class="zh">左影像中的三個像素，以及它們的對應點在右影像中所在的直線。</span></figcaption></figure>
+<h3><span class="en">What a wrong pose does</span><span class="zh">姿態錯誤的後果</span></h3>
+<p class="en">All of this relies on knowing $R$ and $t$. Suppose $f=3000$ px. An unnoticed tilt of the right camera by 0.1° moves its picture vertically by $3000\tan 0.1^\circ\approx5.2$ px. The true match is then five rows away from the searched row, and the search returns something else. The same 0.1° sideways is worse, because nothing looks wrong: every match is found, but every disparity is off by 5.2 px, and so is every depth.</p>
+<p class="zh">以上都建立在 $R$ 與 $t$ 已知的前提上。設 $f=3000$ px，若右相機有 0.1° 的俯仰偏差而沒有被發現，畫面會垂直移動 $3000\tan 0.1^\circ\approx5.2$ px。真正的對應點離搜尋的那一列有五列之遠，搜尋只會找到別的東西。若同樣的 0.1° 發生在水平方向，情況更糟，因為表面上看不出異狀：每個對應都找得到，但每個視差都差 5.2 px，所有深度也跟著錯。</p>
+<p class="en">A pose measured once can also change later, for example through heat or a fall. Ordinary pictures reveal part of the error: if reliable matches lie systematically above or below their row, the pose must be corrected. A small sideways turn leaves the matches in their rows, so it can only be found with a known distance. Matching makes two more assumptions: both pictures show the same moment, and a surface looks about equally bright in both.</p>
+<p class="zh">量測過的姿態日後也可能改變，例如受熱或摔落。一般照片就能揭露部分誤差：如果可靠的對應點總是偏在該列的上方或下方，就表示姿態需要修正。小幅的水平轉動則不會讓對應點離開原本的列，因此必須借助已知的距離才能發現。匹配還有另外兩個假設：兩張影像拍的是同一時刻，而且同一表面在兩張影像中的亮度大致相同。</p>
+</section>
+
+<section id="disparity" data-slides="8-11">
+<h2><span class="en">From disparity to depth</span><span class="zh">從視差到深度</span></h2>
+<p class="en">After rectification the two cameras differ only by a sideways step $B$, the <b>baseline</b>. A point at $(X,Y,Z)$ has the column $x_l=fX/Z$ in the left image and $x_r=f(X-B)/Z$ in the right image. The difference is the <b>disparity</b> $d$:</p>
+<p class="zh">校正之後，兩台相機只差一段橫向距離 $B$，稱為<b>基線</b>（baseline）。位於 $(X,Y,Z)$ 的點，在左影像的行座標是 $x_l=fX/Z$，在右影像是 $x_r=f(X-B)/Z$。兩者之差就是<b>視差</b>（disparity）$d$：</p>
+<div class="eq">$$d=x_l-x_r=\frac{fB}{Z}\qquad\Longrightarrow\qquad\boxed{Z=\frac{fB}{d}}$$</div>
+<figure class="fig" id="fig-stereo"><div class="fig-scroll" style="--min:36rem">
+<svg viewBox="0 0 640 220" role="img" aria-label="Two cameras seen from above; a near and a far point give a large and a small disparity" data-zh-aria-label="從上方看兩台相機；近點的視差大，遠點的視差小">
+<path class="ln-dim dash" d="M70 60H230M70 160H230"/><path class="ln-1" d="M70 60L570 110L70 160"/><path class="ln-2" d="M70 60L310 110L70 160"/><path class="ln thick" d="M170 28V96M170 124V192"/><circle class="f-2" cx="170" cy="80.8" r="4.5"/><circle class="f-2" cx="170" cy="139.2" r="4.5"/><circle class="f-1" cx="170" cy="70" r="4.5"/><circle class="f-1" cx="170" cy="150" r="4.5"/><circle class="f-2" cx="310" cy="110" r="7"/><circle class="f-1" cx="570" cy="110" r="7"/><circle class="f-ink" cx="70" cy="60" r="6"/><circle class="f-ink" cx="70" cy="160" r="6"/><text x="70" y="42" class="en t-mid">left camera</text><text x="70" y="42" class="zh t-mid">左相機</text><text x="70" y="186" class="en t-mid">right camera</text><text x="70" y="186" class="zh t-mid">右相機</text><path class="ln" d="M36 66V154M32.5 73.2L36 66L39.5 73.2M32.5 146.8L36 154L39.5 146.8"/><text x="24" y="115" class="t-mid t-i t-lg" data-bi>B</text><text x="182" y="40" class="en ">image planes</text><text x="182" y="40" class="zh ">影像平面</text><text x="326" y="114.5" class="en t-2">near point</text><text x="326" y="114.5" class="zh t-2">近點</text><text x="570" y="134" class="en t-1 t-mid">far point</text><text x="570" y="134" class="zh t-1 t-mid">遠點</text><path class="ln" d="M76 206H164M83.2 202.5L76 206L83.2 209.5M156.8 202.5L164 206L156.8 209.5"/><text x="182" y="211" class="t-i t-lg" data-bi>f</text>
+</svg>
+</div><figcaption><span class="en">Two rectified cameras from above. The dashed lines point straight ahead. In both images the near point lies farther from this direction than the far one; the two offsets together are the disparity d.</span><span class="zh">從上方看兩台校正後的相機，虛線為正前方。在兩張影像中，近點偏離正前方的程度都大於遠點；兩邊的偏移量合起來就是視差 d。</span></figcaption></figure>
+<p class="en">The disparity is inversely proportional to the distance. A point at infinity has disparity zero.</p>
+<p class="zh">視差與距離成反比；無限遠處的點視差為零。</p>
+<h3><span class="en">How wrong is the depth?</span><span class="zh">深度會錯多少？</span></h3>
+<p class="en">Matching finds the disparity only up to some error $\Delta d$, for example a quarter of a pixel on a surface with good texture. Differentiate $Z=fB/d$ and insert $d=fB/Z$:</p>
+<p class="zh">匹配得到的視差帶有誤差 $\Delta d$，例如在紋理良好的表面約為四分之一像素。對 $Z=fB/d$ 微分，再代入 $d=fB/Z$：</p>
+<div class="eq">$$\Delta Z\approx\left|\frac{\partial Z}{\partial d}\right|\Delta d=\frac{fB}{d^2}\,\Delta d\qquad\Longrightarrow\qquad\boxed{\Delta Z\approx\frac{Z^2}{fB}\,\Delta d}$$</div>
+<p class="en">The error grows with the <b>square</b> of the distance. Take a small device with $f=3000$ px, $B=12$ mm and $\Delta d=0.25$ px, so $fB=36$ px·m:</p>
+<p class="zh">誤差隨距離的<b>平方</b>成長。以一個小型裝置為例，$f=3000$ px、$B=12$ mm、$\Delta d=0.25$ px，因此 $fB=36$ px·m：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Distance</span><span class="zh">距離</span></th><th scope="col"><span class="en">Disparity</span><span class="zh">視差</span></th><th scope="col"><span class="en">Depth error</span><span class="zh">深度誤差</span></th><th scope="col"><span class="en">Relative</span><span class="zh">相對誤差</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>0.5 m</th><td data-bi>72 px</td><td data-bi>± 0.17 cm</td><td data-bi>0.35 %</td></tr>
+<tr><th scope="row" data-bi>2 m</th><td data-bi>18 px</td><td data-bi>± 2.8 cm</td><td data-bi>1.4 %</td></tr>
+<tr><th scope="row" data-bi>5 m</th><td data-bi>7.2 px</td><td data-bi>± 17 cm</td><td data-bi>3.5 %</td></tr>
+<tr><th scope="row" data-bi>15 m</th><td data-bi>2.4 px</td><td data-bi>± 1.6 m</td><td data-bi>10 %</td></tr>
+</tbody></table></div>
+<p class="en">The formula is a linear approximation, and at 15 m this begins to show. The disparities $2.4\pm0.25$ px correspond to depths from 13.6 m to 16.7 m: the interval is longer on the far side.</p>
+<p class="zh">這個公式是線性近似，在 15 m 處已看得出差別。視差 $2.4\pm0.25$ px 對應的深度是 13.6 m 到 16.7 m，較遠的一側區間較長。</p>
+<div class="demo" data-demo="vfx-stereo">
+<p class="demo-fallback en">Interactive figure: move the point and change the camera pair; the interval of possible depths follows. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：移動場景點並改變相機配置，觀察可能的深度區間。需要啟用 JavaScript。</p>
+</div>
+<p class="en">What can a designer change? The matching error is limited by noise and texture. A longer focal length narrows the field of view. The baseline remains: ten times the distance between the cameras, $B=12$ cm, reduces the error at 15 m from 1.6 m to 16 cm. The housing must have room for it and must not bend. A larger baseline has its price as well: the two images become less similar, more surfaces are visible to one camera only, and near objects drop out of the common field of view.</p>
+<p class="zh">設計者可以改變什麼？匹配誤差受限於雜訊與紋理；加長焦距會縮小視野；剩下的就是基線：把兩台相機的距離加大為 10 倍，即 $B=12$ cm，15 m 處的誤差就從 1.6 m 降到 16 cm。機身必須容納得下，而且不能彎曲。加長基線也有代價：兩張影像變得較不相似，更多表面只有一台相機看得到，近處物體也會離開共同視野。</p>
+<p class="en">One camera is enough if it moves. Two photographs of a mountain taken a few hundred metres apart form a stereo pair with a huge baseline, provided that nothing moves in the meantime and both positions are known.</p>
+<p class="zh">只要會移動，一台相機就夠了。在相距數百公尺的兩處拍攝同一座山，就是一組基線極長的立體影像，前提是期間沒有東西移動，而且兩個位置都已知。</p>
+</section>
+
+<section id="matching" data-slides="12">
+<h2><span class="en">When matching fails</span><span class="zh">匹配失敗的時候</span></h2>
+<p class="en">The formula assumes that the match is right to a fraction of a pixel. How is it found, and when is it completely wrong? The simplest method compares a small window around the pixel with windows at all candidate disparities and keeps the smallest difference:</p>
+<p class="zh">前面的公式假設匹配正確，誤差只有零點幾個像素。匹配是怎麼找到的？什麼時候會完全錯誤？最簡單的方法是取像素周圍的小視窗，與每個候選視差處的視窗比較，保留差異最小的那一個：</p>
+<div class="eq">$$c(x,d)=\sum_{i=-h}^{h}\bigl(I_l(x+i)-I_r(x+i-d)\bigr)^2,\qquad \hat d(x)=\argmin_d\,c(x,d)$$</div>
+<div class="demo" data-demo="vfx-match">
+<p class="demo-fallback en">Interactive figure: match a pixel along an image row and look at the cost curve. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：沿著一列影像匹配一個像素，並觀察代價曲線。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The window size is a compromise. A small window is dominated by noise. A large one averages the noise away and can reach past a plain area, but it mixes two depths at the edge of an object, so the object appears too wide.</p>
+<p class="zh">視窗大小是一種取捨。小視窗容易受雜訊影響；大視窗能平均掉雜訊，也可能涵蓋到平坦區以外的紋理，但在物體邊緣會混合兩種深度，使物體看起來變寬。</p>
+<p class="en">The search rests on four assumptions. Each of them fails in ordinary pictures:</p>
+<p class="zh">這種搜尋建立在四個假設上，而每個假設在一般照片中都可能不成立：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Assumption</span><span class="zh">假設</span></th><th scope="col"><span class="en">Where it fails</span><span class="zh">何處不成立</span></th><th scope="col"><span class="en">Result and remedy</span><span class="zh">結果與補救</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">The window is distinctive.</span><span class="zh">視窗內容獨特。</span></th><td><span class="en">blank walls, clear sky; fences and tiles</span><span class="zh">空白牆面、晴空；柵欄與磁磚</span></td><td><span class="en">No minimum stands out, or several are equally deep. Neighbouring pixels must help; on a blank wall a projected pattern does as well.</span><span class="zh">沒有突出的最小值，或有好幾個同樣深。必須借助鄰近像素；空白牆面也可以投射圖樣。</span></td></tr>
+<tr><th scope="row"><span class="en">The match exists.</span><span class="zh">對應點存在。</span></th><td><span class="en">a strip beside every near object, which only one camera sees</span><span class="zh">每個近物旁都有一條只有一台相機看得到的區域</span></td><td><span class="en">The search still returns something. Repeat it from right to left: a true match leads back to its starting pixel.</span><span class="zh">搜尋仍會給出答案。再由右向左搜尋一次：真正的對應會回到出發的像素。</span></td></tr>
+<tr><th scope="row"><span class="en">A surface looks the same from both sides.</span><span class="zh">同一表面從兩邊看起來相同。</span></th><td><span class="en">polished metal, water, glass</span><span class="zh">拋光金屬、水面、玻璃</span></td><td><span class="en">Reflections match at the depth of the mirrored object. Behind glass one pixel even has two depths, which a depth map cannot store.</span><span class="zh">反光會匹配到鏡中物體的深度。玻璃後方的像素甚至有兩個深度，而深度圖無法儲存。</span></td></tr>
+<tr><th scope="row"><span class="en">The window has a single depth.</span><span class="zh">視窗內只有一個深度。</span></th><td><span class="en">outlines, wires, hair</span><span class="zh">輪廓、電線、頭髮</span></td><td><span class="en">The larger part of the window wins, often the background. Weight the pixels by their similarity to the centre.</span><span class="zh">視窗中占較大部分的一方勝出，常常是背景。可依像素與中心的相似程度加權。</span></td></tr>
+</tbody></table></div>
+<p class="en">A widely used remedy adds a smoothness term, so that neighbouring pixels prefer similar disparities. <b>Semi-global matching</b> (Hirschmüller, 2008) minimises such an energy approximately along several directions through each pixel. Modern networks learn the features, the cost and the smoothing from data. Smoothing and learning complete the depth map, but in the finished map a guessed value looks like a measured one. It is therefore worth storing a confidence for every pixel.</p>
+<p class="zh">常用的補救方法是加入平滑項，讓鄰近像素傾向相近的視差。<b>半全域匹配</b>（semi-global matching，Hirschmüller，2008）沿著通過每個像素的數個方向，近似地最小化這種能量。現代的網路則從資料中學習特徵、代價與平滑方式。平滑與學習能補全深度圖，但在完成的深度圖中，猜出的值看起來與量到的值沒有兩樣。因此值得為每個像素另外儲存信心值。</p>
+</section>
+
+<section id="analysis-by-synthesis" data-slides="13">
+<h2><span class="en">Guess, render, compare</span><span class="zh">猜測、渲染、比較</span></h2>
+<p class="en">Many methods in this chapter share one loop. Start with a guess of the unknown quantity. Compute the image it would produce. Compare with the real image and change the guess to reduce the difference. This is called <b>analysis by synthesis</b>:</p>
+<p class="zh">本章許多方法共用同一個迴圈：先猜測未知量，計算它會產生的影像，再與真實影像比較，並修改猜測以縮小差異。這稱為<b>以合成進行分析</b>（analysis by synthesis）：</p>
+<div class="eq">$$\hat\theta=\argmin_\theta\;\sum_{v}\bigl\lVert \mathcal R(\theta,\kappa_v)-I_v\bigr\rVert^2+\lambda\,\Omega(\theta)$$</div>
+<p class="en">The renderer $\mathcal R$ computes the image of guess $\theta$ for camera $\kappa_v$, $I_v$ is photograph number $v$, and $\Omega$ is a prior that penalises implausible guesses with weight $\lambda$.</p>
+<p class="zh">渲染器 $\mathcal R$ 計算猜測 $\theta$ 在相機 $\kappa_v$ 中的影像，$I_v$ 是第 $v$ 張照片，$\Omega$ 是以權重 $\lambda$ 懲罰不合理猜測的先驗。</p>
+<figure class="fig" id="fig-abs"><div class="fig-scroll" style="--min:38rem">
+<svg viewBox="0 0 700 150" role="img" aria-label="Loop: a guess is rendered, the result is compared with a photograph, and the difference changes the guess" data-zh-aria-label="迴圈：渲染猜測，與照片比較，再依差異修改猜測">
+<rect class="s-2" x="10" y="20" width="120" height="54" rx="27"/><text x="70" y="52" class="en t-mid t-b">guess θ</text><text x="70" y="52" class="zh t-mid t-b">猜測 θ</text><path class="ln" d="M134 47L216 47M208.8 43.5L216 47L208.8 50.5"/><text x="175" y="38" class="en t-mid">render</text><text x="175" y="38" class="zh t-mid">渲染</text><rect class="s-2" x="220" y="20" width="140" height="54" rx="4"/><text x="290" y="52" class="en t-mid">predicted image</text><text x="290" y="52" class="zh t-mid">預測影像</text><path class="ln" d="M364 47L416 47M408.8 43.5L416 47L408.8 50.5"/><circle class="s-3" cx="450" cy="47" r="30"/><text x="450" y="54" class="t-mid t-lg t-b" data-bi>−</text><path class="ln" d="M536 47L484 47M491.2 43.5L484 47L491.2 50.5"/><rect class="s-1" x="540" y="20" width="140" height="54" rx="4"/><text x="610" y="52" class="en t-mid">photograph</text><text x="610" y="52" class="zh t-mid">照片</text><path class="ln-2" d="M450 81V122H70V80M66 87L70 79L74 87"/><text x="260" y="114" class="en t-mid t-2 t-b">change θ so that the difference shrinks</text><text x="260" y="114" class="zh t-mid t-2 t-b">修改 θ，使差異縮小</text>
+</svg>
+</div><figcaption><span class="en">The loop needs only the forward direction, from scene to image, which physics and graphics provide.</span><span class="zh">這個迴圈只需要由場景到影像的正向計算，而物理與電腦圖學已經提供了它。</span></figcaption></figure>
+<p class="en">The classical example is <b>bundle adjustment</b>: camera poses and 3D points are changed until the projected points land on the observed pixels. NeRF and 3D Gaussian Splatting (<a href="07-3d-vision.html">Chapter 7</a>) fit a complete scene in this way, and a later section of this chapter fits a moving one.</p>
+<p class="zh">經典的例子是<b>光束法平差</b>（bundle adjustment）：調整相機姿態與三維點，直到投影點落在觀測到的像素上。NeRF 與 3D Gaussian Splatting（<a href="07-3d-vision.html">第 7 章</a>）以同樣的方式擬合整個場景，本章後面還會擬合會動的場景。</p>
+<p class="en">The prior matters whenever several guesses explain the photographs equally well. Stereo on a plain wall is such a case. In <a href="07-3d-vision.html#generation">score distillation</a> the photographs disappear completely and a diffusion model supplies the whole judgement.</p>
+<p class="zh">只要有好幾個猜測都能同樣好地解釋照片，先驗就很重要；素面牆的立體匹配就是這種情況。在<a href="07-3d-vision.html#generation">分數蒸餾</a>中，照片完全消失，全部由擴散模型來判斷。</p>
+</section>
+
+<section id="refocus" data-slides="14-17">
+<h2><span class="en">Refocus and bokeh</span><span class="zh">重新對焦與散景</span></h2>
+<p class="en">The first effect needs depth but no new viewpoint. A large lens shows one distance sharply and blurs the rest. The blurred lights are called <b>bokeh</b>. A phone lens is small, and nearly everything is sharp. Can depth replace the glass?</p>
+<p class="zh">第一種效果需要深度，但不需要新的視角。大鏡頭只讓某個距離清晰，其餘則模糊，其中模糊的光點稱為<b>散景</b>（bokeh）。手機鏡頭很小，幾乎所有東西都清晰。深度能取代玻璃鏡片嗎？</p>
+<p class="en">Focus a lens with aperture diameter $A$ at the distance $Z_f$. A point at $Z$ spreads over a disc, the <b>circle of confusion</b>. If $Z_f$ is much larger than the focal length, its diameter in pixels is</p>
+<p class="zh">把光圈直徑為 $A$ 的鏡頭對焦在距離 $Z_f$。位於 $Z$ 的點會散開成一個圓盤，稱為<b>模糊圈</b>（circle of confusion）。當 $Z_f$ 遠大於焦距時，它以像素計的直徑是</p>
+<div class="eq">$$\boxed{c\approx fA\left|\frac1Z-\frac1{Z_f}\right|}$$</div>
+<p class="en">Compare this with $d=fB/Z$. The blur is the difference of two disparities, for a stereo pair whose baseline is the aperture: the left and the right edge of the lens are two viewpoints. Two consequences follow.</p>
+<p class="zh">把它與 $d=fB/Z$ 相比：模糊量就是兩個視差之差，而這組「立體相機」的基線正是光圈直徑，因為鏡頭的左緣與右緣就是兩個視點。由此得到兩個結論。</p>
+<ul>
+<li><span class="en"><b>Size matters.</b> A 50 mm lens at f/1.4 has $A=50/1.4\approx36$ mm. A phone lens with a focal length of 6.9 mm at f/1.8 has $A\approx3.8$ mm. For the same framing, the phone blurs about 9 times less.</span><span class="zh"><b>大小很重要。</b>50 mm、f/1.4 的鏡頭 $A=50/1.4\approx36$ mm；焦距 6.9 mm、f/1.8 的手機鏡頭 $A\approx3.8$ mm。在相同的取景下，手機的模糊約只有前者的九分之一。</span></li>
+<li><span class="en"><b>Stereo is good enough.</b> An error $\Delta d$ in the disparity changes the blur by $\Delta c=\frac{A}{B}\Delta d$, independent of the distance. With $A=36$ mm, $B=12$ mm and $\Delta d=0.25$ px this is 0.75 px. The depth error of several metres at a distant wall does no harm here, because the wall is blurred by nearly the same amount wherever it stands.</span><span class="zh"><b>立體視覺已經夠用。</b>視差誤差 $\Delta d$ 造成的模糊量變化是 $\Delta c=\frac{A}{B}\Delta d$，與距離無關。當 $A=36$ mm、$B=12$ mm、$\Delta d=0.25$ px 時，只有 0.75 px。遠處牆面的深度即使差了數公尺也無妨，因為無論牆在哪裡，模糊量幾乎相同。</span></li>
+</ul>
+<p class="en">To compute the picture, split it into layers of similar depth, spread the pixels of each layer over their disc, and stack the layers from back to front. Applying one blur to the finished photo would be wrong: colours of the sharp person would leak into the blurred background.</p>
+<p class="zh">計算時，先把影像分成深度相近的各層，將每層的像素散開到各自的圓盤，再由後往前疊合。直接對整張照片做模糊是錯的：清晰人物的顏色會滲進模糊的背景。</p>
+<div class="demo" data-demo="vfx-bokeh">
+<p class="demo-fallback en">Interactive figure: change focus, aperture and the quality of the depth map in a small synthetic scene. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在小型合成場景中改變對焦、光圈與深度圖的品質。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The weak point is the outline, not the average depth. This is why portrait modes combine depth with a segmentation of the person. One published system (Wadhwa et al., 2018) works with a single camera: split pixels on the sensor see the scene through the two halves of the lens, which gives a stereo pair with a baseline of only a few millimetres, and a network supplies the mask of the person.</p>
+<p class="zh">弱點在輪廓，而不在平均深度。因此人像模式會把深度與人物分割結合。有一個公開發表的系統（Wadhwa 等人，2018）只用一台相機：感測器上的分割像素分別透過鏡頭的兩半觀看場景，形成一組基線只有幾毫米的立體影像，人物遮罩則由網路提供。</p>
+<h3><span class="en">Other uses of a depth map</span><span class="zh">深度圖的其他用途</span></h3>
+<p class="en">Depth is also an ordering. Replace every pixel behind the person, and you change the background. Compare the depth of a pasted object with the depth of the picture at each pixel, and the object can stand behind a table and in front of a wall. Apply a colour change as a function of depth, and only the background turns grey, or fog grows with distance: with $J$ the clear picture and $A_\infty$ the colour of the fog, $I=J\,e^{-\beta Z}+A_\infty(1-e^{-\beta Z})$. None of these needs centimetres. They need the right order and a clean edge.</p>
+<p class="zh">深度也代表前後順序。把人物後方的像素全部換掉，就是更換背景。把貼入物件的深度與畫面每個像素的深度比較，物件就能站在桌子後方、牆壁前方。讓顏色變化隨深度改變，就能只把背景變成灰色，或讓霧隨距離變濃：設 $J$ 為清晰影像、$A_\infty$ 為霧的顏色，則 $I=J\,e^{-\beta Z}+A_\infty(1-e^{-\beta Z})$。這些都不需要公分等級的精度，需要的是正確的順序與乾淨的邊緣。</p>
+</section>
+
+<section id="perception" data-slides="20-23">
+<h2><span class="en">Looking right without being right</span><span class="zh">看起來正確，不代表真的正確</span></h2>
+<p class="en">For an effect, the final picture has to convince a human viewer. How does the visual system get depth from a flat image?</p>
+<p class="zh">對視覺效果而言，最後的畫面必須說服觀看的人。人的視覺系統如何從平面影像得到深度？</p>
+<p class="en">With two eyes and a moving head it can triangulate, as above. In a photograph only <b>monocular cues</b> remain: near objects hide far ones, parallel lines converge, equal objects look smaller when they are farther away, texture becomes finer, distant hills lose contrast, and shading suggests shape. Each cue relies on an assumption about the world. If the assumption is false, we see something that is not there.</p>
+<p class="zh">有兩隻眼睛與會移動的頭時，可以像前面那樣做三角量測。在照片中只剩下<b>單眼線索</b>（monocular cues）：近物遮住遠物、平行線向遠處匯聚、相同的物體越遠看起來越小、紋理越來越細、遠山對比降低，以及明暗暗示形狀。每種線索都依賴對世界的某個假設。假設不成立時，我們就會看到不存在的東西。</p>
+<figure class="fig" id="fig-illusions"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 320 210" role="img" aria-label="Ponzo figure: two equal bars between converging lines" data-zh-aria-label="Ponzo 圖形：匯聚線之間的兩條等長線段">
+<path class="ln-dim thick" d="M70 200L146 14"/><path class="ln-dim thick" d="M250 200L174 14"/><path class="ln-dim thin" d="M78.2 180L241.8 180"/><path class="ln-dim thin" d="M92.1 146L227.9 146"/><path class="ln-dim thin" d="M104.3 116L215.7 116"/><path class="ln-dim thin" d="M114.9 90L205.1 90"/><path class="ln-dim thin" d="M123.9 68L196.1 68"/><path class="ln-dim thin" d="M131.3 50L188.7 50"/><path class="ln-dim thin" d="M137 36L183 36"/><rect class="f-2" x="125" y="48" width="70" height="9"/><rect class="f-2" x="125" y="162" width="70" height="9"/><text x="204" y="57" class="t-i t-2" data-bi>a</text><text x="204" y="171" class="t-i t-2" data-bi>b</text>
+</svg>
+<p class="en"><b>Ponzo.</b> Bars a and b have the same length. The converging lines suggest that a is farther away, so it looks longer.</p>
+<p class="zh"><b>Ponzo 錯覺。</b>線段 a 與 b 等長。匯聚的線條暗示 a 較遠，因此看起來較長。</p>
+</div>
+<div><svg viewBox="0 0 320 210" role="img" aria-label="Ames room from above" data-zh-aria-label="從上方看的 Ames 房間">
+<path class="ln thick" d="M74.3 77.9L187.9 131.9"/><path class="ln-dim dash" d="M74.3 77.9L225.7 77.9"/><path class="ln-dim dash" d="M187.9 131.9L225.7 77.9"/><path class="ln-2" d="M150 186L74.3 77.9"/><path class="ln-2" d="M150 186L187.9 131.9"/><circle class="f-1" cx="74.3" cy="77.9" r="7"/><circle class="f-1" cx="187.9" cy="131.9" r="7"/><circle class="f-paper" cx="225.7" cy="77.9" r="7"/><circle class="ln-1 dash" cx="225.7" cy="77.9" r="7" style="fill:none"/><circle class="f-ink" cx="150" cy="186" r="5"/><text x="160" y="196" class="en ">peephole</text><text x="160" y="196" class="zh ">窺視孔</text><text x="84" y="140" class="t-2 t-end" data-bi>6 m</text><text x="182" y="166" class="t-2" data-bi>3 m</text><text x="150" y="68" class="en t-mid t-dim">believed wall</text><text x="150" y="68" class="zh t-mid t-dim">以為的牆</text><text x="174" y="102" class="en t-mid">real wall</text><text x="174" y="102" class="zh t-mid">真正的牆</text>
+</svg>
+<p class="en"><b>Ames room, from above.</b> The person at 3 m appears about twice as tall as the one at 6 m, but the brain assumes a rectangular room and equal distances.</p>
+<p class="zh"><b>Ames 房間俯視圖。</b>站在 3 m 處的人看起來約是 6 m 處的兩倍高，但大腦假設房間是方正的，兩人距離相同。</p>
+</div>
+</div><figcaption><span class="en">Two classic illusions. In both, the picture on the retina is correct and the assumption is wrong.</span><span class="zh">兩個經典錯覺。兩者在視網膜上的影像都是正確的，錯的是假設。</span></figcaption></figure>
+<p class="en">In the drawing, a person of 1.7 m covers 31.6° at 3 m and 16.1° at 6 m. A larger person at the larger distance would give the same picture. The brain could conclude “equal people, strange room”. It prefers “normal room, one huge and one tiny person”. In the language of this course, perception combines a likelihood with a strong prior: $p(S\mid I)\propto p(I\mid S)\,p(S)$ for a scene $S$ and an image $I$. The likelihood cannot separate the two scenes, so the prior decides.</p>
+<p class="zh">在圖中，身高 1.7 m 的人在 3 m 處占 31.6° 的視角，在 6 m 處占 16.1°。較高的人站在較遠處，也會產生相同的畫面。大腦可以推論「兩人一樣高，房間很怪」，但它偏好「房間正常，一人特別高大、一人特別矮小」。用本課程的語言來說，知覺結合了概似與很強的先驗：$p(S\mid I)\propto p(I\mid S)\,p(S)$，其中 $S$ 為場景、$I$ 為影像。概似無法區分這兩種場景，因此由先驗決定。</p>
+<p class="en">A network that predicts depth from one image is in the same position. It must use learned regularities. Van Dijk and de Croon (2019) examined one such network trained on driving scenes. It judged the distance of an obstacle mainly by its vertical position in the image and largely ignored its apparent size. A rule of this kind works on roads and fails where its assumption does not hold, for example for an object that hangs in the air. How these networks are trained, and why their depth often has an unknown scale, is described in <a href="07-3d-vision.html#depth-map">Chapter 7</a>.</p>
+<p class="zh">由單張影像預測深度的網路處境相同，它必須依靠學到的規律。Van Dijk 與 de Croon（2019）分析了一個以行車場景訓練的網路，發現它主要根據障礙物在影像中的垂直位置判斷距離，幾乎忽略物體的表觀大小。這類規則在道路上有效，但在假設不成立時就會失敗，例如懸在空中的物體。這類網路如何訓練，以及深度為何常有未知的尺度，請見<a href="07-3d-vision.html#depth-map">第 7 章</a>。</p>
+<div class="note"><h4><span class="en">Two standards</span><span class="zh">兩種標準</span></h4>
+<p class="en">For an <b>effect</b>, a depth map with the right order and clean outlines is enough, even if every distance is 20 % too large. For a <b>measurement</b>, for example whether a sofa fits through a door, the same map is useless. Decide first which of the two you need.</p>
+<p class="zh">就<b>效果</b>而言，只要前後順序正確、輪廓乾淨，即使每個距離都大了 20 %，深度圖仍然夠用。就<b>量測</b>而言，例如判斷沙發能否通過門口，同一張深度圖就毫無用處。請先決定你需要的是哪一種。</p>
+</div>
+</section>
+
+<section id="parallax" data-slides="24-28,30">
+<h2><span class="en">A new view from one photo</span><span class="zh">由一張照片得到新視角</span></h2>
+<p class="en">Slide the camera sideways by $t$. A point at depth $Z$ moves in the image by</p>
+<p class="zh">把相機橫向移動 $t$，深度為 $Z$ 的點在影像中移動</p>
+<div class="eq">$$s=\frac{f\,t}{Z}$$</div>
+<p class="en">Compare $d=fB/Z$: the two positions of the camera form a stereo pair, one after the other. The dependence on $1/Z$ is called <b>motion parallax</b>. The visual system reads it as depth even when every layer is a flat picture. Cartoons and side-scrolling games use this: they move a few painted layers at different speeds.</p>
+<p class="zh">與 $d=fB/Z$ 比較：相機先後的兩個位置就構成一組立體相機。位移隨 $1/Z$ 變化的現象稱為<b>運動視差</b>（motion parallax）。即使每一層都只是平面圖片，視覺系統也會把它解讀為深度。卡通與橫向捲軸遊戲就利用這一點，讓幾張手繪圖層以不同速度移動。</p>
+<p class="en">With a depth map, one photograph can be turned into a new view:</p>
+<p class="zh">有了深度圖，就能把一張照片變成新的視角：</p>
+<ol class="algo">
+<li><span class="en"><b>Lift.</b> Give every pixel its 3D position from depth and focal length.</span><span class="zh"><b>提升。</b>由深度與焦距求出每個像素的三維位置。</span></li>
+<li><span class="en"><b>Warp.</b> Project the points into the new camera. If two points meet in one pixel, the nearer one wins.</span><span class="zh"><b>變形。</b>把這些點投影到新相機。兩點落在同一像素時，保留較近的一點。</span></li>
+<li><span class="en"><b>Fill.</b> Some pixels of the new view receive no point. Invent their content.</span><span class="zh"><b>填補。</b>新視角中有些像素沒有任何點落入，必須補出內容。</span></li>
+</ol>
+<figure class="fig" id="fig-hole"><div class="fig-scroll" style="--min:36rem">
+<svg viewBox="0 0 660 220" role="img" aria-label="From above: moving the camera uncovers a strip of the background" data-zh-aria-label="俯視圖：移動相機會露出一段背景">
+<path class="ln thick" d="M40 40L620 40"/><text x="46" y="28" class="en ">background, depth Zᵦ</text><text x="46" y="28" class="zh ">背景，深度 Zᵦ</text><rect class="f-3" x="230" y="112" width="110" height="12"/><text x="222" y="123" class="en t-end">object, depth Zₙ</text><text x="222" y="123" class="zh t-end">物體，深度 Zₙ</text><circle class="f-1" cx="285" cy="196" r="6"/><circle class="f-2" cx="405" cy="196" r="6"/><text x="271" y="201" class="en t-end t-1">first camera</text><text x="271" y="201" class="zh t-end t-1">原本的相機</text><text x="419" y="201" class="en t-2">moved camera</text><text x="419" y="201" class="zh t-2">移動後的相機</text><path class="ln" d="M293 196L397 196M389.8 192.5L397 196L389.8 199.5"/><text x="345" y="189" class="t-mid t-i" data-bi>t</text><path class="ln-1 dash" d="M285 196L404.2 40"/><path class="ln-1 dash" d="M285 196L165.8 40"/><path class="ln-2" d="M405 196L264.2 40"/><rect class="f-2" x="264.2" y="34" width="140" height="12"/><text x="334" y="64" class="en t-mid t-2 t-b t-halo">uncovered: no data</text><text x="334" y="64" class="zh t-mid t-2 t-b t-halo">新露出：沒有資料</text>
+</svg>
+</div><figcaption><span class="en">The dashed rays limit what the object hid from the first camera. The moved camera sees part of that region, for which the photo holds no pixels.</span><span class="zh">虛線射線標出物體對原本相機所遮住的範圍。移動後的相機看得到其中一部分，但照片裡沒有那裡的像素。</span></figcaption></figure>
+<p class="en">The width of the hole beside an object at depth $Z_n$ in front of a background at $Z_b$ is the difference of the two shifts:</p>
+<p class="zh">深度 $Z_n$ 的物體位於深度 $Z_b$ 的背景之前，旁邊破洞的寬度就是兩者位移之差：</p>
+<div class="eq">$$w=f\,t\left(\frac1{Z_n}-\frac1{Z_b}\right)$$</div>
+<p class="en">With $f=1000$ px, a movement of 3 cm, a person at 1 m and a wall at 5 m, the hole is 24 px wide. It grows in proportion to the movement. This is why such effects usually keep the virtual camera close to the original one.</p>
+<p class="zh">當 $f=1000$ px、移動 3 cm、人在 1 m、牆在 5 m 時，破洞寬 24 px，且與移動量成正比。因此這類效果通常讓虛擬相機留在原位置附近。</p>
+<div class="demo" data-demo="vfx-parallax">
+<p class="demo-fallback en">Interactive figure: move the camera of a single layered photo and compare the filled holes with the truth. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：移動單張分層照片的相機，並比較填補結果與真實景象。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Two published systems</span><span class="zh">兩個公開的系統</span></h3>
+<p class="en">Both systems below take depth from a single image. They treat the holes in opposite ways: the first avoids them, the second fills them.</p>
+<p class="zh">以下兩個系統都由單張影像取得深度，對破洞的處理卻正好相反：前者避開破洞，後者填補破洞。</p>
+<ul>
+<li><span class="en"><b>Cinematic photos</b> (Google Research, 2021). A network predicts relative depth from one image. The photo is stretched over a mesh built from this depth. Where the mesh has large depth steps, a moving camera shows stretched texture, so the system searches for a camera path on which this is least visible.</span><span class="zh"><b>Cinematic photos</b>（Google Research，2021）：網路由單張影像預測相對深度，再把照片貼到由深度建立的網格上。網格在深度落差大的地方，相機一移動就會出現被拉伸的紋理，因此系統會搜尋讓這種瑕疵最不明顯的相機路徑。</span></li>
+<li><span class="en"><b>Re-composed portraits</b> (Google Research, 2026). A network estimates a 3D point for every pixel and the focal length. The points are rendered from a new camera, and a latent diffusion model fills the holes and corrects the rendering. It was trained on pairs of images with known cameras, and guidance with a different strength per region protects the original content.</span><span class="zh"><b>人像重新構圖</b>（Google Research，2026）：網路為每個像素估計三維點，並估計焦距；這些點由新相機渲染後，再由潛在擴散模型填補破洞並修正畫面。模型以已知相機的影像對訓練，並依區域使用不同的引導強度來保護原始內容。</span></li>
+</ul>
+<p class="en">The second approach allows views that the first must avoid. In return, the viewer cannot tell which part of the background was photographed.</p>
+<p class="zh">第二種做法可以呈現第一種必須避開的視角；代價是觀看的人無從得知背景的哪一部分是真正拍到的。</p>
+</section>
+
+<section id="inpainting" data-slides="29">
+<h2><span class="en">Fill the holes, keep the rest</span><span class="zh">填補破洞，保留其餘</span></h2>
+<p class="en">A diffusion model can generate a complete picture. We want it to generate only the holes. How do we use a model that was trained without any mask? Let $x^{(o)}$ be the warped photo (o for observed) and $m$ a mask with $m=1$ in the holes and $m=0$ where a pixel was observed.</p>
+<p class="zh">擴散模型可以生成整張影像，但我們只想讓它生成破洞。模型訓練時沒有看過遮罩，該如何使用？設 $x^{(o)}$ 為變形後的照片（o 代表 observed，已觀測），遮罩 $m$ 在破洞處為 1，在觀測到的像素處為 0。</p>
+<p class="en"><b>RePaint</b> (Lugmayr et al., CVPR 2022) changes only the sampling. At every denoising step it computes both parts for the next noise level, observed (o) and generated (g), and joins them:</p>
+<p class="zh"><b>RePaint</b>（Lugmayr 等人，CVPR 2022）只改變取樣過程。在每個去噪步驟中，分別算出已觀測（o）與生成（g）兩部分在下一個雜訊等級的結果，再合併：</p>
+<div class="eq">$$\begin{aligned}x_{t-1}^{(o)}&amp;=\sqrt{\ab_{t-1}}\,x^{(o)}+\sqrt{1-\ab_{t-1}}\;\varepsilon,\qquad \varepsilon\sim\N(0,I)\\x_{t-1}^{(g)}&amp;\sim p_\theta(x_{t-1}\mid x_t)\\x_{t-1}&amp;=(1-m)\odot x_{t-1}^{(o)}+m\odot x_{t-1}^{(g)}\end{aligned}$$</div>
+<p class="en">The first line is the closed form of the forward process from <a href="06-diffusion-models.html">Chapter 6</a>: the known pixels receive exactly the noise that belongs to step $t-1$. The network then always sees a complete noisy picture, and its freedom is limited to the mask.</p>
+<p class="zh">第一行就是<a href="06-diffusion-models.html">第 6 章</a>前向過程的封閉形式：已知像素被加上步驟 $t-1$ 應有的雜訊量。如此一來，網路看到的永遠是一張完整的雜訊影像，而它能自由發揮的只有遮罩內。</p>
+<figure class="fig" id="fig-repaint"><div class="fig-scroll" style="--min:38rem">
+<svg viewBox="0 0 700 210" role="img" aria-label="One step of replacement: seen pixels are noised, hole pixels are denoised, then both are joined" data-zh-aria-label="一個取代步驟：觀測到的像素加雜訊，破洞像素去噪，再合併">
+<rect class="s-1" x="10" y="24" width="130" height="54" rx="4"/><text x="75" y="48" class="en t-mid t-b">warped photo</text><text x="75" y="48" class="zh t-mid t-b">變形後的照片</text><text x="75" y="67" class="en t-mid t-dim">observed pixels</text><text x="75" y="67" class="zh t-mid t-dim">觀測到的像素</text><path class="ln" d="M144 51L266 51M258.8 47.5L266 51L258.8 54.5"/><text x="205" y="42" class="en t-mid">add noise</text><text x="205" y="42" class="zh t-mid">加雜訊</text><rect class="s-1" x="270" y="24" width="130" height="54" rx="4"/><text x="335" y="56" class="en t-mid">noisy, step t−1</text><text x="335" y="56" class="zh t-mid">雜訊版，步驟 t−1</text><rect class="f-panel2" x="10" y="122" width="130" height="54" rx="4"/><text x="75" y="154" class="t-mid t-i t-lg" data-bi>xₜ</text><path class="ln" d="M144 149L266 149M258.8 145.5L266 149L258.8 152.5"/><text x="205" y="140" class="en t-mid">denoise</text><text x="205" y="140" class="zh t-mid">去噪</text><rect class="s-2" x="270" y="122" width="130" height="54" rx="4"/><text x="335" y="154" class="en t-mid">new, step t−1</text><text x="335" y="154" class="zh t-mid">新生成，步驟 t−1</text><path class="ln" d="M404 51L506 88M500.4 82.3L506 88L498 88.8"/><path class="ln" d="M404 149L506 112M498 111.2L506 112L500.4 117.7"/><text x="468" y="57" class="t-mid t-1" data-bi>1 − m</text><text x="440" y="158" class="t-mid t-2 t-i" data-bi>m</text><rect class="s-3" x="510" y="72" width="150" height="56" rx="4"/><text x="585" y="96" class="en t-mid t-b">join</text><text x="585" y="96" class="zh t-mid t-b">合併</text><text x="585" y="116" class="t-mid t-i" data-bi>xₜ₋₁</text><path class="ln dash" d="M585 132V200H75V182"/><path class="ln" d="M71 189L75 181L79 189"/><text x="330" y="191" class="en t-mid t-halo">repeat for the next step</text><text x="330" y="191" class="zh t-mid t-halo">進入下一步</text>
+</svg>
+</div><figcaption><span class="en">Conditioning by replacement. The network itself is unchanged.</span><span class="zh">以取代方式施加條件。網路本身完全沒有改變。</span></figcaption></figure>
+<h3><span class="en">Why the seam does not match by itself</span><span class="zh">接縫為什麼不會自動吻合</span></h3>
+<p class="en">The observed part is noised without looking at what the model has generated beside it. After each join, the two halves may disagree, and the model has only the remaining steps to correct this. Late steps are small, so an early mistake stays. RePaint therefore goes back: it adds noise again, from $x_{t-1}$ to $x_t$, and repeats the step. The authors used 250 steps and 10 passes with a jump of 10 steps, and paid with a longer run time.</p>
+<p class="zh">觀測部分在加雜訊時，並沒有參考模型在旁邊生成了什麼。每次合併後，兩半可能互相矛盾，而模型只剩下後續的步驟可以修正。後期步驟的變動很小，因此早期的錯誤會留下來。RePaint 的做法是退回去：把 $x_{t-1}$ 重新加雜訊回到 $x_t$，再做一次。作者使用 250 個步驟、10 次重複、每次跳躍 10 步，代價是執行時間變長。</p>
+<p class="en">The figure below shows this with pictures of only two “pixels”, one seen and one missing. The data has three clusters, so the exact denoiser is known and no training is involved. The middle cluster was chosen as the default because it shows the problem best. For the right cluster nearly every result fits, even with a single pass.</p>
+<p class="zh">下圖以只有兩個「像素」的影像說明，一個已知、一個缺失。資料分成三群，因此可以直接寫出精確的去噪器，不需要訓練。預設選擇中間那一群，因為它最能呈現問題；若選右邊那一群，即使只做一次，幾乎每個結果也都吻合。</p>
+<div class="demo" data-demo="vfx-repaint">
+<p class="demo-fallback en">Interactive figure: generate the missing half of a two-number picture with one or more passes per step. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以每步一次或多次的方式，生成兩個數值中缺失的一半。需要啟用 JavaScript。</p>
+</div>
+<div class="warn"><h4><span class="en">Where this breaks in a 3D effect</span><span class="zh">在三維效果中的問題</span></h4>
+<p class="en">The mask comes from the depth map. If the depth is wrong at an outline, pixels of the person are warped with the background and marked as “observed”. The model must keep them, and a perfect fill cannot repair them. Practical systems enlarge the mask a little, or train the model to correct such errors as well.</p>
+<p class="zh">遮罩來自深度圖。若輪廓處的深度錯誤，人物的像素會跟著背景一起變形，還被標記為「已觀測」。模型必須保留它們，再完美的填補也無法修復。實際系統會把遮罩稍微擴大，或訓練模型一併修正這類錯誤。</p>
+</div>
+<p class="en">Models trained for inpainting receive the mask and the known pixels as extra input channels. They avoid the repeated passes but need training pairs. Both ways leave the central fact unchanged: the content of the hole is plausible, not observed.</p>
+<p class="zh">專為填補而訓練的模型，會把遮罩與已知像素當成額外的輸入通道。它不需要重複多次，但需要成對的訓練資料。無論哪一種方式，根本的事實不變：破洞中的內容只是合理，並不是觀測得到的。</p>
+</section>
+
+<section id="bullet-time" data-slides="31-32">
+<h2><span class="en">Many viewpoints of one instant</span><span class="zh">同一瞬間的多個視角</span></h2>
+<p class="en">So far the scene held still. Now something moves, a dancer for example, and we want to stop time and fly around the person. This effect is known as <b>bullet time</b>. What data does it need?</p>
+<p class="zh">到目前為止場景都是靜止的。現在有東西在動，例如一位舞者，而我們想讓時間停住，並繞著人物飛行。這種效果稱為<b>子彈時間</b>（bullet time）。它需要什麼資料？</p>
+<p class="en">Write all possible pictures into a grid with one row per viewpoint and one column per moment. A picture $I(v,t)$ is one cell. Every kind of recording marks some cells. A camera on a tripod marks a row; a camera that is carried around marks a path from corner to corner. Every effect asks for cells too: bullet time for all viewpoints at one moment, a second camera path for another line, and a 4D scene for the complete grid.</p>
+<p class="zh">把所有可能的畫面排成一張表，每一列是一個視角，每一行（column）是一個時刻，一張畫面 $I(v,t)$ 就是一格。每種拍攝方式都會標出一些格子：腳架上的相機標出一列，邊走邊拍的相機則由一角走到另一角。每種效果也需要一些格子：子彈時間需要同一時刻的所有視角，另一條相機路徑需要另一條線，4D 場景則需要整張表。</p>
+<div class="demo" data-demo="vfx-grid">
+<p class="demo-fallback en">Interactive figure: choose how a scene is filmed and which pictures are wanted; count the cells that must be generated. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：選擇拍攝方式與想要的畫面，計算有多少格必須生成。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The classical answer is to place many cameras around the scene and release them at the same moment. Views between two neighbouring cameras are interpolated from their matches: a point with disparity $d$ appears halfway after a shift of $d/2$. Every pixel then lies between two measurements. Walking around with a single camera gives the same row of viewpoints only if nothing moves in the meantime.</p>
+<p class="zh">傳統的做法是在場景周圍架設許多相機，並在同一瞬間拍攝。相鄰兩台相機之間的視角則由對應點內插：視差為 $d$ 的點，在正中間的視角只移動 $d/2$。因此每個像素都介於兩個量測之間。若只用一台相機繞行，除非過程中沒有任何東西移動，否則得不到同樣的一組視角。</p>
+<p class="en">The other answer is to generate the missing cells. For this, the row and the column must be separate inputs of the model. Ordinary videos teach the opposite: the camera moves while the scene moves, so the training data rarely shows one change without the other. The next two sections describe solutions.</p>
+<p class="zh">另一種做法是生成缺少的格子。為此，列與行必須是模型的兩個獨立輸入。一般影片教的卻正好相反：相機移動時場景也在動，訓練資料很少單獨呈現其中一種變化。接下來兩節介紹解決方法。</p>
+</section>
+
+<section id="camera-control" data-slides="33-35">
+<h2><span class="en">A video model with a steerable camera</span><span class="zh">可以控制相機的影片模型</span></h2>
+<p class="en">A video diffusion transformer cuts the compressed video into patches in space and time, and each patch becomes a <b>token</b>. Attention lets every token look at the others. To control the camera, tell each token where it is seen from. There are several published ways to do so:</p>
+<p class="zh">影片擴散 Transformer 會把壓縮後的影片在空間與時間上切成小塊，每一塊成為一個 <b>token</b>，再透過注意力讓每個 token 參考其他 token。若要控制相機，就要告訴每個 token 它是從哪裡看到的。已發表的做法有好幾種：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Method</span><span class="zh">方法</span></th><th scope="col"><span class="en">How the camera enters</span><span class="zh">相機資訊如何輸入</span></th><th scope="col"><span class="en">How the source or the time enters</span><span class="zh">來源影片或時間如何輸入</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">CameraCtrl (He et al., 2024)</span><span class="zh">CameraCtrl（He 等人，2024）</span></th><td><span class="en">one ray per pixel, in Plücker coordinates $(o\times r,\;r)$ for camera centre $o$ and direction $r$</span><span class="zh">每個像素一條射線，以 Plücker 座標 $(o\times r,\;r)$ 表示，$o$ 為相機中心，$r$ 為方向</span></td><td><span class="en">text or image prompt; no source video</span><span class="zh">文字或影像提示；沒有來源影片</span></td></tr>
+<tr><th scope="row"><span class="en">ReCamMaster (Bai et al., ICCV 2025)</span><span class="zh">ReCamMaster（Bai 等人，ICCV 2025）</span></th><td><span class="en">the 3 × 4 matrix of rotation and translation of each frame, passed through one linear layer and added to the features</span><span class="zh">每張畫面的 3 × 4 旋轉與平移矩陣，經過一個線性層後加到特徵上</span></td><td><span class="en">the tokens of the source video are appended along the frame axis</span><span class="zh">來源影片的 token 沿畫面軸接在後面</span></td></tr>
+<tr><th scope="row"><span class="en">BulletTime (Wang et al., CVPR 2026)</span><span class="zh">BulletTime（Wang 等人，CVPR 2026）</span></th><td><span class="en">a positional encoding inside attention that contains the camera pose, and a normalisation that depends on it</span><span class="zh">注意力中包含相機姿態的位置編碼，以及隨姿態調整的正規化</span></td><td><span class="en">a continuous world time enters in the same two places, so time can be stopped</span><span class="zh">連續的世界時間也由這兩處輸入，因此可以讓時間停住</span></td></tr>
+</tbody></table></div>
+<figure class="fig" id="fig-tokens"><div class="fig-scroll" style="--min:38rem">
+<svg viewBox="0 0 700 190" role="img" aria-label="Tokens of source and target video with camera and time information enter a transformer" data-zh-aria-label="來源影片與目標影片的 token 帶著相機與時間資訊進入 Transformer">
+<rect class="s-1" x="14" y="40" width="30" height="30"/><rect class="s-2" x="14" y="116" width="30" height="30"/><rect class="s-1" x="48" y="40" width="30" height="30"/><rect class="s-2" x="48" y="116" width="30" height="30"/><rect class="s-1" x="82" y="40" width="30" height="30"/><rect class="s-2" x="82" y="116" width="30" height="30"/><rect class="s-1" x="116" y="40" width="30" height="30"/><rect class="s-2" x="116" y="116" width="30" height="30"/><text x="80" y="30" class="en t-mid t-1">source video (observed)</text><text x="80" y="30" class="zh t-mid t-1">來源影片（已觀測）</text><text x="80" y="166" class="en t-mid t-2">new video (noise at first)</text><text x="80" y="166" class="zh t-mid t-2">新影片（起初為雜訊）</text><path class="ln" d="M156 55L266 84M259.9 78.8L266 84L258.1 85.5"/><path class="ln" d="M156 131L266 102M258.1 100.5L266 102L259.9 107.2"/><text x="212" y="136" class="en ">+ camera pose</text><text x="212" y="136" class="zh ">＋相機姿態</text><text x="212" y="154" class="en ">+ world time</text><text x="212" y="154" class="zh ">＋世界時間</text><rect class="s-3" x="270" y="62" width="170" height="62" rx="4"/><text x="355" y="88" class="en t-mid t-b">attention over</text><text x="355" y="88" class="zh t-mid t-b">對所有 token</text><text x="355" y="107" class="en t-mid t-b">all tokens</text><text x="355" y="107" class="zh t-mid t-b">計算注意力</text><path class="ln" d="M444 93L526 93M518.8 89.5L526 93L518.8 96.5"/><rect class="s-2" x="532" y="76" width="32" height="32"/><rect class="s-2" x="568" y="76" width="32" height="32"/><rect class="s-2" x="604" y="76" width="32" height="32"/><rect class="s-2" x="640" y="76" width="32" height="32"/><text x="602" y="132" class="en t-mid">denoised new video</text><text x="602" y="132" class="zh t-mid">去噪後的新影片</text>
+</svg>
+</div><figcaption><span class="en">Control by conditioning. The camera pose steers the viewpoint; holding the world time constant freezes the scene.</span><span class="zh">以條件進行控制。相機姿態決定視角；讓世界時間保持不變，場景就會凍結。</span></figcaption></figure>
+<p class="en"><b>Training data is the bottleneck.</b> To learn “same event, other camera”, a model needs scenes filmed by several synchronised cameras, and such recordings are rare. The authors of ReCamMaster rendered them in a game engine: 136,000 videos of 13,600 dynamic scenes.</p>
+<p class="zh"><b>訓練資料是瓶頸。</b>要學會「同一事件、不同相機」，模型需要由多台同步相機拍攝的場景，而這種素材很少。ReCamMaster 的作者用遊戲引擎渲染：13,600 個動態場景，共 136,000 段影片。</p>
+<p class="en"><b>What is guaranteed?</b> Nothing geometric. All pixels of the new video are generated, also the ones that the source shows clearly. There is no 3D scene inside the model that forces two outputs to agree. A hand may have a different shape when the camera returns. Compared with “warp, then fill”, the camera may move much farther, and less is certain.</p>
+<p class="zh"><b>保證了什麼？</b>在幾何上沒有任何保證。新影片的所有像素都是生成的，包括來源影片中清楚可見的部分。模型內部沒有一個三維場景迫使兩次輸出彼此一致，相機轉回來時，手的形狀可能已經不同。與「變形再填補」相比，相機可以移動得遠得多，但能確定的部分也更少。</p>
+</section>
+
+<section id="four-d" data-slides="36-38">
+<h2><span class="en">From generated views to one 4D scene</span><span class="zh">由生成的視角得到一個 4D 場景</span></h2>
+<p class="en">Generated views may contradict each other. One remedy is to force them through a single scene. <b>CAT4D</b> (Wu et al., CVPR 2025) works in two stages:</p>
+<p class="zh">生成的視角可能互相矛盾。補救方法之一，是迫使它們通過同一個場景。<b>CAT4D</b>（Wu 等人，CVPR 2025）分成兩個階段：</p>
+<ol class="algo">
+<li><span class="en">A multi-view video diffusion model takes one ordinary video and generates what other cameras would have seen at the same moments. It fills the grid.</span><span class="zh">多視角影片擴散模型以一段普通影片為輸入，生成其他相機在相同時刻會看到的畫面，也就是把表格填滿。</span></li>
+<li><span class="en">A moving 3D Gaussian scene is fitted to the filled grid. Every picture is a constraint.</span><span class="zh">以填滿的表格擬合一個會動的三維高斯場景，每張畫面都是一個限制條件。</span></li>
+</ol>
+<div class="eq">$$\min_\theta\;\sum_{v,t}\ell\Bigl(\mathcal R\bigl(G_\theta(t),\,\kappa_v\bigr),\;\hat I(v,t)\Bigr)$$</div>
+<p class="en">$G_\theta(t)$ are the Gaussians at time $t$, $\kappa_v$ is the camera, and $\hat I(v,t)$ is a generated or a real picture. The loss $\ell$ mixes pixel and perceptual differences. This is analysis by synthesis again, with one change: most of the “photographs” were never taken.</p>
+<p class="zh">$G_\theta(t)$ 是時刻 $t$ 的高斯，$\kappa_v$ 是相機，$\hat I(v,t)$ 是生成或真實的畫面，損失 $\ell$ 結合了像素差異與感知差異。這又是以合成進行分析，只有一點不同：大部分的「照片」從來沒有拍過。</p>
+<p class="en">The result is consistent by construction, because all pictures come from one scene. But consistency is not truth. If two generated pictures place an edge at different positions, a squared error is smallest for a mixture of both, and the edge becomes soft. If all pictures share the same mistake, the scene shows it sharply from every side.</p>
+<p class="zh">因為所有畫面都來自同一個場景，結果必然一致。但一致不等於真實。如果兩張生成的畫面把同一條邊緣放在不同位置，平方誤差會在兩者混合時最小，邊緣因此變得柔和。如果所有畫面都犯同樣的錯，這個錯誤從每個方向看都會很清晰。</p>
+<p class="en">The price is time. The authors report about one minute on 16 GPUs to generate 128 views for each moment, and about 25 minutes on one GPU for the fit. <b>BulletGen</b> (Rozumny et al., 2025) turns the order around: it first reconstructs the video as a 4D Gaussian scene, then generates views at selected frozen moments and uses them to repair the parts that no camera saw.</p>
+<p class="zh">代價是時間。作者表示，每個時刻生成 128 個視角，在 16 顆 GPU 上約需一分鐘；擬合則在單顆 GPU 上約需 25 分鐘。<b>BulletGen</b>（Rozumny 等人，2025）把順序反過來：先由影片重建 4D 高斯場景，再於選定的凍結時刻生成視角，用來修補沒有相機看到的部分。</p>
+<p class="en">To compare the methods so far, ask what you could check. After a warp, the visible pixels can be compared with the photo one by one. In a re-filmed video no pixel is a copy, and the model contains no shape to inspect. A fitted 4D scene can at least be rendered from the input camera and compared with the input video; the other views have no such reference.</p>
+<p class="zh">要比較目前為止的方法，可以問：有什麼是能夠檢查的？變形之後，看得到的像素可以逐一與照片比對。重新拍攝的影片中沒有任何像素是複製而來的，模型內也沒有可供檢視的形狀。擬合出的 4D 場景至少可以從原本的相機位置渲染，再與輸入影片比對；其他視角則沒有這樣的參考。</p>
+</section>
+
+<section id="single-image-3d" data-slides="39-41">
+<h2><span class="en">A 3D object from one photo</span><span class="zh">由一張照片得到三維物體</span></h2>
+<p class="en">Push the idea to its limit: one photo, one object, and you want to walk all the way around it. No parallax is available, and half of the surface was never visible. The model can only use what it learned about chairs, shoes and lamps, plus the monocular cues in the picture.</p>
+<p class="zh">把這個想法推到極限：只有一張照片、一個物體，卻想繞著它看一圈。這時沒有任何視差可用，而且一半的表面從未出現在畫面中。模型只能依靠它對椅子、鞋子與燈具的既有知識，再加上影像中的單眼線索。</p>
+<p class="en"><b>SAM 3D</b> (SAM 3D Team, 2025) is a recent example. Given an image and the mask of an object, it generates shape, texture and the placement of the object in the scene. Because 3D labels for ordinary photos hardly exist, the training starts with synthetic objects and continues with real photos, for which the model proposes several shapes and people choose the best. The most difficult cases go to professional 3D artists. The authors report that people preferred its results at least five times as often as those of earlier methods, and they published a test set of 1,000 pairs of images and artist-made objects. A separate model, <b>SAM 3D Body</b> (Yang et al., 2026), estimates pose and shape of a person.</p>
+<p class="zh"><b>SAM 3D</b>（SAM 3D Team，2025）是近期的例子。輸入一張影像與物體的遮罩，它會生成形狀、紋理以及物體在場景中的位置。一般照片幾乎沒有三維標註，因此訓練先使用合成物體，再使用真實照片：由模型提出數個形狀，讓人挑選最好的，最困難的案例則交給專業的三維美術人員。作者表示，人們偏好其結果的次數至少是先前方法的五倍，並公開了 1,000 組影像與美術人員所製物體的測試集。另一個獨立的模型 <b>SAM 3D Body</b>（Yang 等人，2026）則估計人體的姿態與體型。</p>
+<p class="en">Ask of every such result which side the camera saw. The front can be compared with the photo. The back is a sample from the distribution of backs that fit this front: run the model again with other noise, and it may differ. This is fine for a game or for trying furniture in a room. It is not a basis for measuring, repairing or judging the real object.</p>
+<p class="zh">面對這類結果，都該問相機看到的是哪一面。正面可以和照片比對；背面則是從「與這個正面相符的各種背面」中抽出的一個樣本，換一組雜訊再執行一次，結果就可能不同。用於遊戲或在房間中試擺家具沒有問題，但不能作為測量、維修或判斷真實物體的依據。</p>
+</section>
+
+<section id="attention-cost" data-slides="42-43">
+<h2><span class="en">What inventing costs</span><span class="zh">補出內容的代價</span></h2>
+<p class="en">Shifting a few layers is work for any graphics chip. Generating a video is not. Where does the difference come from? Count the tokens. A typical video model (the numbers follow the technical report of Wan, 2025) compresses 8 times in width and height and 4 times in time, keeps the first frame separate, and joins 2 × 2 latent pixels to one token:</p>
+<p class="zh">移動幾個圖層，任何繪圖晶片都做得到；生成影片則不然。差別從何而來？我們來數 token。典型的影片模型（以下數字依據 Wan 的技術報告，2025）在寬與高各壓縮 8 倍、時間壓縮 4 倍，第一張畫面單獨處理，再把 2 × 2 個潛在像素合成一個 token：</p>
+<div class="eq">$$n=\left(1+\frac{T-1}{4}\right)\cdot\frac{H}{16}\cdot\frac{W}{16}$$</div>
+<p class="en">Five seconds at 16 frames per second are $T=81$ frames. At 1280 × 720 this gives $n=21\cdot45\cdot80=75{,}600$ tokens. A single picture of the same size has $45\cdot80=3600$.</p>
+<p class="zh">每秒 16 張、長 5 秒的影片有 $T=81$ 張畫面，在 1280 × 720 下得到 $n=21\cdot45\cdot80=75{,}600$ 個 token。同樣大小的單張影像只有 $45\cdot80=3600$ 個。</p>
+<p class="en">Full attention compares every token with every other, so this part grows by $21^2=441$. Is the whole model 441 times slower? No. A transformer layer of width $d$ needs roughly</p>
+<p class="zh">完整的注意力會讓每個 token 與其他所有 token 比較，因此這部分增加為 $21^2=441$ 倍。整個模型也慢 441 倍嗎？不是。寬度為 $d$ 的 Transformer 層大約需要</p>
+<div class="eq">$$\underbrace{2n^2d}_{QK\T,\;\;AV}\;+\;\underbrace{12\,nd^2}_{4nd^2+8nd^2}$$</div>
+<p class="en">multiplications: the first term for the attention matrix and its product with the values, the second for the four projections and a feed-forward block of width $4d$. The two terms are equal at $n=6d$. With $d=1536$ that is 9216 tokens: one image lies below, a video far above. The complete layer grows by a factor of about 139.</p>
+<p class="zh">次乘法：第一項是注意力矩陣以及它與 value 的乘積，第二項是四個投影與寬度 $4d$ 的前饋區塊。兩項在 $n=6d$ 時相等；若 $d=1536$，就是 9216 個 token，單張影像低於它，影片則遠高於它。整層的成長約為 139 倍。</p>
+<div class="demo" data-demo="vfx-tokens">
+<p class="demo-fallback en">Interactive figure: change length and frame size of a video and compare one transformer layer with a single image. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：改變影片的長度與畫面大小，並與單張影像比較一個 Transformer 層的計算量。需要啟用 JavaScript。</p>
+</div>
+<p class="en">This is one layer in one denoising step. For a complete run, multiply by the number of layers, by the number of steps, and by two for classifier-free guidance. The table does this for an assumed model with 30 layers of width 1536 and 50 steps, on an assumed chip that really achieves $10^{13}$ multiplications per second:</p>
+<p class="zh">以上只是單一去噪步驟中的一層。若要計算完整的生成過程，還要乘上層數、步驟數，使用無分類器引導時再乘以 2。下表假設模型有 30 層、寬度 1536、執行 50 個步驟，並假設晶片實際能達到每秒 $10^{13}$ 次乘法：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Task at 1280 × 720</span><span class="zh">工作（1280 × 720）</span></th><th scope="col"><span class="en">Tokens</span><span class="zh">token 數</span></th><th scope="col"><span class="en">Multiplications</span><span class="zh">乘法次數</span></th><th scope="col"><span class="en">Time</span><span class="zh">時間</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">warp one picture (4 weights × 3 colours per pixel)</span><span class="zh">變形一張影像（每像素 4 個權重 × 3 個顏色）</span></th><td data-bi>–</td><td data-bi>1.1 × 10⁷</td><td data-bi>1 µs</td></tr>
+<tr><th scope="row"><span class="en">generate one picture</span><span class="zh">生成一張影像</span></th><td data-bi>3,600</td><td data-bi>4.3 × 10¹⁴</td><td><span class="en">43 s</span><span class="zh">43 秒</span></td></tr>
+<tr><th scope="row"><span class="en">generate a video of 5 s</span><span class="zh">生成 5 秒的影片</span></th><td data-bi>75,600</td><td data-bi>5.9 × 10¹⁶</td><td><span class="en">1.6 hours</span><span class="zh">1.6 小時</span></td></tr>
+<tr><th scope="row"><span class="en">the same, with a source video as extra tokens</span><span class="zh">同上，並以來源影片作為額外的 token</span></th><td data-bi>151,200</td><td data-bi>2.2 × 10¹⁷</td><td><span class="en">6.2 hours</span><span class="zh">6.2 小時</span></td></tr>
+</tbody></table></div>
+<p class="en">The times are lower bounds for this assumed chip, because moving the data is not counted. Fewer steps, smaller latents and attention that is limited to neighbours reduce the numbers by large factors, but moving pixels stays many orders of magnitude cheaper than generating them. When a chip is limited by arithmetic and when by memory traffic is the subject of <a href="08-industry-intelligence.html">Chapter 8</a>.</p>
+<p class="zh">這些時間是該假設晶片的下限，因為沒有計入搬移資料的時間。減少步驟、縮小潛在表示，或把注意力限制在鄰近範圍，都能大幅降低這些數字，但移動像素仍比生成像素便宜許多個數量級。晶片何時受限於計算量、何時受限於記憶體流量，是<a href="08-industry-intelligence.html">第 8 章</a>的主題。</p>
+</section>
+
+<section id="scene-model" data-slides="46-57">
+<h2><span class="en">One scene, many views</span><span class="zh">一個場景，許多視角</span></h2>
+<p class="en">So far every new picture was a new computation from scratch. If many pictures of the same place are needed, it pays to compute one description of the scene and to <b>render</b> the pictures from it. How expensive is one rendered picture? <a href="07-3d-vision.html">Chapter 7</a> introduces the representations. For the cost, only the direction of the calculation matters:</p>
+<p class="zh">到目前為止，每張新畫面都要從頭計算。如果同一個地方需要許多畫面，先算出一份場景描述，再由它<b>渲染</b>各張畫面就比較划算。渲染一張畫面要多少代價？各種表示法請見<a href="07-3d-vision.html">第 7 章</a>；就成本而言，重要的只有計算的方向：</p>
+<ul>
+<li><span class="en"><b>From the pixel to the scene.</b> Follow the ray of each pixel and evaluate the scene at many positions. The work is pixels × samples per ray. Voxel grids and <a href="07-3d-vision.html#nerf">NeRF</a> are rendered this way.</span><span class="zh"><b>由像素到場景。</b>沿著每個像素的射線，在許多位置計算場景的數值。工作量為像素數 × 每條射線的樣本數。體素網格與 <a href="07-3d-vision.html#nerf">NeRF</a> 屬於這一類。</span></li>
+<li><span class="en"><b>From the scene to the pixel.</b> Take each element, project it and add it to the pixels that it covers. The work grows with the number of elements and with the area they cover. Triangles, points and <a href="07-3d-vision.html#gaussian-splatting">3D Gaussians</a> are rendered this way.</span><span class="zh"><b>由場景到像素。</b>逐一取出每個元素，投影後加到它所覆蓋的像素上。工作量隨元素數量與覆蓋面積增加。三角形、點與<a href="07-3d-vision.html#gaussian-splatting">三維高斯</a>屬於這一類。</span></li>
+</ul>
+<h3><span class="en">Counting the operations of NeRF</span><span class="zh">計算 NeRF 的運算次數</span></h3>
+<p class="en">The original network has eight layers of 256 units and a small colour branch. Counting its weights gives 593,408 multiplications per query, or about 1.19 million operations when additions are counted as well. A ray uses 64 coarse samples and then 64 + 128 samples in the fine network, together 256 queries. For one frame of 1920 × 1080:</p>
+<p class="zh">原始網路有八層、每層 256 個單元，另有一個小的顏色分支。依權重數計算，每次查詢需要 593,408 次乘法，若連加法一併計入，約為 119 萬次運算。每條射線先取 64 個粗略樣本，再以 64 + 128 個樣本查詢精細網路，共 256 次查詢。對一張 1920 × 1080 的畫面：</p>
+<div class="eq">$$2.07\times10^{6}\;\cdot\;256\;\cdot\;1.19\times10^{6}\;\approx\;6.3\times10^{14}$$</div>
+<p class="en">A headset with 72 frames per second would need $4.5\times10^{16}$ operations per second, far beyond any portable device. The authors measured about 30 seconds for a frame of 800 × 800. At the same rate, a 1080p frame would take about 97 seconds, about 7,000 times longer than the 13.9 ms available per frame. Later variants of NeRF are much faster; Chapter 7 describes them.</p>
+<p class="zh">若頭戴裝置每秒顯示 72 張，就需要每秒 $4.5\times10^{16}$ 次運算，遠超過任何可攜式裝置的能力。作者實測一張 800 × 800 的畫面約需 30 秒；以相同速率推算，1080p 畫面約需 97 秒，約為每張畫面可用時間 13.9 ms 的 7,000 倍。後來的 NeRF 改良版快得多，請見第 7 章。</p>
+<h3><span class="en">Counting the bytes of splatting</span><span class="zh">計算潑濺的位元組</span></h3>
+<p class="en">One Gaussian stores 3 numbers for position, 3 for scale, 4 for rotation, 1 for opacity and 48 for colour (16 spherical-harmonic coefficients for each of three channels). These are 59 numbers, or 236 bytes in 32-bit format. Three million Gaussians occupy 708 MB. No network runs during rendering; the work is projecting, sorting and blending, which graphics chips do well. The paper reports at least 30 frames per second at 1080p on a desktop GPU.</p>
+<p class="zh">一個高斯儲存位置 3 個數、尺度 3 個、旋轉 4 個、不透明度 1 個，以及顏色 48 個（三個通道各 16 個球諧係數），共 59 個數，以 32 位元格式儲存為 236 bytes。三百萬個高斯占 708 MB。渲染時不需要執行網路，只有投影、排序與混合，正是繪圖晶片擅長的工作。論文指出，在桌上型 GPU 上以 1080p 可達每秒 30 張以上。</p>
+<p class="en">The network of NeRF, in contrast, fits into about 5 MB. The two methods meet different limits, which the next figure puts side by side:</p>
+<p class="zh">相較之下，NeRF 的網路只有約 5 MB。兩種方法碰到的限制不同，下圖把它們並列：</p>
+<div class="demo" data-demo="vfx-cost">
+<p class="demo-fallback en">Interactive figure: set resolution, frame rate and storage format and read the operations of NeRF and the traffic of splatting. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：設定解析度、畫面更新率與儲存格式，讀取 NeRF 的運算量與潑濺的資料流量。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">How many Gaussians?</span><span class="zh">需要多少個高斯？</span></h3>
+<p class="en">Quality rises with the number of Gaussians, but how fast? The next figure rebuilds a small picture from flat 2D Gaussians. It always adds the one that reduces the squared error most. This toy differs from 3DGS, which adjusts all Gaussians together by gradient descent and blends them in order of depth.</p>
+<p class="zh">高斯越多，品質越高，但提升得多快？下圖以平面的二維高斯重建一張小影像，每次都加入最能降低平方誤差的那一個。這個簡化例子與 3DGS 不同：3DGS 以梯度下降同時調整所有高斯，並依深度順序混合。</p>
+<div class="demo" data-demo="vfx-gaussians">
+<p class="demo-fallback en">Interactive figure: build a small picture from more and more Gaussians and watch quality and memory. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：用越來越多的高斯組成一張小影像，觀察品質與記憶體。需要啟用 JavaScript。</p>
+</div>
+<p class="en">In this experiment each doubling adds a little more than 1 dB. Good quality therefore becomes expensive, and there is much interest in primitives that say more per byte. A hair is a good example: it needs a long chain of small blobs, although it is a single curve. <b>Spaghetti Splatting</b> (Shramko et al., preprint 2026) uses soft curves as primitives. A curve of length zero is an ordinary Gaussian, so the method contains 3DGS as a special case. The strands stay connected and can be moved by a physics simulation.</p>
+<p class="zh">在這個實驗中，數量每加倍一次，只增加 1 dB 多一點。高品質因此很昂貴，也讓人想尋找每個位元組能表達更多內容的基本元素。頭髮就是好例子：它其實只是一條曲線，卻需要一長串小高斯。<b>Spaghetti Splatting</b>（Shramko 等人，2026 年預印本）以柔和的曲線作為基本元素。長度為零的曲線就是普通的高斯，所以 3DGS 是它的特例。這些線條保持連續，也可以用物理模擬驅動。</p>
+<p class="en">The choice of element also decides which part of a graphics chip can be used. The fixed units of the chip handle points, lines and triangles, as the authors of Spaghetti Splatting note. The original 3DGS does not use them: its authors wrote their own rasteriser as a general-purpose program (CUDA).</p>
+<p class="zh">元素的選擇也決定了能使用繪圖晶片的哪一部分。Spaghetti Splatting 的作者指出，晶片的固定單元是為點、線與三角形最佳化的。原始的 3DGS 並未使用這些單元，作者以通用程式（CUDA）自行撰寫了光柵化程式。</p>
+</section>
+
+<section id="feed-forward" data-slides="58-61">
+<h2><span class="en">Reconstruction in one forward pass</span><span class="zh">一次前向計算完成重建</span></h2>
+<p class="en">Both methods above are fitted to every scene separately. That takes 48 GPU hours for Mip-NeRF 360, a high-quality relative of NeRF, and 35 to 45 minutes for 3D Gaussian Splatting, as reported in the 3DGS paper. Both also need camera poses that were computed beforehand. Can a network learn the general rule “photos to 3D”, so that a new scene needs no optimisation at all?</p>
+<p class="zh">以上兩種方法都要針對每個場景分別擬合。根據 3DGS 論文，高品質的 NeRF 改良版 Mip-NeRF 360 需要 48 GPU 小時，3D Gaussian Splatting 需要 35 到 45 分鐘，而且兩者都需要事先算好的相機姿態。能不能讓網路學會「由照片到三維」的通則，使新場景完全不需要最佳化？</p>
+<p class="en"><b>DUSt3R</b> (Wang et al., CVPR 2024) showed that this works for two images. It predicts a <b>point map</b> for each image: for every pixel the 3D point that it shows, $P(u,v)\in\R^3$, with both maps in the coordinate system of the first camera. Matches, relative pose, focal length and depth can all be read from these maps afterwards. The order of the classical pipeline is reversed: geometry comes first and calibration follows. For more than two images, the pairs must still be aligned by an optimisation.</p>
+<p class="zh"><b>DUSt3R</b>（Wang 等人，CVPR 2024）證明兩張影像就能做到。它為每張影像預測一張<b>點圖</b>（point map）：每個像素對應其所顯示的三維點 $P(u,v)\in\R^3$，且兩張點圖都使用第一台相機的座標系。之後可由點圖讀出對應關係、相對姿態、焦距與深度。傳統流程的順序因此反過來：先有幾何，再得到校正。超過兩張影像時，各組影像對仍須以最佳化對齊。</p>
+<p class="en"><b>VGGT</b> (Wang et al., CVPR 2025) takes one to several hundred images at once. Its 24 blocks alternate between attention inside each image and attention across all images. One pass returns cameras, depth maps, point maps and point tracks. Its successor <b>VGGT-Ω</b> (Wang et al., CVPR 2026) replaces part of the global attention by attention among a few <b>register</b> tokens per image, which carry a summary; training needs about 30 % of the memory of its predecessor.</p>
+<p class="zh"><b>VGGT</b>（Wang 等人，CVPR 2025）可同時輸入一張到數百張影像。它的 24 個區塊交替進行單張影像內的注意力與跨所有影像的注意力，一次計算就輸出相機、深度圖、點圖與點軌跡。後續的 <b>VGGT-Ω</b>（Wang 等人，CVPR 2026）以每張影像中少數幾個承載摘要的 <b>register</b> token 之間的注意力，取代部分的全域注意力，訓練時的記憶體約為前作的 30 %。</p>
+<figure class="fig" id="fig-vggt"><div class="fig-row" style="--min:17rem">
+<div><svg viewBox="0 0 320 215" role="img" aria-label="VGGT time against number of images" data-zh-aria-label="VGGT 時間與影像數的關係">
+<path class="ln-dim thin" d="M52 170L302 170"/><text x="46" y="174" class="t-end t-sm" data-bi>0.01</text><path class="ln-dim thin" d="M52 123.3L302 123.3"/><text x="46" y="127.33333333333334" class="t-end t-sm" data-bi>0.1</text><path class="ln-dim thin" d="M52 76.7L302 76.7"/><text x="46" y="80.66666666666667" class="t-end t-sm" data-bi>1</text><path class="ln-dim thin" d="M52 30L302 30"/><text x="46" y="34" class="t-end t-sm" data-bi>10</text><path class="ln-dim" d="M52 170L52 175"/><text x="52" y="190" class="t-mid t-sm" data-bi>1</text><path class="ln-dim" d="M152.9 170L152.9 175"/><text x="152.92360215458757" y="190" class="t-mid t-sm" data-bi>10</text><path class="ln-dim" d="M253.8 170L253.8 175"/><text x="253.84720430917514" y="190" class="t-mid t-sm" data-bi>100</text><path class="ln-dim" d="M52 170L302 170"/><path class="ln-2 thick" d="M52.0 141.9L82.4 137.4L112.8 130.6L143.1 121.4L152.9 116.5L183.3 100.4L223.5 75.9L253.8 53.6L284.2 32.7"/><circle class="f-2" cx="52" cy="141.9" r="4"/><circle class="f-2" cx="82.4" cy="137.4" r="4"/><circle class="f-2" cx="112.8" cy="130.6" r="4"/><circle class="f-2" cx="143.1" cy="121.4" r="4"/><circle class="f-2" cx="152.9" cy="116.5" r="4"/><circle class="f-2" cx="183.3" cy="100.4" r="4"/><circle class="f-2" cx="223.5" cy="75.9" r="4"/><circle class="f-2" cx="253.8" cy="53.6" r="4"/><circle class="f-2" cx="284.2" cy="32.7" r="4"/><text x="177" y="209" class="en t-mid t-sm">input images</text><text x="177" y="209" class="zh t-mid t-sm">輸入影像數</text><text x="8" y="18" class="en t-sm">seconds</text><text x="8" y="18" class="zh t-sm">秒</text>
+</svg>
+<p class="en"><b>Time.</b> From 100 to 200 images it grows 2.8 times.</p>
+<p class="zh"><b>時間。</b>由 100 張增加到 200 張時，增為 2.8 倍。</p>
+</div>
+<div><svg viewBox="0 0 320 215" role="img" aria-label="VGGT memory against number of images" data-zh-aria-label="VGGT 記憶體與影像數的關係">
+<path class="ln-dim thin" d="M52 170L302 170"/><text x="46" y="174" class="t-end t-sm" data-bi>1</text><path class="ln-dim thin" d="M52 100L302 100"/><text x="46" y="104" class="t-end t-sm" data-bi>10</text><path class="ln-dim thin" d="M52 30L302 30"/><text x="46" y="34" class="t-end t-sm" data-bi>100</text><path class="ln-dim" d="M52 170L52 175"/><text x="52" y="190" class="t-mid t-sm" data-bi>1</text><path class="ln-dim" d="M152.9 170L152.9 175"/><text x="152.92360215458757" y="190" class="t-mid t-sm" data-bi>10</text><path class="ln-dim" d="M253.8 170L253.8 175"/><text x="253.84720430917514" y="190" class="t-mid t-sm" data-bi>100</text><path class="ln-dim" d="M52 170L302 170"/><path class="ln-1 thick" d="M52.0 150.8L82.4 147.9L112.8 142.8L143.1 134.4L152.9 130.8L183.3 117.7L223.5 96.0L253.8 77.2L284.2 57.4"/><circle class="f-1" cx="52" cy="150.8" r="4"/><circle class="f-1" cx="82.4" cy="147.9" r="4"/><circle class="f-1" cx="112.8" cy="142.8" r="4"/><circle class="f-1" cx="143.1" cy="134.4" r="4"/><circle class="f-1" cx="152.9" cy="130.8" r="4"/><circle class="f-1" cx="183.3" cy="117.7" r="4"/><circle class="f-1" cx="223.5" cy="96" r="4"/><circle class="f-1" cx="253.8" cy="77.2" r="4"/><circle class="f-1" cx="284.2" cy="57.4" r="4"/><text x="177" y="209" class="en t-mid t-sm">input images</text><text x="177" y="209" class="zh t-mid t-sm">輸入影像數</text><text x="8" y="18" class="en t-sm">GB</text><text x="8" y="18" class="zh t-sm">GB</text>
+</svg>
+<p class="en"><b>Peak memory.</b> From 100 to 200 images it grows 1.9 times, to 41 GB.</p>
+<p class="zh"><b>記憶體峰值。</b>由 100 張增加到 200 張時，增為 1.9 倍，達到 41 GB。</p>
+</div>
+</div><figcaption><span class="en">Runtime and peak memory of the VGGT backbone on one H100 GPU, redrawn from Table 9 of the paper. All axes are logarithmic. Later versions of the code need less memory.</span><span class="zh">VGGT 主幹網路在單顆 H100 GPU 上的執行時間與記憶體峰值，依論文表 9 重新繪製。所有座標軸皆為對數。較新版本的程式所需記憶體較少。</span></figcaption></figure>
+<p class="en">Between 8 and 20 images, the time per image stays near 0.015 s. At 200 images it is 0.044 s, because the attention across images dominates and the curve bends upwards. Speed for a small scene is excellent; a long video is the open problem. And the caution from the perception section applies here as well: such a network answers for every input, also where the images contain no parallax. Then the result comes from its prior.</p>
+<p class="zh">在 8 到 20 張之間，每張所需時間約為 0.015 秒；到 200 張時則為 0.044 秒，因為跨影像的注意力占了大部分，曲線因此向上彎曲。小場景的速度非常好，長影片則是尚未解決的問題。知覺一節的提醒在此同樣適用：這種網路對任何輸入都會給出答案，即使影像之間沒有視差也一樣，此時答案來自它的先驗。</p>
+</section>
+
+<section id="spatial-memory" data-slides="62-64">
+<h2><span class="en">Remembering a long video</span><span class="zh">記住一段長影片</span></h2>
+<p class="en">A camera walks through a building for ten minutes. New frames must be placed in the same coordinate system as the old ones, so the model needs a memory. What does it cost?</p>
+<p class="zh">一台相機在建築物中走了十分鐘。新的畫面必須與舊畫面放在同一個座標系中，因此模型需要記憶。代價是多少？</p>
+<h3><span class="en">Memory that grows</span><span class="zh">會成長的記憶</span></h3>
+<p class="en">In causal attention every new token looks at the keys and values of all earlier tokens. Storing them avoids computing them again; this store is the <b>KV cache</b>. For a model with $n$ tokens per frame, $L$ layers, width $d$ and $b$ bytes per number, one frame adds</p>
+<p class="zh">在因果注意力中，每個新 token 都要參考先前所有 token 的 key 與 value。把它們存起來就不必重算，這個儲存區稱為 <b>KV 快取</b>（KV cache）。若模型每張畫面有 $n$ 個 token、$L$ 層、寬度 $d$、每個數 $b$ bytes，則每張畫面增加</p>
+<div class="eq">$$M_{1}=2\,n\,L\,d\,b$$</div>
+<p class="en">Take the sizes of VGGT as an example: a square image of 518 × 518 pixels in patches of 14 gives $n=37^2=1369$, and there are $L=24$ layers of attention across images with $d=1024$. We assume 16-bit numbers. Then one frame adds 135 MB. A device with 8 GB to spare is full after 59 frames, about two seconds of video. In addition, all stored bytes are read for every new frame. Keeping only a few summary tokens per frame, such as registers, makes the growth much slower but does not stop it.</p>
+<p class="zh">以 VGGT 的大小為例：518 × 518 像素的正方形影像以 14 為小塊邊長，得到 $n=37^2=1369$；跨影像的注意力有 $L=24$ 層，$d=1024$。假設使用 16 位元數值，每張畫面就增加 135 MB。若裝置有 8 GB 可用記憶體，59 張畫面就會用完，大約只有兩秒的影片。此外，每處理一張新畫面都要讀取所有已儲存的內容。若每張畫面只保留少數幾個摘要 token（例如 register），成長會慢得多，但不會停止。</p>
+<h3><span class="en">Memory of fixed size</span><span class="zh">固定大小的記憶</span></h3>
+<p class="en">The alternative is a single state that every frame updates. <b>CUT3R</b> (Wang et al., 2025) works like this. The memory no longer grows, but a state of fixed size must forget. The authors of TTT3R (below) show that the result degrades on sequences much longer than those seen in training.</p>
+<p class="zh">另一種做法是只維持一個狀態，由每張畫面更新。<b>CUT3R</b>（Wang 等人，2025）就是如此。記憶體不再成長，但固定大小的狀態必然會遺忘。TTT3R（見下文）的作者指出，當序列遠長於訓練時所見，結果會變差。</p>
+<h3><span class="en">A state made of weights</span><span class="zh">由權重構成的狀態</span></h3>
+<p class="en">Such a state can itself be a small model with <b>fast weights</b> $W$. Each frame provides pairs of a key $k$ and a value $v$. Writing is one step of gradient descent, and reading is a normal evaluation:</p>
+<p class="zh">這種狀態本身也可以是一個小模型，具有<b>快速權重</b>（fast weights）$W$。每張畫面提供成對的 key $k$ 與 value $v$。寫入就是做一步梯度下降，讀取就是一般的計算：</p>
+<div class="eq">$$W\leftarrow W-\eta\,\nabla_W\bigl\lVert f_W(k)-v\bigr\rVert^2,\qquad \hat v=f_W(q)$$</div>
+<p class="en">This is <b>test-time training</b> (Sun et al., 2024): the training step runs while the model is being used. The ordinary weights of the network stay fixed; only $W$ belongs to this scene. The size of $W$ does not depend on the length of the video, and the time is linear in it.</p>
+<p class="zh">這稱為<b>測試時訓練</b>（test-time training，Sun 等人，2024）：訓練步驟在模型使用過程中執行。網路的一般權重保持不變，只有 $W$ 屬於這個場景。$W$ 的大小與影片長度無關，時間則與長度成線性關係。</p>
+<p class="en">The next figure is a one-dimensional toy. A camera moves along a corridor and back, and sees the depth of a short piece of it in each frame. A cache stores every observation. The fast weights are the heights of a few overlapping bumps, updated by one gradient step per frame.</p>
+<p class="zh">下圖是一維的簡化例子。相機沿著走廊前進再折返，每張畫面看到其中一小段的深度。快取會儲存每一筆觀測；快速權重則是幾個互相重疊的凸起的高度，每張畫面以一步梯度下降更新。</p>
+<div class="demo" data-demo="vfx-memory">
+<p class="demo-fallback en">Interactive figure: stream frames of a corridor into a cache and into a small set of weights. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把走廊的畫面依序送入快取與一小組權重。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Two controls matter: the number of weights limits how much detail fits, and the step size $\eta$ decides how much a new frame may overwrite. The second one is the subject of <b>TTT3R</b> (Chen et al., ICLR 2026). It keeps the trained network of CUT3R as it is and computes a step size from how well the state and the new frame agree. The authors report 20 frames per second with 6 GB of memory for thousands of images.</p>
+<p class="zh">有兩個關鍵設定：權重的數量限制了能容納多少細節，步長 $\eta$ 決定新畫面可以覆蓋多少舊內容。<b>TTT3R</b>（Chen 等人，ICLR 2026）處理的正是後者。它沿用 CUT3R 訓練好的網路，並由狀態與新畫面的吻合程度算出步長。作者表示，處理數千張影像時可達每秒 20 張，使用 6 GB 記憶體。</p>
+<p class="en">A state of fixed size is blurred by nature. <b>LoGeR</b> (Zhang et al., preprint 2026) therefore combines two memories: fast weights hold the global coordinate system, and exact attention covers the most recent frames. It was trained on sequences of 128 frames and tested on sequences of up to 19,000. If all pictures are available from the start, their order does not matter: <b>ZipMap</b> (Jin et al., CVPR 2026) writes the whole collection into the state in one pass and needs, according to its authors, less than 10 seconds for over 700 images on one H100 GPU. VGG-T³ and tttLRM (both CVPR 2026) apply the same principle; see the references.</p>
+<p class="zh">固定大小的狀態難免流失細節。因此 <b>LoGeR</b>（Zhang 等人，2026 年預印本）結合兩種記憶：快速權重維持全域座標系，精確的注意力則涵蓋最近的畫面。它以 128 張的序列訓練，並在最長 19,000 張的序列上測試。如果一開始就有全部的影像，順序便不重要：<b>ZipMap</b>（Jin 等人，CVPR 2026）一次就把整批影像寫入狀態；作者表示，在單顆 H100 GPU 上處理超過 700 張影像不到 10 秒。VGG-T³ 與 tttLRM（皆為 CVPR 2026）採用相同的原理，請見參考文獻。</p>
+<p class="en">The price is arithmetic: writing needs a gradient, so each frame costs a backward calculation through the small model in addition to the forward one.</p>
+<p class="zh">代價是計算量：寫入需要梯度，因此每張畫面除了前向計算之外，還要對小模型做一次反向計算。</p>
+</section>
+
+<section id="generated-worlds" data-slides="65-68">
+<h2><span class="en">Generated places and their memory</span><span class="zh">生成的場所與記憶</span></h2>
+<p class="en">Combine the pieces. A video model imagines a walk along a camera path, a feed-forward network lifts the frames to 3D, and the result is stored as Gaussians or as a mesh, which any game engine or robot simulator can load. This is called <b>generative reconstruction</b>. It starts from a single image or a text.</p>
+<p class="zh">現在把各部分組合起來：影片模型想像沿著相機路徑行走的畫面，前向網路把畫面提升為三維，結果存成高斯或網格，任何遊戲引擎或機器人模擬器都能載入。這稱為<b>生成式重建</b>（generative reconstruction），起點可以只是一張影像或一段文字。</p>
+<p class="en">Long walks reveal two failures. The names are those of the authors of Lyra 2.0, a system discussed below:</p>
+<p class="zh">走得夠久，就會出現兩種失敗，名稱取自下文 Lyra 2.0 的作者：</p>
+<ul>
+<li><span class="en"><b>Spatial forgetting.</b> The model sees only the most recent frames. Walk around the block and return, and the first house has left this window. The model invents a new one.</span><span class="zh"><b>空間遺忘。</b>模型只看得到最近的畫面。繞街區一圈回來時，第一棟房子早已離開這個視窗，模型就會憑空造出新的房子。</span></li>
+<li><span class="en"><b>Temporal drift.</b> Each new piece of video is generated from the previous one, which already contains small errors. They accumulate: colours shift and walls bend.</span><span class="zh"><b>時間漂移。</b>每一段新影片都由前一段生成，而前一段已帶有小誤差。誤差不斷累積，顏色逐漸偏移，牆面也開始彎曲。</span></li>
+</ul>
+<figure class="fig" id="fig-revisit"><div class="fig-scroll" style="--min:36rem">
+<svg viewBox="0 0 660 220" role="img" aria-label="A camera path that returns to its start; memory by recency and memory by visibility" data-zh-aria-label="回到起點的相機路徑；依時間遠近與依可見性選取記憶">
+<rect class="s-3" x="56" y="26" width="70" height="40" rx="3"/><text x="91" y="51" class="en t-mid">house</text><text x="91" y="51" class="zh t-mid">房子</text><path class="ln-dim" d="M91 100H560V180H110"/><path class="ln-dim" d="M130 180L108 180M115.2 183.5L108 180L115.2 176.5"/><circle class="f-3" cx="100" cy="100" r="12"/><circle class="ln-dim" cx="100" cy="100" r="12" style="fill:none"/><text x="100" y="105" class="t-mid t-sm" style="fill:var(--paper)" data-bi>1</text><circle class="f-3" cx="190" cy="100" r="12"/><circle class="ln-dim" cx="190" cy="100" r="12" style="fill:none"/><text x="190" y="105" class="t-mid t-sm" style="fill:var(--paper)" data-bi>2</text><circle class="f-paper" cx="280" cy="100" r="12"/><circle class="ln-dim" cx="280" cy="100" r="12" style="fill:none"/><text x="280" y="105" class="t-mid t-sm" data-bi>3</text><circle class="f-paper" cx="370" cy="100" r="12"/><circle class="ln-dim" cx="370" cy="100" r="12" style="fill:none"/><text x="370" y="105" class="t-mid t-sm" data-bi>4</text><circle class="f-paper" cx="460" cy="100" r="12"/><circle class="ln-dim" cx="460" cy="100" r="12" style="fill:none"/><text x="460" y="105" class="t-mid t-sm" data-bi>5</text><circle class="f-paper" cx="552" cy="100" r="12"/><circle class="ln-dim" cx="552" cy="100" r="12" style="fill:none"/><text x="552" y="105" class="t-mid t-sm" data-bi>6</text><circle class="f-paper" cx="552" cy="180" r="12"/><circle class="ln-dim" cx="552" cy="180" r="12" style="fill:none"/><text x="552" y="185" class="t-mid t-sm" data-bi>7</text><circle class="f-paper" cx="460" cy="180" r="12"/><circle class="ln-dim" cx="460" cy="180" r="12" style="fill:none"/><text x="460" y="185" class="t-mid t-sm" data-bi>8</text><circle class="f-2" cx="370" cy="180" r="12"/><circle class="ln-dim" cx="370" cy="180" r="12" style="fill:none"/><text x="370" y="185" class="t-mid t-sm" style="fill:var(--paper)" data-bi>9</text><circle class="f-2" cx="280" cy="180" r="12"/><circle class="ln-dim" cx="280" cy="180" r="12" style="fill:none"/><text x="280" y="185" class="t-mid t-sm" style="fill:var(--paper)" data-bi>10</text><circle class="f-2" cx="190" cy="180" r="12"/><circle class="ln-dim" cx="190" cy="180" r="12" style="fill:none"/><text x="190" y="185" class="t-mid t-sm" style="fill:var(--paper)" data-bi>11</text><circle class="f-ink" cx="91" cy="180" r="7"/><text x="91" y="206" class="en ">now, looking at the house</text><text x="91" y="206" class="zh ">現在，正看著房子</text><path class="ln dash" d="M91 172L72 70"/><path class="ln dash" d="M91 172L112 70"/><text x="214" y="76" class="en t-3">1, 2: saw the house, chosen by visibility</text><text x="214" y="76" class="zh t-3">1、2：看過房子，依可見性選出</text><text x="262" y="150" class="en t-2">9–11: most recent, but they show something else</text><text x="262" y="150" class="zh t-2">9–11：最近的畫面，但拍的是別處</text>
+</svg>
+</div><figcaption><span class="en">Which past frames should the model look at? The most recent ones do not show the house. The first ones do.</span><span class="zh">模型應該參考哪些過去的畫面？最近的畫面沒有拍到房子，最初的畫面才有。</span></figcaption></figure>
+<p class="en"><b>Lyra 2.0</b> (Shen et al., SIGGRAPH Asia 2026) addresses both. It stores the estimated geometry of each generated frame and uses it only to find those past frames that show the region now in view, and to match their pixels with the new view. The appearance is still generated. Against drift, the model is trained with histories that contain its own typical errors, so that it learns to correct them.</p>
+<p class="zh"><b>Lyra 2.0</b>（Shen 等人，SIGGRAPH Asia 2026）同時處理這兩個問題。它儲存每張生成畫面的估計幾何，但只用來找出拍到目前可見區域的過去畫面，並建立它們與新視角的像素對應；外觀仍由模型生成。針對漂移，訓練時使用含有模型自身典型錯誤的歷史畫面，讓它學會修正。</p>
+<p class="en">Commercial services exist as well. The company World Labs made its model Marble generally available in November 2025; according to its announcement, it builds worlds from text, images, video or a rough 3D layout and exports Gaussian splats, meshes or videos.</p>
+<p class="zh">商業服務也已出現。World Labs 於 2025 年 11 月全面開放其模型 Marble；依其公告，它可由文字、影像、影片或粗略的三維配置建立世界，並匯出高斯潑濺、網格或影片。</p>
+<div class="warn"><h4><span class="en">Consistent is still not measured</span><span class="zh">一致仍不等於量測</span></h4>
+<p class="en">A generated room can be free of contradictions and still have doors of the wrong width. Before you train a robot in it or plan furniture with it, compare some known lengths. The scale and the unseen parts come from the prior.</p>
+<p class="zh">生成的房間可以毫無矛盾，門的寬度卻是錯的。在用它訓練機器人或規劃家具之前，請先比對幾個已知的長度。尺度與未見過的部分都來自先驗。</p>
+</div>
+</section>
+
+<section id="xr" data-slides="69-73">
+<h2><span class="en">When the head moves</span><span class="zh">當頭部移動時</span></h2>
+<p class="en">A headset for extended reality (XR, a common name for virtual, augmented and mixed reality) has to draw the world anew for every position of the head. It follows the head with cameras and inertial sensors and shows a picture at a fixed rate. The specification of the Samsung Galaxy XR (October 2025), for example, lists 72 Hz as the default and up to 90 Hz on request. We calculate with 72 Hz.</p>
+<p class="zh">延展實境（XR，虛擬、擴增與混合實境的統稱）的頭戴裝置，必須隨著頭部的每個位置重新繪製世界。它以相機與慣性感測器追蹤頭部，並以固定的更新率顯示畫面。以 Samsung Galaxy XR 的規格（2025 年 10 月）為例，預設為 72 Hz，應要求最高可達 90 Hz。以下以 72 Hz 計算。</p>
+<h3><span class="en">Two different times</span><span class="zh">兩種不同的時間</span></h3>
+<p class="en">At 72 Hz a new picture is due every $1000/72=13.9$ ms. If the renderer misses the slot, the old picture is shown again. This is a requirement on <b>throughput</b>. The <b>motion-to-photon latency</b> is something else: the time from a movement of the head until light from the matching picture reaches the eye. Stages can overlap like stations of an assembly line, so the latency may be longer than one slot.</p>
+<p class="zh">在 72 Hz 下，每 $1000/72=13.9$ ms 就需要一張新畫面。渲染若錯過時限，只能重複顯示舊畫面，這是對<b>吞吐量</b>的要求。<b>動作到光子延遲</b>（motion-to-photon latency）則是另一回事：從頭部移動，到相應畫面的光線進入眼睛所經過的時間。各階段可以像生產線一樣重疊進行，因此延遲可以比一個時限更長。</p>
+<p class="en">If the head turns with angular speed $\omega$ and the picture is late by $\tau$, the virtual world appears displaced by</p>
+<p class="zh">若頭部以角速度 $\omega$ 轉動，而畫面延遲 $\tau$，虛擬世界看起來就會偏移</p>
+<div class="eq">$$\delta=\omega\,\tau$$</div>
+<p class="en">At 100° per second and 20 ms this is 2°. On a display with 30 pixels per degree the world slides by 60 pixels during such a turn. Users notice this, and it can make them feel sick. About 20 ms is a frequently quoted target, for example in the documentation of the headset maker Varjo. It is a rule of thumb, not a limit of perception.</p>
+<p class="zh">若轉速為每秒 100°、延遲 20 ms，偏移就是 2°。在每度 30 個像素的顯示器上，這樣轉頭時，世界會滑動 60 個像素。使用者會察覺，也可能因此感到不適。約 20 ms 是常被引用的目標，例如頭戴裝置廠商 Varjo 的說明文件；它是經驗法則，並不是知覺的極限。</p>
+<h3><span class="en">The late warp</span><span class="zh">延後變形</span></h3>
+<p class="en">Rendering takes several milliseconds, so its picture is always based on an old pose. Just before display, the device reads the newest pose and warps the finished picture to it. This is called <b>time warp</b> or late reprojection (van Waveren, 2016). For the rotation of the head, the warp is the homography from the rectification section: it needs no depth and leaves holes only at the border.</p>
+<p class="zh">渲染需要數毫秒，因此畫面總是根據舊的姿態。在顯示前一刻，裝置讀取最新姿態，並把完成的畫面變形過去。這稱為<b>時間扭曲</b>（time warp）或延後重投影（van Waveren，2016）。對頭部的轉動而言，這就是影像校正一節中的單應性變形：不需要深度，只會在畫面邊緣留下空缺。</p>
+<div class="demo" data-demo="vfx-latency">
+<p class="demo-fallback en">Interactive figure: change the duration of each stage and see how far the displayed world lags behind the head. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：改變各階段的時間，觀察顯示的世界落後頭部多少。需要啟用 JavaScript。</p>
+</div>
+<p class="en">For a sideways step $t$ of the head the shift is $f t/Z$ and depends on depth. The late warp then needs a depth map, and it uncovers holes: the 3D photo from the parallax section, computed anew for every displayed picture. The holes stay small because the head moves only a little within a few milliseconds.</p>
+<p class="zh">頭部橫向移動 $t$ 時，位移是 $f t/Z$，與深度有關。這時延後變形需要深度圖，也會露出破洞：等於為每張顯示的畫面重做一次視差一節中的三維照片。由於頭部在幾毫秒內只移動一點點，破洞會很小。</p>
+</section>
+
+<section id="foveation" data-slides="74">
+<h2><span class="en">Pixels only where the eye looks</span><span class="zh">只在眼睛注視處使用像素</span></h2>
+<p class="en">How many pixels would be enough? A person with normal vision separates details of about one arcminute, which corresponds to 60 pixels per degree. We assume a field of view of 90° × 90° with the same density everywhere. It needs $5400\times5400\approx29$ million pixels per eye. For two eyes at 72 Hz this is 4.2 billion pixels per second, about 28 times as many as a 1080p display at the same rate.</p>
+<p class="zh">多少像素才足夠？視力正常的人可以分辨約 1 角分的細節，相當於每度 60 個像素。假設視野為 90° × 90°，且各處密度相同，每隻眼睛就需要 $5400\times5400\approx2900$ 萬個像素。雙眼、72 Hz 就是每秒 42 億個像素，約為相同更新率的 1080p 螢幕的 28 倍。</p>
+<p class="en">But the eye is this sharp only in the <b>fovea</b>, a small region around the point of gaze. Away from it, the smallest visible detail grows about linearly with the angle. <b>Foveated rendering</b> uses this: full resolution in a small window that follows the gaze, and coarse resolution elsewhere. With an assumed window of 15° at 60 pixels per degree and the whole field at 20,</p>
+<p class="zh">然而眼睛只有在<b>中央窩</b>（fovea），也就是注視點周圍的小範圍，才有這樣的銳利度。離開注視點後，可辨識的最小細節大約隨角度線性變大。<b>注視點渲染</b>（foveated rendering）利用了這個特性：在跟隨視線的小視窗內使用完整解析度，其餘則使用粗略解析度。假設視窗為 15°、每度 60 像素，整個視野為每度 20 像素，則</p>
+<div class="eq">$$\frac{(60\cdot90)^2}{(60\cdot15)^2+(20\cdot90)^2}=\frac{29.16\ \text{M}}{0.81\ \text{M}+3.24\ \text{M}}=7.2$$</div>
+<p class="en">Note that one third of the linear resolution means one ninth of the pixels. Guenter et al. (2012) built such a system for a desktop display with three layers around the tracked gaze and reported 10 to 15 times fewer shaded pixels.</p>
+<p class="zh">請注意，線解析度降為三分之一，像素數就降為九分之一。Guenter 等人（2012）為桌上型螢幕製作了這樣的系統，在追蹤到的注視點周圍使用三層解析度，並表示需要著色的像素減少為 1/10 到 1/15。</p>
+<div class="demo" data-demo="vfx-fovea">
+<p class="demo-fallback en">Interactive figure: drag the gaze point and change the two resolutions. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：拖曳注視點並改變兩種解析度。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The method depends on fast eye tracking. The eye jumps several times per second. If the sharp window arrives late, the user looks at the coarse part for a moment. A larger window hides the delay and costs pixels, so latency is paid for in pixels.</p>
+<p class="zh">這個方法仰賴快速的眼動追蹤。眼睛每秒會跳動數次，若清晰視窗來得太慢，使用者就會短暫看到粗糙的部分。加大視窗可以掩蓋延遲，但要多花像素，也就是用像素來償還延遲。</p>
+</section>
+
+<section id="bandwidth" data-slides="75-76">
+<h2><span class="en">What must stay on the device?</span><span class="zh">哪些工作必須留在裝置上？</span></h2>
+<p class="en">Let us estimate whether a mobile chip can show a room stored as Gaussians on a headset. We assume that two million Gaussians are visible, that each is read once per frame, and that the display runs at 72 Hz. The traffic is number × bytes × frame rate:</p>
+<p class="zh">我們來估計行動裝置的晶片能否在頭戴裝置上呈現以高斯儲存的房間。假設可見的高斯有兩百萬個，每張畫面各讀取一次，顯示器為 72 Hz。資料流量就是數量 × 位元組 × 更新率：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Storage per Gaussian</span><span class="zh">每個高斯的儲存方式</span></th><th scope="col"><span class="en">Bytes</span><span class="zh">位元組</span></th><th scope="col"><span class="en">Traffic</span><span class="zh">流量</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">59 numbers in 32 bit</span><span class="zh">59 個數，32 位元</span></th><td data-bi>236</td><td data-bi>34.0 GB/s</td></tr>
+<tr><th scope="row"><span class="en">59 numbers in 16 bit</span><span class="zh">59 個數，16 位元</span></th><td data-bi>118</td><td data-bi>17.0 GB/s</td></tr>
+<tr><th scope="row"><span class="en">one colour for all directions: 14 numbers in 16 bit</span><span class="zh">各方向同一顏色：14 個數，16 位元</span></th><td data-bi>28</td><td data-bi>4.0 GB/s</td></tr>
+</tbody></table></div>
+<p class="en">For comparison: LPDDR5X memory at 8533 million transfers per second delivers, with an interface of 64 bits (assumed), at most $8533\times10^6\cdot8\approx68$ GB/s, shared by cameras, display, networks and everything else. In the full format the Gaussians alone would take half of it, and sorting and repeated reading come on top. The last row shows what a smaller format saves, and what it loses: reflections that change with the direction of view.</p>
+<p class="zh">作為對照：LPDDR5X 記憶體每秒傳輸 85.33 億次，假設介面寬度為 64 位元，最多提供 $8533\times10^6\cdot8\approx68$ GB/s，而且由相機、顯示器、神經網路與其他所有工作共用。若採用完整格式，光是高斯就占去一半，排序與重複讀取還要另計。最後一列顯示較小的格式能省下多少，也顯示失去了什麼：隨觀看方向改變的反光。</p>
+<p class="en">Could a stronger computer nearby take over the work? Check two numbers, the delay of the connection and the amount of data. We assume a radio link with 200 Mbit/s and a delay of 20 ms for the way there and back.</p>
+<p class="zh">能不能把工作交給附近更強的電腦？請檢查兩個數字：連線的延遲與資料量。假設無線連線為 200 Mbit/s，往返延遲為 20 ms。</p>
+<ul>
+<li><span class="en"><b>The late warp.</b> The pose is only a few bytes, but 20 ms is already the whole latency target. The correction for the newest pose has to happen on the head.</span><span class="zh"><b>延後變形。</b>姿態只有幾個位元組，但 20 ms 已經用完整個延遲目標。因此依最新姿態所做的修正必須在頭戴裝置上完成。</span></li>
+<li><span class="en"><b>The scene.</b> Two million Gaussians of 28 bytes are 56 MB. Sent once, they take 2.2 s, which is acceptable at the start. Sent anew for every picture, they would need 32 Gbit/s.</span><span class="zh"><b>場景。</b>兩百萬個 28 bytes 的高斯共 56 MB。只傳送一次需要 2.2 秒，在開始時可以接受；若每張畫面都重新傳送，則需要 32 Gbit/s。</span></li>
+<li><span class="en"><b>Building the scene.</b> The photos travel once and the user expects to wait. Delay hardly matters, so a distant server can do it, if the user agrees that the photos leave the device.</span><span class="zh"><b>建立場景。</b>照片只需傳送一次，使用者也預期要等待。延遲幾乎沒有影響，因此可以交給遠端伺服器，前提是使用者同意照片離開裝置。</span></li>
+</ul>
+<p class="en">The numbers will change with technology. The procedure stays useful: write down the deadline, count operations and bytes, and look for the first limit that is exceeded.</p>
+<p class="zh">這些數字會隨技術改變，但步驟仍然有用：寫下時限，計算運算次數與位元組數，再找出最先超過的那個限制。</p>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: one photo pair, five questions</span><span class="zh">手算例題：一組照片，五個問題</span></h2>
+<p class="en">A phone takes a stereo pair with $f=3000$ px and $B=12$ mm. The person stands at 2 m, the wall behind at 6 m. The matching error is 0.25 px, and the picture has 4000 × 3000 pixels.</p>
+<p class="zh">手機以 $f=3000$ px、$B=12$ mm 拍下一組立體影像。人站在 2 m 處，後方的牆在 6 m 處。匹配誤差為 0.25 px，影像有 4000 × 3000 像素。</p>
+<ol class="algo">
+<li><p class="en"><b>Disparities.</b> With $fB=3000\cdot0.012=36$ px·m:</p>
+<p class="zh"><b>視差。</b>由 $fB=3000\cdot0.012=36$ px·m：</p>
+<div class="eq">$$d_{1}=\frac{36}{2}=18\ \text{px},\qquad d_{2}=\frac{36}{6}=6\ \text{px}$$</div>
+</li>
+<li><p class="en"><b>Depth errors.</b> The wall is three times as far away and nine times less certain:</p>
+<p class="zh"><b>深度誤差。</b>牆的距離是 3 倍，不確定程度是 9 倍：</p>
+<div class="eq">$$\Delta Z_{1}=\frac{2^2}{36}\cdot0.25=2.8\ \text{cm},\qquad \Delta Z_{2}=\frac{6^2}{36}\cdot0.25=25\ \text{cm}$$</div>
+</li>
+<li><p class="en"><b>A calibration error.</b> The right camera has turned by 0.02° without being noticed, so every disparity is too small by $3000\tan0.02^\circ=1.05$ px. The person is now estimated at $36/16.95=2.12$ m and the wall at $36/4.95=7.27$ m. This tiny angle does more harm than the matching error, and no pixel looks wrong.</p>
+<p class="zh"><b>校正誤差。</b>右相機在未被察覺的情況下轉了 0.02°，使所有視差都少了 $3000\tan0.02^\circ=1.05$ px。此時人的深度估計為 $36/16.95=2.12$ m，牆為 $36/4.95=7.27$ m。這麼小的角度造成的傷害比匹配誤差更大，而且沒有任何像素看起來有問題。</p>
+</li>
+<li><p class="en"><b>Bokeh.</b> We imitate a lens with an aperture of 25 mm that is focused on the person. The wall is blurred over</p>
+<p class="zh"><b>散景。</b>模擬光圈直徑 25 mm、對焦在人物上的鏡頭。牆面的模糊直徑為</p>
+<div class="eq">$$c=3000\cdot0.025\left(\frac12-\frac16\right)=25\ \text{px}$$</div>
+<p class="en">The matching error changes this by only $\frac{25}{12}\cdot0.25\approx0.5$ px. For this purpose the depth is good enough.</p>
+<p class="zh">匹配誤差只會讓它改變 $\frac{25}{12}\cdot0.25\approx0.5$ px。就這個用途而言，深度已經足夠準確。</p>
+</li>
+<li><p class="en"><b>A 3D photo.</b> The virtual camera moves 3 cm sideways. The person shifts by $3000\cdot0.03/2=45$ px, the wall by 15 px. Beside the person a strip of 30 px opens. Along an outline 1500 px high this makes 45,000 pixels, or 0.4 % of the picture. This small part has to be invented, and it sits next to the face, where everybody looks.</p>
+<p class="zh"><b>三維照片。</b>虛擬相機橫向移動 3 cm，人物位移 $3000\cdot0.03/2=45$ px，牆位移 15 px，因此人物旁露出 30 px 寬的帶狀破洞。若輪廓高 1500 px，共有 45,000 個像素，占影像的 0.4 %。需要補出的部分很小，卻緊鄰每個人都會注視的臉部。</p>
+</li>
+</ol>
+<p class="en">The same depth map is excellent for the fourth question, acceptable for the fifth, and useless for measuring the room if the calibration is off by a fiftieth of a degree.</p>
+<p class="zh">同一張深度圖，對第四題非常好用，對第五題尚可接受；但若校正偏差了五十分之一度，就無法用來測量房間。</p>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">A stereo camera has a depth error of 5 cm at 4 m. What error do you expect at 12 m, with the same matching error?</p>
+<p class="zh">一組立體相機在 4 m 處的深度誤差為 5 cm。匹配誤差相同時，12 m 處的誤差約是多少？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">5 cm</span><span class="zh">5 cm</span></div><div class="why"><span class="en">The matching error is constant, the depth error is not.</span><span class="zh">固定不變的是匹配誤差，不是深度誤差。</span></div></li>
+<li><div class="opt"><span class="en">15 cm</span><span class="zh">15 cm</span></div><div class="why"><span class="en">This would be linear growth. The relative error grows linearly, the absolute error quadratically.</span><span class="zh">這是線性成長。相對誤差線性成長，絕對誤差則是平方成長。</span></div></li>
+<li data-correct><div class="opt"><span class="en">45 cm</span><span class="zh">45 cm</span></div><div class="why"><span class="en">The distance is 3 times as large, so the error is $3^2=9$ times as large.</span><span class="zh">距離為 3 倍，因此誤差為 $3^2=9$ 倍。</span></div></li>
+<li><div class="opt"><span class="en">135 cm</span><span class="zh">135 cm</span></div><div class="why"><span class="en">This would be growth with the third power.</span><span class="zh">這是三次方的成長。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2" data-multi>
+<div class="quiz-q"><p class="en">Which failures remain although the calibration is perfect? Select all that apply.</p>
+<p class="zh">即使校正完全正確，仍會發生哪些失敗？可複選。</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">A plain white wall has no clear minimum in its cost curve.</span><span class="zh">素面白牆的代價曲線沒有明顯的最小值。</span></div><div class="why"><span class="en">The images contain no information about the match, whatever the pose.</span><span class="zh">無論姿態如何，影像中都沒有關於對應的資訊。</span></div></li>
+<li><div class="opt"><span class="en">The true match lies three rows above the searched row.</span><span class="zh">真正的對應點位於搜尋列上方三列。</span></div><div class="why"><span class="en">This is what a wrong pose causes. With a correct one, matches lie in the same row.</span><span class="zh">這是姿態錯誤造成的；姿態正確時，對應點位於同一列。</span></div></li>
+<li data-correct><div class="opt"><span class="en">A strip beside the person is visible in one image only.</span><span class="zh">人物旁有一條區域只出現在其中一張影像。</span></div><div class="why"><span class="en">Occlusion follows from the two viewpoints and is present with any calibration.</span><span class="zh">遮擋來自兩個視點的差異，與校正無關。</span></div></li>
+<li data-correct><div class="opt"><span class="en">A fence gives several equally good matches.</span><span class="zh">柵欄產生好幾個同樣好的匹配。</span></div><div class="why"><span class="en">A repeated pattern looks the same after a shift by one period.</span><span class="zh">重複圖樣移動一個週期後看起來相同。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">A photo has $f=1200$ px. The virtual camera moves 2 cm. A cup stands at 1 m, the wall at 4 m. How wide is the hole beside the cup?</p>
+<p class="zh">照片的 $f=1200$ px，虛擬相機移動 2 cm。杯子在 1 m 處，牆在 4 m 處。杯子旁的破洞有多寬？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">24 px</span><span class="zh">24 px</span></div><div class="why"><span class="en">This is the shift of the cup. The wall moves as well.</span><span class="zh">這是杯子的位移，但牆也會移動。</span></div></li>
+<li><div class="opt"><span class="en">6 px</span><span class="zh">6 px</span></div><div class="why"><span class="en">This is the shift of the wall alone.</span><span class="zh">這只是牆的位移。</span></div></li>
+<li><div class="opt"><span class="en">30 px</span><span class="zh">30 px</span></div><div class="why"><span class="en">The shifts go in the same direction, so they are subtracted, not added.</span><span class="zh">兩者位移方向相同，因此要相減而不是相加。</span></div></li>
+<li data-correct><div class="opt"><span class="en">18 px</span><span class="zh">18 px</span></div><div class="why"><span class="en">$1200\cdot0.02\,(1/1-1/4)=24-6=18$.</span><span class="zh">$1200\cdot0.02\,(1/1-1/4)=24-6=18$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q"><p class="en">In replacement-based inpainting with one pass per step, the filled region often does not fit the observed pixels. Why?</p>
+<p class="zh">以取代方式填補且每步只做一次時，填補區域常與觀測像素不吻合。原因是什麼？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The observed pixels are changed by the network.</span><span class="zh">觀測像素被網路改變了。</span></div><div class="why"><span class="en">They are overwritten with the real values in every step.</span><span class="zh">它們在每一步都會被真實的值覆蓋。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The observed pixels are noised without regard to what was generated, and few steps remain to resolve the conflict.</span><span class="zh">觀測像素加雜訊時沒有考慮已生成的內容，而剩餘的步驟不足以化解矛盾。</span></div><div class="why"><span class="en">Going back one or more steps and repeating them gives the model time to harmonise both parts.</span><span class="zh">退回一步或多步再重做，可以讓模型有機會協調兩部分。</span></div></li>
+<li><div class="opt"><span class="en">The network was trained with the wrong masks.</span><span class="zh">網路訓練時使用了錯誤的遮罩。</span></div><div class="why"><span class="en">No mask was used in training at all. That is the attraction of the method.</span><span class="zh">訓練時根本沒有使用遮罩，這正是此方法的優點。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">You walk around a dancer with one phone and want bullet time at one moment. What do you have?</p>
+<p class="zh">你拿著一支手機繞著舞者走，想得到某一時刻的子彈時間。你手上有什麼？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The whole column, because the phone visited all viewpoints.</span><span class="zh">整行都有，因為手機經過了所有視角。</span></div><div class="why"><span class="en">This would hold only if the dancer had not moved.</span><span class="zh">只有在舞者完全不動時才成立。</span></div></li>
+<li><div class="opt"><span class="en">Nothing at all, the column has to be generated completely.</span><span class="zh">什麼都沒有，整行都必須生成。</span></div><div class="why"><span class="en">One cell was photographed: the phone was somewhere at that moment.</span><span class="zh">其中一格是拍到的：在那個時刻，手機確實位於某處。</span></div></li>
+<li data-correct><div class="opt"><span class="en">One cell of the column. Neighbouring times help only as hints.</span><span class="zh">該行中的一格，鄰近時刻的畫面只能當作線索。</span></div><div class="why"><span class="en">All other viewpoints at this moment must be computed or generated.</span><span class="zh">該時刻的其他視角都必須計算或生成。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">A video model uses full attention. The clip is extended from 5 s to 10 s at 16 frames per second (21 and 41 latent frames). By what factor does the attention matrix grow?</p>
+<p class="zh">影片模型使用完整的注意力。以每秒 16 張計算，片長由 5 秒增加到 10 秒（潛在畫面由 21 張變為 41 張）。注意力矩陣增為幾倍？</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">About 3.8</span><span class="zh">約 3.8 倍</span></div><div class="why"><span class="en">$(41/21)^2\approx3.81$. It is a little below 4 because the first frame is counted separately.</span><span class="zh">$(41/21)^2\approx3.81$。因為第一張畫面單獨計算，所以略小於 4。</span></div></li>
+<li><div class="opt"><span class="en">About 1.95</span><span class="zh">約 1.95 倍</span></div><div class="why"><span class="en">This is the growth of the number of tokens.</span><span class="zh">這是 token 數的成長倍數。</span></div></li>
+<li><div class="opt"><span class="en">About 441</span><span class="zh">約 441 倍</span></div><div class="why"><span class="en">This is the ratio between the 5 s clip and a single picture of the same size.</span><span class="zh">這是 5 秒影片與同尺寸單張影像的比值。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">A scene of Gaussians stutters on a phone. The arithmetic units are idle half of the time, and the memory interface is saturated. What helps most?</p>
+<p class="zh">一個高斯場景在手機上不流暢。運算單元有一半時間閒置，而記憶體介面已經滿載。哪一種做法最有幫助？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">A chip with twice the arithmetic performance</span><span class="zh">運算能力加倍的晶片</span></div><div class="why"><span class="en">More idle units would not move more bytes.</span><span class="zh">閒置的單元再多，也不能搬運更多位元組。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Fewer bytes per Gaussian, and fewer visible Gaussians</span><span class="zh">減少每個高斯的位元組與可見高斯的數量</span></div><div class="why"><span class="en">Traffic is number × bytes × frame rate, and this is the limit that is reached.</span><span class="zh">流量等於數量 × 位元組 × 更新率，而這正是達到上限的部分。</span></div></li>
+<li><div class="opt"><span class="en">A higher frame rate</span><span class="zh">提高更新率</span></div><div class="why"><span class="en">This raises the traffic.</span><span class="zh">這會增加流量。</span></div></li>
+<li><div class="opt"><span class="en">Replacing the Gaussians by the original NeRF</span><span class="zh">改用原始的 NeRF</span></div><div class="why"><span class="en">This saves memory but needs vastly more arithmetic than a phone can deliver.</span><span class="zh">這會省下記憶體，但所需的計算遠超過手機的能力。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">A headset applies a late warp that uses only the newest head rotation. Which error remains?</p>
+<p class="zh">頭戴裝置的延後變形只使用最新的頭部轉動。還會留下哪種誤差？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The whole picture slides when the user turns the head quickly on the spot.</span><span class="zh">使用者原地快速轉頭時，整個畫面滑動。</span></div><div class="why"><span class="en">This is exactly what the rotational warp corrects, apart from the short time after it.</span><span class="zh">除了變形之後的短暫時間外，這正是轉動變形所修正的誤差。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Near objects are slightly misplaced when the user steps sideways.</span><span class="zh">使用者橫向移動時，近處物體的位置略有偏差。</span></div><div class="why"><span class="en">The shift $ft/Z$ depends on depth, so a rotation cannot correct it.</span><span class="zh">位移 $ft/Z$ 取決於深度，轉動無法修正。</span></div></li>
+<li><div class="opt"><span class="en">The frame rate drops, because a warp takes as long as rendering.</span><span class="zh">更新率下降，因為變形與渲染一樣慢。</span></div><div class="why"><span class="en">A warp resamples one finished picture and is much cheaper than rendering a scene.</span><span class="zh">變形只是對完成的畫面重新取樣，比渲染場景便宜得多。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q9">
+<div class="quiz-q"><p class="en">One frame adds 135 MB to a KV cache. A device has 8 GB free. What follows?</p>
+<p class="zh">每張畫面會讓 KV 快取增加 135 MB。裝置有 8 GB 可用記憶體。可以得出什麼結論？</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">The cache is full after about 59 frames; long videos need a summary or a state of fixed size.</span><span class="zh">約 59 張畫面後快取就滿了；長影片需要摘要或固定大小的狀態。</span></div><div class="why"><span class="en">$8000/135\approx59$, about two seconds at 30 frames per second.</span><span class="zh">$8000/135\approx59$，以每秒 30 張計算約為兩秒。</span></div></li>
+<li><div class="opt"><span class="en">The cache never fills up, because old frames are compressed automatically.</span><span class="zh">快取永遠不會滿，因為舊畫面會自動壓縮。</span></div><div class="why"><span class="en">A plain cache keeps everything. Compression is a design decision with a loss of detail.</span><span class="zh">單純的快取會保留所有內容。壓縮是一種設計選擇，會損失細節。</span></div></li>
+<li><div class="opt"><span class="en">Test-time training would need the same memory.</span><span class="zh">測試時訓練需要相同的記憶體。</span></div><div class="why"><span class="en">Its state has a fixed size. It pays with gradient steps instead.</span><span class="zh">它的狀態大小固定，代價是梯度計算。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">A pixel gives a direction. Two views give depth, $Z=fB/d$, with an error $\Delta Z\approx Z^2\Delta d/(fB)$.</span><span class="zh">一個像素只給出方向；兩個視角才能得到深度 $Z=fB/d$，誤差為 $\Delta Z\approx Z^2\Delta d/(fB)$。</span></li>
+<li><span class="en">Matching fails where the images hold no information. A prior can fill these places, but it has no error estimate.</span><span class="zh">匹配在影像沒有資訊的地方失敗。先驗可以填補這些地方，但無法提供誤差估計。</span></li>
+<li><span class="en">Disparity, blur of a lens and motion parallax are the same geometry: a displacement in proportion to 1/Z.</span><span class="zh">視差、鏡頭的模糊與運動視差是同一種幾何：位移與 1/Z 成正比。</span></li>
+<li><span class="en">An effect needs the right order and clean outlines; a measurement needs the right distances. The same depth map can be good enough for one and not for the other.</span><span class="zh">效果需要正確的前後順序與乾淨的輪廓，量測需要正確的距離。同一張深度圖可能只夠用於其中一項。</span></li>
+<li><span class="en">To show a photo from a new position, shift each pixel by $ft/Z$ and fill what was hidden. The width of a hole is the difference of two such shifts.</span><span class="zh">若要從新位置呈現照片，就把每個像素移動 $ft/Z$，再填補原本被遮住的部分。破洞的寬度就是兩個位移之差。</span></li>
+<li><span class="en">Bullet time needs all viewpoints of a single moment. One camera provides only one of them; the others must be generated, and fitting one common scene makes them consistent.</span><span class="zh">子彈時間需要同一時刻的所有視角。一台相機只能提供其中一個，其餘必須生成；擬合一個共同的場景可使它們彼此一致。</span></li>
+<li><span class="en">Attention grows with the square of the number of tokens. Generating pixels therefore costs far more than moving them.</span><span class="zh">注意力隨 token 數的平方成長。因此生成像素的代價遠高於移動像素。</span></li>
+<li><span class="en">Every method meets its own limit first: the original NeRF the number of operations, large Gaussian scenes the memory traffic, a KV cache the memory size, and a headset the time per picture.</span><span class="zh">每種方法最先碰到的限制不同：原始的 NeRF 是運算次數，大型高斯場景是記憶體流量，KV 快取是記憶體大小，頭戴裝置則是每張畫面的時間。</span></li>
+<li><span class="en">A trained network can compute cameras and geometry in one pass, without optimising each scene. Test-time training keeps the memory for long videos constant and pays with gradient steps.</span><span class="zh">訓練好的網路一次計算就能求出相機與幾何，不必逐一最佳化每個場景；測試時訓練讓處理長影片所需的記憶體維持固定，代價是梯度計算。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Disparity</th><td data-bi lang="zh-Hant">視差</td><td><span class="en">Difference of the columns of a match in a rectified pair.</span><span class="zh">校正後影像對中，對應點的行座標之差。</span></td></tr>
+<tr><th scope="row" data-bi>Baseline</th><td data-bi lang="zh-Hant">基線</td><td><span class="en">Distance between the two camera centres.</span><span class="zh">兩個相機中心的距離。</span></td></tr>
+<tr><th scope="row" data-bi>Epipolar line</th><td data-bi lang="zh-Hant">對極線</td><td><span class="en">Line in one image on which the match of a pixel in the other image must lie.</span><span class="zh">一張影像中的直線，另一張影像中某像素的對應點必定落在其上。</span></td></tr>
+<tr><th scope="row" data-bi>Rectification</th><td data-bi lang="zh-Hant">影像校正</td><td><span class="en">Warp that turns epipolar lines into image rows.</span><span class="zh">把對極線變成影像列的變形。</span></td></tr>
+<tr><th scope="row" data-bi>Occlusion</th><td data-bi lang="zh-Hant">遮擋</td><td><span class="en">A surface is hidden in one view by something nearer.</span><span class="zh">某表面在其中一個視角被較近的物體擋住。</span></td></tr>
+<tr><th scope="row" data-bi>Analysis by synthesis</th><td data-bi lang="zh-Hant">以合成進行分析</td><td><span class="en">Changing a guess until its rendering matches the observation.</span><span class="zh">不斷修改猜測，直到渲染結果與觀測相符。</span></td></tr>
+<tr><th scope="row" data-bi>Circle of confusion</th><td data-bi lang="zh-Hant">模糊圈</td><td><span class="en">Disc over which a lens spreads a point that is out of focus.</span><span class="zh">失焦的點經鏡頭散開而成的圓盤。</span></td></tr>
+<tr><th scope="row" data-bi>Bokeh</th><td data-bi lang="zh-Hant">散景</td><td><span class="en">Appearance of the blurred parts of a photo.</span><span class="zh">照片中模糊部分的視覺效果。</span></td></tr>
+<tr><th scope="row" data-bi>Monocular cue</th><td data-bi lang="zh-Hant">單眼線索</td><td><span class="en">Hint about depth in a single image.</span><span class="zh">單張影像中關於深度的線索。</span></td></tr>
+<tr><th scope="row" data-bi>Motion parallax</th><td data-bi lang="zh-Hant">運動視差</td><td><span class="en">Near points move more than far ones when the camera moves.</span><span class="zh">相機移動時，近點的位移大於遠點。</span></td></tr>
+<tr><th scope="row" data-bi>Inpainting</th><td data-bi lang="zh-Hant">影像填補</td><td><span class="en">Generating the content of a masked region.</span><span class="zh">生成遮罩區域的內容。</span></td></tr>
+<tr><th scope="row" data-bi>Bullet time</th><td data-bi lang="zh-Hant">子彈時間</td><td><span class="en">Moving viewpoint at a frozen moment.</span><span class="zh">時間凍結而視角移動的效果。</span></td></tr>
+<tr><th scope="row" data-bi>Point map</th><td data-bi lang="zh-Hant">點圖</td><td><span class="en">Image that stores a 3D point for every pixel.</span><span class="zh">每個像素都儲存一個三維點的影像。</span></td></tr>
+<tr><th scope="row" data-bi>Register token</th><td data-bi lang="zh-Hant">register token</td><td><span class="en">Extra token that carries a summary.</span><span class="zh">承載摘要的額外 token。</span></td></tr>
+<tr><th scope="row" data-bi>KV cache</th><td data-bi lang="zh-Hant">KV 快取</td><td><span class="en">Stored keys and values of earlier tokens.</span><span class="zh">先前 token 的 key 與 value 之儲存。</span></td></tr>
+<tr><th scope="row" data-bi>Fast weights</th><td data-bi lang="zh-Hant">快速權重</td><td><span class="en">Small set of weights that is updated while the model is used.</span><span class="zh">在模型使用期間更新的一小組權重。</span></td></tr>
+<tr><th scope="row" data-bi>Test-time training</th><td data-bi lang="zh-Hant">測試時訓練</td><td><span class="en">Learning steps performed during inference.</span><span class="zh">在推論期間執行的學習步驟。</span></td></tr>
+<tr><th scope="row" data-bi>Motion-to-photon latency</th><td data-bi lang="zh-Hant">動作到光子延遲</td><td><span class="en">Time from a head movement to the light of the matching picture.</span><span class="zh">從頭部移動到相應畫面的光線出現所需的時間。</span></td></tr>
+<tr><th scope="row" data-bi>Time warp</th><td data-bi lang="zh-Hant">時間扭曲</td><td><span class="en">Warping a finished picture to the newest head pose.</span><span class="zh">把完成的畫面變形到最新的頭部姿態。</span></td></tr>
+<tr><th scope="row" data-bi>Foveated rendering</th><td data-bi lang="zh-Hant">注視點渲染</td><td><span class="en">High resolution only around the point of gaze.</span><span class="zh">只在注視點周圍使用高解析度。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>R. Szeliski. Computer Vision: Algorithms and Applications. 2nd edition, Springer, 2022. <a href="https://doi.org/10.1007/978-3-030-34372-9">doi:10.1007/978-3-030-34372-9</a></li>
+<li>R. Hartley and A. Zisserman. Multiple View Geometry in Computer Vision. 2nd edition, Cambridge University Press, 2004. <a href="https://doi.org/10.1017/CBO9780511811685">doi:10.1017/CBO9780511811685</a></li>
+<li>C. Loop and Z. Zhang. Computing rectifying homographies for stereo vision. CVPR, 1999. <a href="https://doi.org/10.1109/CVPR.1999.786928">doi:10.1109/CVPR.1999.786928</a></li>
+<li>D. Scharstein and R. Szeliski. A Taxonomy and Evaluation of Dense Two-Frame Stereo Correspondence Algorithms. International Journal of Computer Vision 47:7–42, 2002. <a href="https://doi.org/10.1023/A:1014573219977">doi:10.1023/A:1014573219977</a></li>
+<li>H. Hirschmüller. Stereo Processing by Semiglobal Matching and Mutual Information. IEEE TPAMI 30(2):328–341, 2008. <a href="https://doi.org/10.1109/TPAMI.2007.1166">doi:10.1109/TPAMI.2007.1166</a></li>
+<li>N. Wadhwa et al. Synthetic depth-of-field with a single-camera mobile phone. ACM Transactions on Graphics 37(4), 2018. <a href="https://doi.org/10.1145/3197517.3201329">doi:10.1145/3197517.3201329</a></li>
+<li>T. van Dijk and G. de Croon. How Do Neural Networks See Depth in Single Images? ICCV, 2019. <a href="https://arxiv.org/abs/1905.07005">arXiv:1905.07005</a></li>
+<li>Google Research. The Technology Behind Cinematic Photos. Blog, 23 February 2021. <a href="https://research.google/blog/the-technology-behind-cinematic-photos/">research.google</a></li>
+<li>Google Research. It’s all about the angle: Your photos, re-composed. Blog, 22 April 2026. <a href="https://research.google/blog/its-all-about-the-angle-your-photos-re-composed/">research.google</a></li>
+<li>A. Lugmayr, M. Danelljan, A. Romero, F. Yu, R. Timofte and L. Van Gool. RePaint: Inpainting using Denoising Diffusion Probabilistic Models. CVPR, 2022. <a href="https://arxiv.org/abs/2201.09865">arXiv:2201.09865</a></li>
+<li>H. He et al. CameraCtrl: Enabling Camera Control for Text-to-Video Generation. 2024. <a href="https://arxiv.org/abs/2404.02101">arXiv:2404.02101</a></li>
+<li>J. Bai et al. ReCamMaster: Camera-Controlled Generative Rendering from A Single Video. ICCV, 2025. <a href="https://arxiv.org/abs/2503.11647">arXiv:2503.11647</a></li>
+<li>Y. Wang et al. BulletTime: Decoupled Control of Time and Camera Pose for Video Generation. CVPR, 2026. <a href="https://arxiv.org/abs/2512.05076">arXiv:2512.05076</a></li>
+<li>R. Wu et al. CAT4D: Create Anything in 4D with Multi-View Video Diffusion Models. CVPR, 2025. <a href="https://arxiv.org/abs/2411.18613">arXiv:2411.18613</a></li>
+<li>D. Rozumny, J. Luiten, N. Khan, J. Schönberger and P. Kontschieder. BulletGen: Improving 4D Reconstruction with Bullet-Time Generation. 2025. <a href="https://arxiv.org/abs/2506.18601">arXiv:2506.18601</a></li>
+<li>SAM 3D Team. SAM 3D: 3Dfy Anything in Images. 2025; CVPR, 2026. <a href="https://arxiv.org/abs/2511.16624">arXiv:2511.16624</a></li>
+<li>X. Yang et al. SAM 3D Body: Robust Full-Body Human Mesh Recovery. 2026. <a href="https://arxiv.org/abs/2602.15989">arXiv:2602.15989</a></li>
+<li>Team Wan. Wan: Open and Advanced Large-Scale Video Generative Models. 2025. <a href="https://arxiv.org/abs/2503.20314">arXiv:2503.20314</a></li>
+<li>B. Mildenhall et al. NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis. ECCV, 2020. <a href="https://arxiv.org/abs/2003.08934">arXiv:2003.08934</a></li>
+<li>B. Kerbl, G. Kopanas, T. Leimkühler and G. Drettakis. 3D Gaussian Splatting for Real-Time Radiance Field Rendering. ACM Transactions on Graphics 42(4), 2023. <a href="https://arxiv.org/abs/2308.04079">arXiv:2308.04079</a></li>
+<li>G. Shramko et al. Spaghetti Splatting: Differentiating Curvilinear Dirac Masses via Convolution. Preprint, 2026. <a href="https://arxiv.org/abs/2611.12716">arXiv:2611.12716</a></li>
+<li>S. Wang, V. Leroy, Y. Cabon, B. Chidlovskii and J. Revaud. DUSt3R: Geometric 3D Vision Made Easy. CVPR, 2024. <a href="https://arxiv.org/abs/2312.14132">arXiv:2312.14132</a></li>
+<li>J. Wang et al. VGGT: Visual Geometry Grounded Transformer. CVPR, 2025. <a href="https://arxiv.org/abs/2503.11651">arXiv:2503.11651</a></li>
+<li>J. Wang, M. Chen, S. Zhang, N. Karaev, J. Schönberger, P. Labatut, P. Bojanowski, D. Novotny, A. Vedaldi and C. Rupprecht. VGGT-Ω. CVPR, 2026. <a href="https://arxiv.org/abs/2605.15195">arXiv:2605.15195</a></li>
+<li>Q. Wang et al. Continuous 3D Perception Model with Persistent State (CUT3R). 2025. <a href="https://arxiv.org/abs/2501.12387">arXiv:2501.12387</a></li>
+<li>Y. Sun et al. Learning to (Learn at Test Time): RNNs with Expressive Hidden States. 2024. <a href="https://arxiv.org/abs/2407.04620">arXiv:2407.04620</a></li>
+<li>X. Chen et al. TTT3R: 3D Reconstruction as Test-Time Training. ICLR, 2026. <a href="https://arxiv.org/abs/2509.26645">arXiv:2509.26645</a></li>
+<li>C. Wang et al. tttLRM: Test-Time Training for Long Context and Autoregressive 3D Reconstruction. CVPR, 2026. <a href="https://arxiv.org/abs/2602.20160">arXiv:2602.20160</a></li>
+<li>S. Elflein et al. VGG-T³: Offline Feed-Forward 3D Reconstruction at Scale. CVPR, 2026. <a href="https://arxiv.org/abs/2602.23361">arXiv:2602.23361</a></li>
+<li>H. Jin et al. ZipMap: Linear-Time Stateful 3D Reconstruction via Test-Time Training. CVPR, 2026. <a href="https://arxiv.org/abs/2603.04385">arXiv:2603.04385</a></li>
+<li>J. Zhang et al. LoGeR: Long-Context Geometric Reconstruction with Hybrid Memory. Preprint, 2026. <a href="https://arxiv.org/abs/2603.03269">arXiv:2603.03269</a></li>
+<li>T. Shen et al. Lyra 2.0: Explorable Generative 3D Worlds. SIGGRAPH Asia, 2026. <a href="https://arxiv.org/abs/2604.13036">arXiv:2604.13036</a></li>
+<li>World Labs. Marble: A Multimodal World Model. Announcement, 12 November 2025. <a href="https://www.worldlabs.ai/blog/marble-world-model">worldlabs.ai</a></li>
+<li>Samsung Newsroom. Introducing Galaxy XR: Opening New Worlds. October 2025. <a href="https://news.samsung.com/global/introducing-galaxy-xr-opening-new-worlds">news.samsung.com</a></li>
+<li>Varjo. Latency. Support documentation. <a href="https://support.varjo.com/hc/en-us/latency">support.varjo.com</a></li>
+<li>J. M. P. van Waveren. The asynchronous time warp for virtual reality on consumer hardware. VRST, 2016. <a href="https://doi.org/10.1145/2993369.2993375">doi:10.1145/2993369.2993375</a></li>
+<li>B. Guenter, M. Finch, S. Drucker, D. Tan and J. Snyder. Foveated 3D graphics. ACM Transactions on Graphics 31(6), 2012. <a href="https://doi.org/10.1145/2366145.2366183">doi:10.1145/2366145.2366183</a></li>
+<li>A. Shilov. LPDDR5X Memory Extends Speeds to 8533 MT/s. Tom’s Hardware, 29 July 2021. <a href="https://www.tomshardware.com/news/jedec-publishes-lpddr5x-specification">tomshardware.com</a></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

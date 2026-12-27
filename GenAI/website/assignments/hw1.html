@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="作業 1：自編碼器與 VAE｜生成式人工智慧">Assignment 1: Autoencoder and VAE | Generative AI</title>
+<meta name="description" content="Guide to assignment 1: data, model shapes, losses, metrics, checks and report questions for an autoencoder and a VAE on one pet breed." data-zh-content="作業 1 指引：以單一寵物品種訓練自編碼器與 VAE 的資料、模型形狀、損失、指標、檢查方法與報告問題。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/hw1.js"></script>
+</head>
+<body data-page="hw1">
+<main id="main" style="--ch:1">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Assignment 1</span><span class="zh">作業 1</span></p>
+<h1><span class="en">Autoencoder and VAE</span><span class="zh">自編碼器與 VAE</span></h1>
+<p class="en lead">You build an autoencoder and a variational autoencoder, train both on photographs of one pet breed, and compare how well they rebuild a picture. This guide says what is asked, what the starter notebook fixes, and how to find out whether your own work is right.</p>
+<p class="zh lead">你要建立一個自編碼器與一個變分自編碼器，用同一個寵物品種的照片訓練，再比較兩者重建影像的能力。本指引說明題目要求、起始 notebook 已固定的部分，以及如何確認自己的成果是否正確。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will practise</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Prepare a small, single-class image data set and prove that it contains the class you meant.</span><span class="zh">準備單一類別的小型影像資料集，並確認內容真的是你要的類別。</span></li>
+<li><span class="en">Design an encoder and a decoder whose tensor shapes fit together.</span><span class="zh">設計張量形狀能互相銜接的編碼器與解碼器。</span></li>
+<li><span class="en">Read two loss values that are measured in different units.</span><span class="zh">解讀以不同單位計算的兩種損失值。</span></li>
+<li><span class="en">Compare two models by eye and by PSNR, SSIM and LPIPS, and know what each number can and cannot tell you.</span><span class="zh">以目視及 PSNR、SSIM、LPIPS 比較兩個模型，並了解每個數字能說明什麼、不能說明什麼。</span></li>
+</ul>
+<p class="en">This page contains no solutions. Where a decision is yours, it says so.</p>
+<p class="zh">本頁不提供解答。需要由你決定的地方，文中會明白指出。</p>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Autoencoders, the reparameterisation trick and the evidence lower bound: <a href="../chapters/03-autoencoder.html">Chapter 3</a>. Basic PyTorch.</p>
+<p class="zh"><b>先備知識</b>自編碼器、重參數化技巧與證據下界（ELBO）：<a href="../chapters/03-autoencoder.html">第 3 章</a>。PyTorch 基礎。</p>
+</div>
+<div><p class="en"><b>You hand in</b>The code as an <code>.ipynb</code> file and a report with six answers as a PDF. Introduced in week 3, due in week 5. Upload on E3.</p>
+<p class="zh"><b>繳交內容</b>程式碼（<code>.ipynb</code>）與回答六個問題的報告（PDF）。第 3 週說明，第 5 週截止。請上傳至 E3。</p>
+</div>
+<div><p class="en"><b>Late work</b>One point is deducted for each day. After three days it is no longer accepted.</p>
+<p class="zh"><b>遲交</b>每遲一天扣一分，超過三天不再收件。</p>
+</div>
+</div>
+</section>
+
+<section id="task" data-slides="2-4, 9">
+<h2><span class="en">The task in one picture</span><span class="zh">一張圖看懂題目</span></h2>
+<p class="en">Can a network squeeze a photograph into a short code and rebuild it, and what changes when the code has to follow a probability distribution? You answer this with two models trained on the same pictures.</p>
+<p class="zh">網路能不能把照片壓縮成簡短的編碼再重建回來？當編碼必須服從某個機率分布時，結果又會如何改變？你要用相同影像訓練的兩個模型來回答。</p>
+<figure class="fig" id="fig-flow"><div class="fig-scroll" style="--min:42rem"><svg viewBox="0 0 720 176" role="img" aria-label="One breed of the data set feeds an autoencoder and a VAE; both are compared by eye on ten pictures and by three metrics; everything goes into the report" data-zh-aria-label="資料集中的一個品種分別用來訓練自編碼器與 VAE；兩者以十張影像做視覺比較，並以三個指標評分；全部寫入報告">
+<rect class="f-panel" x="6" y="52" width="120" height="72"/><text x="66" y="80" class="en t-mid t-b">One breed</text><text x="66" y="80" class="zh t-mid t-b">一個品種</text><text x="66" y="102" class="en t-mid t-sm t-dim">64 × 64 pixels</text><text x="66" y="102" class="zh t-mid t-sm t-dim">64 × 64 像素</text>
+<path class="ln" d="M130 78L182 46M175.0 46.7L182 46L178.2 51.9"/><path class="ln" d="M130 98L182 130M178.2 124.1L182 130L175.0 129.3"/>
+<rect class="s-a" x="186" y="12" width="128" height="62"/><text x="250" y="38" class="en t-mid t-b">Autoencoder</text><text x="250" y="38" class="zh t-mid t-b">自編碼器</text><text x="250" y="58" class="en t-mid t-sm">you design it</text><text x="250" y="58" class="zh t-mid t-sm">由你設計</text>
+<rect class="s-a" x="186" y="102" width="128" height="62"/><text x="250" y="128" class="t-mid t-b" data-bi>VAE</text><text x="250" y="148" class="en t-mid t-sm">you design it</text><text x="250" y="148" class="zh t-mid t-sm">由你設計</text>
+<path class="ln" d="M318 43L370 43M364 40L370 43L364 46"/><path class="ln" d="M318 133L370 133M364 130L370 133L364 136"/><path class="ln" d="M318 60L370 116M367.9 109.3L370 116L363.5 113.5"/><path class="ln" d="M318 116L370 60M363.5 62.5L370 60L367.9 66.7"/>
+<rect class="f-panel" x="374" y="12" width="166" height="62"/><text x="457" y="38" class="en t-mid t-b">10 pictures, by eye</text><text x="457" y="38" class="zh t-mid t-b">10 張影像，目視</text><text x="457" y="58" class="en t-mid t-sm t-dim">original, AE, VAE</text><text x="457" y="58" class="zh t-mid t-sm t-dim">原圖、AE、VAE</text>
+<rect class="f-panel" x="374" y="102" width="166" height="62"/><text x="457" y="128" class="en t-mid t-b">Three metrics</text><text x="457" y="128" class="zh t-mid t-b">三個指標</text><text x="457" y="148" class="t-mid t-sm t-dim" data-bi>PSNR, SSIM, LPIPS</text>
+<path class="ln" d="M544 46L594 78M590.3 72.0L594 78L587.0 77.2"/><path class="ln" d="M544 130L594 98M587.0 98.8L594 98L590.3 104.0"/>
+<rect class="f-panel" x="598" y="52" width="116" height="72"/><text x="656" y="80" class="en t-mid t-b">Report</text><text x="656" y="80" class="zh t-mid t-b">報告</text><text x="656" y="102" class="en t-mid t-sm t-dim">6 questions</text><text x="656" y="102" class="zh t-mid t-sm t-dim">6 個問題</text>
+</svg></div><figcaption><span class="en">The assignment from data to report. The shaded boxes are the parts you design. Both models get the same pictures and are judged in the same two ways.</span><span class="zh">從資料到報告的流程。上色的方框是由你設計的部分。兩個模型使用相同的影像，也以相同的兩種方式評估。</span></figcaption></figure>
+<ol class="algo">
+<li><span class="en"><b>Data.</b> Download the Oxford-IIIT Pet data set and keep the pictures of one breed. The assignment suggests the British Shorthair cat; another breed is allowed.</span><span class="zh"><b>資料。</b>下載 Oxford-IIIT Pet 資料集，只保留一個品種的影像。作業建議使用英國短毛貓（British Shorthair），也可以選擇其他品種。</span></li>
+<li><span class="en"><b>Models.</b> Design and implement a simple autoencoder (AE) and a VAE, each with an encoder and a decoder.</span><span class="zh"><b>模型。</b>設計並實作一個簡單的自編碼器（AE）與一個 VAE，兩者都包含編碼器與解碼器。</span></li>
+<li><span class="en"><b>Training.</b> Train both with the mean squared error between original and reconstruction. The VAE loss has the KL term in addition.</span><span class="zh"><b>訓練。</b>兩者都以原圖與重建之間的均方誤差訓練，VAE 的損失另外加上 KL 項。</span></li>
+<li><span class="en"><b>Evaluation.</b> Show 10 random pictures with both reconstructions, and report PSNR, SSIM and LPIPS for both models.</span><span class="zh"><b>評估。</b>隨機選 10 張影像，列出兩個模型的重建結果，並報告兩者的 PSNR、SSIM 與 LPIPS。</span></li>
+<li><span class="en"><b>Report.</b> Answer the six questions listed <a href="#report">below</a>.</span><span class="zh"><b>報告。</b>回答<a href="#report">下方</a>的六個問題。</span></li>
+</ol>
+<p class="en">You can work in Colab or on your own computer. In week 5, nine or ten students present their work in class, so keep your figures in a form you can show.</p>
+<p class="zh">可以使用 Colab，也可以在自己的電腦上完成。第 5 週會有 9 到 10 位同學上台分享，請把圖表保存成可以展示的形式。</p>
+</section>
+
+<section id="data" data-slides="3-4">
+<h2><span class="en">The data: check the breed first</span><span class="zh">資料：先確認品種</span></h2>
+<p class="en">The Oxford-IIIT Pet data set has 37 breeds of cats and dogs with roughly 200 pictures each. <code>torchvision</code> offers it in two parts: <code>trainval</code> with 3680 pictures and <code>test</code> with 3669. One breed therefore gives you only about 100 pictures in each part. That is very little for a network, so expect it to memorise.</p>
+<p class="zh">Oxford-IIIT Pet 資料集包含 37 個貓狗品種，每種約 200 張影像。<code>torchvision</code> 把它分成兩部分：<code>trainval</code> 有 3680 張，<code>test</code> 有 3669 張。因此單一品種在每個部分只有約 100 張。這對網路來說非常少，要預期它會把影像背下來。</p>
+<h3><span class="en">Which number is which breed?</span><span class="zh">哪個數字代表哪個品種？</span></h3>
+<p class="en">The annotation files of the data set number the breeds from 1 to 37. <code>torchvision</code> subtracts 1, so its labels run from 0 to 36. The breeds are in alphabetical order, ignoring capitals, cats and dogs mixed. This table was counted from the annotation files:</p>
+<p class="zh">資料集的標註檔把品種編為 1 到 37。<code>torchvision</code> 會減 1，因此標籤為 0 到 36。品種依字母順序排列，不分大小寫，貓狗混在一起。下表是由標註檔統計而得：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Breed</span><span class="zh">品種</span></th><th scope="col"><span class="en">Number in the files</span><span class="zh" style="word-break:keep-all">標註<wbr>編號</span></th><th scope="col"><span class="en">torchvision label</span><span class="zh">torchvision 的標籤</span></th><th scope="col" data-bi>trainval</th><th scope="col" data-bi>test</th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Birman</span><span class="zh">伯曼貓（Birman）</span></th><td data-bi>7</td><td data-bi>6</td><td data-bi>100</td><td data-bi>100</td></tr>
+<tr><th scope="row"><span class="en">Bombay</span><span class="zh">孟買貓（Bombay）</span></th><td data-bi>8</td><td data-bi><b>7</b></td><td data-bi>96</td><td data-bi>88</td></tr>
+<tr><th scope="row"><span class="en">Boxer (dog)</span><span class="zh">拳師犬（Boxer）</span></th><td data-bi>9</td><td data-bi>8</td><td data-bi>100</td><td data-bi>99</td></tr>
+<tr><th scope="row"><span class="en">British Shorthair</span><span class="zh">英國短毛貓（British Shorthair）</span></th><td data-bi>10</td><td data-bi><b>9</b></td><td data-bi>100</td><td data-bi>100</td></tr>
+</tbody></table></div>
+<p class="en">The number 7 in the starter notebook selects the Bombay, a black cat. For the British Shorthair the number is 9. Any breed is allowed, but the number, the text of your report and the pictures must agree. Do not rely on any number, not even the ones here: ask the data set itself.</p>
+<p class="zh">起始 notebook 中的數字 7 選到的是孟買貓，一種黑貓；英國短毛貓的數字是 9。選哪個品種都可以，但數字、報告文字與影像三者必須一致。不要直接相信任何數字，包括本頁的，直接問資料集：</p>
+<pre><code>print(list(enumerate(dataset.classes)))   # label and name of all 37 breeds
+print(len(cat_indices))                   # about 100 for one breed</code></pre>
+<p class="en">Then display a few of the selected pictures. If the animals do not match the name in your report, stop here and correct the number.</p>
+<p class="zh">接著顯示幾張選到的影像。如果動物與報告中的品種名稱不符，先停下來修正數字。</p>
+<h3><span class="en">What the preprocessing does</span><span class="zh">前處理做了什麼</span></h3>
+<ul>
+<li><span class="en"><code>Resize((64, 64))</code> forces every photograph into a square. Pictures that were not square come out stretched, in the original row as well as in the reconstruction.</span><span class="zh"><code>Resize((64, 64))</code> 會把每張照片強制變成正方形。原本不是正方形的影像會變形，原圖那一列與重建結果都一樣。</span></li>
+<li><span class="en"><code>ToTensor()</code> gives colour values from 0 to 1 in the order channel, row, column. Your decoder has to be able to produce this range.</span><span class="zh"><code>ToTensor()</code> 產生 0 到 1 的色彩值，順序為通道、列（row）、行（column）。你的解碼器必須能輸出這個範圍。</span></li>
+<li><span class="en">One picture has $3\times64\times64=12288$ numbers. You will meet this number again in the loss.</span><span class="zh">一張影像有 $3\times64\times64=12288$ 個數字。談到損失時還會再遇到它。</span></li>
+</ul>
+</section>
+
+<section id="models" data-slides="5">
+<h2><span class="en">The two models: what is fixed, what is yours</span><span class="zh">兩個模型：哪些已固定，哪些由你決定</span></h2>
+<p class="en">The starter notebook contains the class frames, the training loops and the evaluation. The layers are missing. The given methods still fix a number of names and shapes, and your layers have to meet them.</p>
+<p class="zh">起始 notebook 提供了類別框架、訓練迴圈與評估程式，缺的是網路層。不過已提供的方法仍固定了一些名稱與形狀，你的網路層必須與它們相符。</p>
+<figure class="fig" id="fig-shapes"><div class="fig-scroll" style="--min:44rem"><svg viewBox="0 0 728 262" role="img" aria-label="Modules of the two models with the shapes between them. Fixed: 3 by 64 by 64 at both ends and 256 by 8 by 8 before the VAE decoder" data-zh-aria-label="兩個模型的模組與中間形狀。固定的有：兩端的 3×64×64，以及 VAE 解碼器之前的 256×8×8">
+<text x="20" y="20" class="t-mid t-b" data-bi>AE</text>
+<path class="ln" d="M10 66L64 66M58 63L64 66L58 69"/><text x="38" y="57" class="t-mid t-sm t-2 t-b" data-bi>3×64×64</text><rect class="s-a" x="68" y="38" width="70" height="56"/><text x="103" y="71" class="t-mid " data-bi>encoder</text>
+<path class="ln" d="M142 66L584 66M578 63L584 66L578 69"/><text x="364" y="57" class="en t-mid t-sm t-dim">code: its shape is your choice</text><text x="364" y="57" class="zh t-mid t-sm t-dim">編碼：形狀由你決定</text>
+<rect class="s-a" x="588" y="38" width="70" height="56"/><text x="623" y="71" class="t-mid " data-bi>decoder</text><path class="ln" d="M662 66L714 66M708 63L714 66L708 69"/><text x="688" y="57" class="t-mid t-sm t-2 t-b" data-bi>3×64×64</text>
+<path class="ln-dim thin" d="M8 122L720 122"/>
+<text x="24" y="150" class="t-mid t-b" data-bi>VAE</text>
+<path class="ln" d="M10 196L64 196M58 193L64 196L58 199"/><text x="38" y="187" class="t-mid t-sm t-2 t-b" data-bi>3×64×64</text>
+<rect class="s-a" x="68" y="168" width="70" height="56"/><text x="103" y="201" class="t-mid " data-bi>encoder</text><path class="ln" d="M142 196L194 196M188 193L194 196L188 199"/><text x="168" y="187" class="t-mid t-sm t-dim" data-bi>F</text>
+<rect class="s-a" x="198" y="168" width="70" height="56"/><text x="233" y="192" class="t-mid " data-bi>fc_mu</text><text x="233" y="210" class="t-mid " data-bi>fc_logvar</text><path class="ln" d="M272 196L324 196M318 193L324 196L318 199"/><text x="298" y="187" class="en t-mid t-sm t-dim">d and d</text><text x="298" y="187" class="zh t-mid t-sm t-dim">d 與 d</text>
+<rect class="f-panel" x="328" y="168" width="70" height="56"/><text x="363" y="192" class="en t-mid ">sample z</text><text x="363" y="192" class="zh t-mid ">取樣 z</text><text x="363" y="210" class="en t-mid t-sm t-dim">given</text><text x="363" y="210" class="zh t-mid t-sm t-dim">已提供</text><path class="ln" d="M402 196L454 196M448 193L454 196L448 199"/><text x="428" y="187" class="t-mid t-sm t-dim" data-bi>d</text>
+<rect class="s-a" x="458" y="168" width="70" height="56"/><text x="493" y="192" class="t-mid " data-bi>decoder_</text><text x="493" y="210" class="t-mid " data-bi>input</text><path class="ln" d="M532 196L584 196M578 193L584 196L578 199"/><text x="558" y="187" class="t-mid t-sm t-2 t-b" data-bi>256×8×8</text>
+<rect class="s-a" x="588" y="168" width="70" height="56"/><text x="623" y="201" class="t-mid " data-bi>decoder</text><path class="ln" d="M662 196L714 196M708 193L714 196L708 199"/><text x="688" y="187" class="t-mid t-sm t-2 t-b" data-bi>3×64×64</text>
+<text x="364" y="252" class="en t-mid t-sm">Bold: fixed by the starter notebook. F and d: your choice.</text><text x="364" y="252" class="zh t-mid t-sm">粗體：起始 notebook 已固定。F 與 d：由你決定。</text>
+</svg></div><figcaption><span class="en">Shapes for one picture; the batch size N stands in front of each. Shaded modules are yours to create under exactly these names, because the given methods call them.</span><span class="zh">單張影像的形狀，每個前面還有批次大小 N。上色的模組由你建立，名稱必須完全相同，因為已提供的方法會呼叫它們。</span></figcaption></figure>
+<ul>
+<li><span class="en"><b>Input and output have the same shape.</b> The loss compares them number by number.</span><span class="zh"><b>輸入與輸出的形狀相同。</b>損失會逐一比較每個數字。</span></li>
+<li><span class="en"><b>The line <code>z.view(-1, 256, 8, 8)</code></b> means that <code>decoder_input</code> must deliver $256\times8\times8=16384$ numbers for each picture, and that the VAE decoder has to grow a side of 8 to a side of 64. Because of the <code>-1</code>, a wrong count can pass this line and appear as a wrong batch size instead.</span><span class="zh"><b><code>z.view(-1, 256, 8, 8)</code> 這一行</b>表示 <code>decoder_input</code> 必須為每張影像輸出 $256\times8\times8=16384$ 個數字，而 VAE 解碼器要把邊長從 8 放大到 64。由於有 <code>-1</code>，數量錯誤時這一行仍可能通過，結果變成批次大小不對。</span></li>
+<li><span class="en"><b><code>fc_mu</code> and <code>fc_logvar</code></b> receive the output of your encoder directly. The encoder must therefore end with one vector per picture. Both give a vector of the same length $d$.</span><span class="zh"><b><code>fc_mu</code> 與 <code>fc_logvar</code></b> 直接接收編碼器的輸出，因此編碼器最後必須為每張影像產生一個向量。兩者輸出的向量長度同為 $d$。</span></li>
+<li><span class="en"><b>The logarithm of the variance</b> may be any real number, also negative. Think about this before you put an activation function behind <code>fc_logvar</code>.</span><span class="zh"><b>變異數的對數</b>可以是任何實數，也可以是負數。要在 <code>fc_logvar</code> 後面加激發函數之前，先想想這一點。</span></li>
+</ul>
+<h3><span class="en">Work out the shapes on paper</span><span class="zh">先在紙上算出形狀</span></h3>
+<p class="en">For kernel size $k$, stride $s$ and padding $p$, a convolution turns a side of $n$ into the first expression below. A transposed convolution with output padding $o$ gives the second.</p>
+<p class="zh">核大小為 $k$、步幅（stride）為 $s$、填補（padding）為 $p$ 時，卷積會把邊長 $n$ 變成下方第一式；轉置卷積若另有輸出填補 $o$，則得到第二式。</p>
+<div class="eq">$$\begin{aligned}n_{\mathrm{conv}}&amp;=\left\lfloor\frac{n+2p-k}{s}\right\rfloor+1\\[.4em]n_{\mathrm{trans}}&amp;=(n-1)\,s-2p+k+o\end{aligned}$$</div>
+<p class="en">Example: $n=64$, $k=5$, $s=3$, $p=1$ gives $\lfloor 61/3\rfloor+1=21$. The transposed convolution with the same numbers and $o=0$ returns $20\cdot3-2+5=63$, not 64. The rounding has lost a pixel. A decoder that mirrors the encoder is thus not automatically correct; calculate every layer.</p>
+<p class="zh">例如 $n=64$、$k=5$、$s=3$、$p=1$ 時，得到 $\lfloor 61/3\rfloor+1=21$。用相同數字且 $o=0$ 的轉置卷積會得到 $20\cdot3-2+5=63$，而不是 64，因為取整數時少了一個像素。所以解碼器只是把編碼器倒過來並不保證正確，每一層都要計算。</p>
+<h3><span class="en">Decisions you should be able to defend</span><span class="zh">你應該能說明理由的決定</span></h3>
+<ul>
+<li><span class="en">How many numbers does the code of your AE hold, compared with the 12288 of the picture? If it holds more, nothing forces the network to compress. Note that $256\times8\times8$ is already larger than the picture.</span><span class="zh">你的 AE 編碼有多少個數字？與影像的 12288 相比如何？如果更多，就沒有任何限制迫使網路壓縮。注意 $256\times8\times8$ 已經比影像還大。</span></li>
+<li><span class="en">How long is the latent vector $d$ of the VAE? If AE and VAE have codes of very different sizes, you compare two sizes as well as two methods.</span><span class="zh">VAE 的潛在向量長度 $d$ 是多少？如果 AE 與 VAE 的編碼大小差很多，你比較的就不只是方法，還包括大小。</span></li>
+<li><span class="en">Which function ends the decoder, and which values can it produce?</span><span class="zh">解碼器最後使用什麼函數？它能產生哪些數值？</span></li>
+<li><span class="en">Do you use normalisation, dropout or weight decay? Question 1 asks about this. &ldquo;None, because &hellip;&rdquo; is a valid answer.</span><span class="zh">是否使用正規化、dropout 或 weight decay？問題 1 也會問到。「沒有使用，因為……」也是有效的回答。</span></li>
+</ul>
+</section>
+
+<section id="training" data-slides="4">
+<h2><span class="en">Training: two losses in different units</span><span class="zh">訓練：單位不同的兩種損失</span></h2>
+<p class="en">In the starter notebook the AE prints values far below 1, the VAE values in the hundreds. Is the VAE that much worse? The two numbers cannot be compared, because they measure different things.</p>
+<p class="zh">在起始 notebook 中，AE 印出的損失遠小於 1，VAE 則是數百。VAE 真的差那麼多嗎？這兩個數字無法直接比較，因為它們計算的不是同一件事。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Printed value</span><span class="zh">印出的數值</span></th><th scope="col"><span class="en">Autoencoder</span><span class="zh">自編碼器</span></th><th scope="col" data-bi>VAE</th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Squared error</span><span class="zh">平方誤差</span></th><td><span class="en"><b>mean</b> over all colour values</span><span class="zh">所有色彩值的<b>平均</b></span></td><td><span class="en"><b>sum</b> over all colour values</span><span class="zh">所有色彩值的<b>總和</b></span></td></tr>
+<tr><th scope="row"><span class="en">KL term</span><span class="zh">KL 項</span></th><td><span class="en">none</span><span class="zh">無</span></td><td><span class="en">added</span><span class="zh">加入</span></td></tr>
+<tr><th scope="row"><span class="en">Covers</span><span class="zh">涵蓋範圍</span></th><td><span class="en">only the last batch of the epoch</span><span class="zh">只有該 epoch 的最後一個批次</span></td><td><span class="en">all batches, divided by the number of pictures</span><span class="zh">所有批次，再除以影像張數</span></td></tr>
+</tbody></table></div>
+<p class="en">With 100 pictures and a batch size of 32, the last batch holds only 4 pictures. The AE value therefore jumps from epoch to epoch even when training goes well. Averaging over the epoch gives a curve you can read.</p>
+<p class="zh">若有 100 張影像、批次大小為 32，最後一個批次只有 4 張。因此即使訓練順利，AE 的數值仍會在各 epoch 之間跳動。改為整個 epoch 的平均，曲線才容易解讀。</p>
+<p class="en">To compare the squared errors, bring them to the same unit. Let $x$ be the picture and $\hat x$ its reconstruction:</p>
+<p class="zh">要比較平方誤差，必須先換成相同單位。設 $x$ 為影像，$\hat x$ 為其重建：</p>
+<div class="eq en">$$\underbrace{\norm{x-\hat x}^2}_{\text{sum}}=12288\cdot\mathrm{MSE}$$</div><div class="eq zh">$$\underbrace{\norm{x-\hat x}^2}_{\text{總和}}=12288\cdot\text{MSE}$$</div>
+<p class="en">A mean squared error of 0.01 is a sum of 122.88 per picture. For the VAE, take out the KL term first: record the two parts of the loss separately from the start.</p>
+<p class="zh">均方誤差 0.01 相當於每張影像的總和 122.88。對 VAE 則要先扣除 KL 項，所以從一開始就把損失的兩個部分分開記錄。</p>
+<h3><span class="en">Why the choice matters for the VAE</span><span class="zh">這個選擇為何對 VAE 很重要</span></h3>
+<p class="en">The VAE minimises two terms that pull in different directions (<a href="../chapters/03-autoencoder.html">Chapter 3</a> derives them):</p>
+<p class="zh">VAE 要最小化的兩項會互相拉扯（推導見<a href="../chapters/03-autoencoder.html">第 3 章</a>）：</p>
+<div class="eq en">$$\mathcal L=\underbrace{\norm{x-\hat x}^2}_{\text{rebuild the picture}}+\;\underbrace{\tfrac12\sum_{j=1}^{d}\left(\mu_j^2+\sigma_j^2-1-\ln\sigma_j^2\right)}_{\KL\left(q_\phi(z\mid x)\,\|\,p(z)\right)}$$</div><div class="eq zh">$$\mathcal L=\underbrace{\norm{x-\hat x}^2}_{\text{重建影像}}+\;\underbrace{\tfrac12\sum_{j=1}^{d}\left(\mu_j^2+\sigma_j^2-1-\ln\sigma_j^2\right)}_{\KL\left(q_\phi(z\mid x)\,\|\,p(z)\right)}$$</div>
+<p class="en">The first term wants a precise code. The second wants every code to look like the prior $\N(0,I)$ for every picture. Changing a sum into a mean divides one side by a large number and leaves the other alone. In the starter loss, averaging only the squared error over a batch of 32 pictures would make the KL term $32\cdot12288=393216$ times heavier in comparison.</p>
+<p class="zh">第一項希望編碼精確，第二項則希望不論影像為何，編碼都像先驗 $\N(0,I)$。把總和改成平均，等於把一邊除以很大的數字，另一邊卻不變。以起始 notebook 的損失來說，若只對 32 張影像的批次把平方誤差改成平均，KL 項的相對權重會變成 $32\cdot12288=393216$ 倍。</p>
+<p class="en">What does a VAE do when the KL term is too heavy? The toy below shows it. It is not a trained network: the pictures are 32 × 32 drawings of a cat that differ in only four properties, encoder and decoder are linear, and the best solution is calculated exactly. The formula has the same two terms as yours, with a weight $\beta$ on the KL term.</p>
+<p class="zh">KL 項太重時，VAE 會怎麼做？下面的玩具模型可以看到。它不是訓練出來的網路：影像是 32 × 32 的貓圖，彼此只有四種性質不同；編碼器與解碼器都是線性的，最佳解以公式精確算出。損失同樣由這兩項組成，KL 項另有權重 $\beta$。</p>
+<div class="demo" data-demo="hw1-balance">
+<p class="demo-fallback en">Interactive figure: a linear toy VAE rebuilds six cat drawings while you change the weight of its KL term. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：線性的玩具 VAE 重建六張貓圖，你可以改變 KL 項的權重。需要啟用 JavaScript。</p>
+</div>
+<p class="en">When a latent variable is switched off, its code no longer depends on the picture. This is called posterior collapse. If all your VAE outputs look like the same blurred animal, look at the KL value: near zero means the decoder gets no information.</p>
+<p class="zh">潛在變數被關閉後，編碼就不再隨影像改變，這稱為後驗塌縮（posterior collapse）。如果你的 VAE 輸出全都像同一隻模糊的動物，請看 KL 值：接近零代表解碼器沒有收到任何資訊。</p>
+<div class="note"><h4><span class="en">Notes for the report</span><span class="zh">為報告留下紀錄</span></h4>
+<p class="en">Write down while you train: optimiser, learning rate, batch size, number of epochs, random seed, code size, number of parameters, and both loss curves. Question 2 asks for these, and nobody remembers them a week later.</p>
+<p class="zh">訓練時就記下：最佳化方法、學習率、批次大小、epoch 數、亂數種子、編碼大小、參數數量，以及兩條損失曲線。問題 2 會用到，一週後就沒有人記得了。</p>
+</div>
+</section>
+
+<section id="evaluation" data-slides="6-7">
+<h2><span class="en">Evaluation: ten pictures and three numbers</span><span class="zh">評估：十張影像與三個數字</span></h2>
+<p class="en">The assignment asks for two kinds of comparison. Looking at pictures is <em>qualitative</em>: you describe what you see. Metrics are <em>quantitative</em>: you report numbers. A good report uses each to question the other.</p>
+<p class="zh">作業要求兩種比較。看影像是<em>定性</em>（qualitative）比較：描述你看到什麼。指標則是<em>定量</em>（quantitative）比較：報告數字。好的報告會讓兩者互相檢驗。</p>
+<h3><span class="en">The ten pictures</span><span class="zh">十張影像</span></h3>
+<ul>
+<li><span class="en">Use the same 10 pictures for the original, the AE and the VAE, one column for each picture, and label the rows.</span><span class="zh">原圖、AE 與 VAE 使用相同的 10 張影像，每張一行（column），並標示各列（row）的名稱。</span></li>
+<li><span class="en">Draw them at random. If you choose the best ones, say so, because then it is no longer a random sample.</span><span class="zh">以隨機方式抽取。如果是挑選最好的，就要說明，因為那已經不是隨機樣本。</span></li>
+<li><span class="en">Fix the random seed, so that the figure in the report can be made again.</span><span class="zh">固定亂數種子，讓報告中的圖可以重現。</span></li>
+</ul>
+<h3><span class="en">The three metrics</span><span class="zh">三個指標</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Metric</span><span class="zh">指標</span></th><th scope="col"><span class="en">When you calculate it</span><span class="zh">計算時注意</span></th><th scope="col"><span class="en">Find out for question 4</span><span class="zh">為問題 4 找出答案</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>PSNR</th><td><span class="en">It needs the value range $L$. Here $L=1$.</span><span class="zh">必須知道數值範圍 $L$，這裡 $L=1$。</span></td><td><span class="en">Which error is behind the formula below, and what does it ignore?</span><span class="zh">下方公式依據的是哪一種誤差？它忽略了什麼？</span></td></tr>
+<tr><th scope="row" data-bi>SSIM</th><td><span class="en">It also needs the value range. Window size and colour handling change the result.</span><span class="zh">同樣需要數值範圍。視窗大小與色彩處理方式會影響結果。</span></td><td><span class="en">Which properties of two pictures does it compare, and over which area at a time?</span><span class="zh">它比較兩張影像的哪些性質？每次在多大的範圍內比較？</span></td></tr>
+<tr><th scope="row" data-bi>LPIPS</th><td><span class="en">It expects values from −1 to 1. State the network (<code>alex</code> or <code>vgg</code>); their values are not interchangeable.</span><span class="zh">輸入範圍必須是 −1 到 1。請註明使用的網路（<code>alex</code> 或 <code>vgg</code>），兩者的數值不能互換。</span></td><td><span class="en">What does it compare instead of pixels, and how was it matched to what people see?</span><span class="zh">它不直接比較像素，那麼比較的是什麼？又如何與人的感受對應？</span></td></tr>
+</tbody></table></div>
+<p class="en">Is a higher or a lower value better? Compare a picture with itself, as in the <a href="#checks">checks below</a>, and you will see for all three.</p>
+<p class="zh">數值是越高越好，還是越低越好？依<a href="#checks">下方的檢查</a>拿一張影像與自己比較，三個指標都能看出來。</p>
+<div class="eq">$$\mathrm{PSNR}=10\log_{10}\frac{L^2}{\mathrm{MSE}}$$</div>
+<p class="en">With $L=1$, an MSE of 0.01 is 20 dB, and dividing the MSE by 10 adds 10 dB. You can use this to test your loss and your metric against each other. The original papers are listed <a href="#references">below</a>; read their abstracts before you answer question 4.</p>
+<p class="zh">$L=1$ 時，MSE 為 0.01 等於 20 dB；MSE 變成十分之一，PSNR 就增加 10 dB。你可以用這個關係互相檢驗損失與指標。原始論文列在<a href="#references">下方</a>，回答問題 4 之前請先讀摘要。</p>
+<p class="en">Do PSNR and SSIM agree about what a bad picture is? Try it on a drawn cat. LPIPS is missing here because it needs a pre-trained network.</p>
+<p class="zh">PSNR 與 SSIM 對「不好的影像」看法一致嗎？用一張手繪的貓試試看。這裡沒有 LPIPS，因為它需要預訓練網路。</p>
+<div class="demo" data-demo="hw1-metrics">
+<p class="demo-fallback en">Interactive figure: shift, blur, noise and brightness change PSNR and SSIM of a small picture by different amounts. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：平移、模糊、雜訊與亮度變化，對小型影像的 PSNR 與 SSIM 有不同影響。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Three ways to get a number that misleads</span><span class="zh">三種讓數字產生誤導的情況</span></h3>
+<p class="en"><b>Only training pictures.</b> The starter notebook trains and evaluates on <code>trainval</code>. A network that has memorised 100 pictures scores well there. The <code>test</code> part holds other pictures of the same breed. Evaluate on both and name the part next to each number; question 6 asks about training <em>and</em> testing results.</p>
+<p class="zh"><b>只用訓練影像。</b>起始 notebook 的訓練與評估都使用 <code>trainval</code>。網路若已背下 100 張影像，在這裡的分數自然很高。<code>test</code> 部分有同一品種的其他影像。請兩者都評估，並在每個數字旁註明是哪一部分；問題 6 問的是訓練<em>與</em>測試結果。</p>
+<p class="en"><b>Averages of different kinds.</b> Two pictures have MSE 0.001 and 0.1, that is 30 dB and 10 dB. The mean of the two PSNR values is 20 dB. The PSNR of the mean MSE is 13.0 dB. The PSNR function in the starter notebook puts a whole batch into one MSE, so the result depends on the batch size. Decide for one way, use it for both models, and state it.</p>
+<p class="zh"><b>平均的方式不同。</b>兩張影像的 MSE 分別是 0.001 與 0.1，也就是 30 dB 與 10 dB。兩個 PSNR 的平均是 20 dB，但平均 MSE 的 PSNR 是 13.0 dB。起始 notebook 的 PSNR 函式把整個批次合成一個 MSE，因此結果會隨批次大小改變。請選定一種方式，兩個模型都使用，並在報告中說明。</p>
+<p class="en"><b>A VAE that is still sampling.</b> <code>eval()</code> switches dropout and batch normalisation to test mode. It does not touch <code>reparameterize</code>, so the VAE still adds random noise to its code, and its metrics differ a little with each run. You may keep the sample or decode the mean $\mu$. The two answer different questions, so say which one you report.</p>
+<p class="zh"><b>仍在取樣的 VAE。</b><code>eval()</code> 會把 dropout 與 batch normalisation 切換到測試模式，但不影響 <code>reparameterize</code>。因此 VAE 仍會在編碼中加入隨機雜訊，每次執行的指標都略有不同。你可以保留取樣，也可以直接解碼平均 $\mu$。兩者回答的是不同問題，請說明你報告的是哪一種。</p>
+</section>
+
+<section id="checks">
+<h2><span class="en">Check your own work</span><span class="zh">檢查自己的成果</span></h2>
+<p class="en">Do these checks in order. All of them are cheaper than a long training run with a mistake in it.</p>
+<p class="zh">請依序檢查。每一項都比帶著錯誤訓練很久划算。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">When</span><span class="zh">時機</span></th><th scope="col"><span class="en">Check</span><span class="zh">檢查</span></th><th scope="col"><span class="en">Expected</span><span class="zh">預期結果</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Data</span><span class="zh">資料</span></th><td><span class="en">Print the class name and the number of pictures, and show ten of them.</span><span class="zh">印出類別名稱與影像張數，並顯示十張。</span></td><td><span class="en">The breed you name in the report; about 100 pictures.</span><span class="zh">與報告所寫的品種相同；約 100 張。</span></td></tr>
+<tr><th scope="row"><span class="en">Before training</span><span class="zh">訓練前</span></th><td><span class="en">Send one batch through each model and print all shapes.</span><span class="zh">把一個批次送進兩個模型，印出所有形狀。</span></td><td><span class="en">Output shape = input shape, including the batch size.</span><span class="zh">輸出形狀 = 輸入形狀，批次大小也相同。</span></td></tr>
+<tr><th scope="row"><span class="en">Before training</span><span class="zh">訓練前</span></th><td><span class="en">Print the smallest and largest output value.</span><span class="zh">印出輸出的最小值與最大值。</span></td><td><span class="en">Compare with the range 0 to 1 of the input, and again after training.</span><span class="zh">與輸入的 0 到 1 範圍比較，訓練後再看一次。</span></td></tr>
+<tr><th scope="row"><span class="en">First training</span><span class="zh">第一次訓練</span></th><td><span class="en">Train the AE on a handful of pictures only.</span><span class="zh">只用幾張影像訓練 AE。</span></td><td><span class="en">The error becomes very small. If not, there is a mistake in the model or the loop, and more data will not help.</span><span class="zh">誤差會變得很小。否則模型或迴圈有錯，增加資料也沒有用。</span></td></tr>
+<tr><th scope="row"><span class="en">Metrics</span><span class="zh">指標</span></th><td><span class="en">Compare a picture with itself.</span><span class="zh">拿一張影像與自己比較。</span></td><td><span class="en">MSE 0, PSNR infinite, SSIM 1, LPIPS 0.</span><span class="zh">MSE 為 0、PSNR 為無限大、SSIM 為 1、LPIPS 為 0。</span></td></tr>
+<tr><th scope="row"><span class="en">Metrics</span><span class="zh">指標</span></th><td><span class="en">Use the average of all training pictures as the &ldquo;reconstruction&rdquo; of every picture.</span><span class="zh">把所有訓練影像的平均，當成每張影像的「重建結果」。</span></td><td><span class="en">This is your baseline. A model that has learned something beats it.</span><span class="zh">這是比較基準。真正學到東西的模型會比它好。</span></td></tr>
+<tr><th scope="row"><span class="en">VAE</span><span class="zh">VAE</span></th><td><span class="en">Reconstruct the same picture twice in <code>eval()</code> mode.</span><span class="zh">在 <code>eval()</code> 模式下，把同一張影像重建兩次。</span></td><td><span class="en">Slightly different with sampling, identical when you decode $\mu$.</span><span class="zh">取樣時略有不同；解碼 $\mu$ 時完全相同。</span></td></tr>
+<tr><th scope="row"><span class="en">Before handing in</span><span class="zh">繳交前</span></th><td><span class="en">Restart the notebook and run all cells from top to bottom.</span><span class="zh">重新啟動 notebook，從頭到尾執行所有儲存格。</span></td><td><span class="en">No error, and the same figures as in the report.</span><span class="zh">沒有錯誤，圖表與報告一致。</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">When something goes wrong</span><span class="zh">出問題時</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">What you see</span><span class="zh">現象</span></th><th scope="col"><span class="en">Where to look</span><span class="zh">檢查方向</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en"><code>NameError: transform</code></span><span class="zh"><code>NameError: transform</code></span></th><td><span class="en">Section 1.2 of the notebook uses <code>transform</code>, but the definition comes in section 2.2. Move the definition up.</span><span class="zh">notebook 的 1.2 節使用 <code>transform</code>，定義卻在 2.2 節。把定義往前移。</span></td></tr>
+<tr><th scope="row"><span class="en">An error at <code>.cuda()</code></span><span class="zh"><code>.cuda()</code> 發生錯誤</span></th><td><span class="en">No GPU is active. In Colab, choose a GPU runtime.</span><span class="zh">沒有可用的 GPU。在 Colab 請選擇 GPU 執行階段。</span></td></tr>
+<tr><th scope="row"><span class="en"><code>ModuleNotFoundError</code> for <code>lpips</code> or <code>torchmetrics</code></span><span class="zh">找不到 <code>lpips</code> 或 <code>torchmetrics</code>（<code>ModuleNotFoundError</code>）</span></th><td><span class="en">Install the package in the first cell, so that the notebook also runs elsewhere.</span><span class="zh">在第一個儲存格安裝套件，這樣 notebook 在別的環境也能執行。</span></td></tr>
+<tr><th scope="row"><span class="en">A shape error at <code>fc_mu</code></span><span class="zh"><code>fc_mu</code> 發生形狀錯誤</span></th><td><span class="en">Is the encoder output one vector per picture? Does its length equal the input size of the layer?</span><span class="zh">編碼器的輸出是否為每張影像一個向量？長度是否等於該層的輸入大小？</span></td></tr>
+<tr><th scope="row"><span class="en">Matplotlib warns that it clips the data</span><span class="zh">Matplotlib 警告資料被截斷</span></th><td><span class="en">The decoder produces values outside 0 to 1. The picture hides this; the metrics do not.</span><span class="zh">解碼器輸出了 0 到 1 以外的數值。影像會掩蓋這件事，指標不會。</span></td></tr>
+<tr><th scope="row"><span class="en">All VAE outputs look alike</span><span class="zh">VAE 的輸出看起來都一樣</span></th><td><span class="en">Look at the KL value and at sum or mean in the loss.</span><span class="zh">查看 KL 值，以及損失中使用總和還是平均。</span></td></tr>
+<tr><th scope="row"><span class="en">The VAE is less sharp than the AE</span><span class="zh">VAE 比 AE 模糊</span></th><td><span class="en">This alone is no sign of a mistake. Look for the reason in the two terms of the loss and in <a href="../chapters/03-autoencoder.html">Chapter 3</a>.</span><span class="zh">這本身不代表有錯。請從損失的兩項與<a href="../chapters/03-autoencoder.html">第 3 章</a>尋找原因。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="report" data-slides="8">
+<h2><span class="en">The report: six questions</span><span class="zh">報告：六個問題</span></h2>
+<p class="en">The right column does not answer the questions. It lists what a reader will look for in your answer.</p>
+<p class="zh">右欄不是答案，而是讀者會在你的回答中尋找的內容。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Question</span><span class="zh">問題</span></th><th scope="col"><span class="en">It asks for</span><span class="zh">題目要求</span></th><th scope="col"><span class="en">A complete answer contains</span><span class="zh">完整的回答包含</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Q1</th><td><span class="en">Your autoencoder: encoder, decoder, activation functions, regularisation</span><span class="zh">你的自編碼器：編碼器、解碼器、激發函數、正則化</span></td><td><span class="en">A table or drawing with the shape after each layer, the code size, and a reason for each main choice. Describe the VAE too: the reader needs it for the comparison.</span><span class="zh">列出每層輸出形狀的表格或圖、編碼大小，以及主要選擇的理由。也請描述 VAE，讀者比較時會需要。</span></td></tr>
+<tr><th scope="row" data-bi>Q2</th><td><span class="en">The training: loss, optimiser, learning rate, other details</span><span class="zh">訓練方式：損失、最佳化方法、學習率與其他細節</span></td><td><span class="en">Enough detail to repeat the training, sum or mean stated for each loss, and the loss curves.</span><span class="zh">足以重現訓練的細節、每個損失使用總和或平均，以及損失曲線。</span></td></tr>
+<tr><th scope="row" data-bi>Q3</th><td><span class="en">Ten random pictures: original, AE, VAE</span><span class="zh">隨機十張影像：原圖、AE、VAE</span></td><td><span class="en">One labelled figure, the data part it comes from, and two or three things you observe in it.</span><span class="zh">一張有標示的圖、影像來自哪個資料部分，以及兩三項觀察。</span></td></tr>
+<tr><th scope="row" data-bi>Q4</th><td><span class="en">An introduction to PSNR, SSIM and LPIPS</span><span class="zh">介紹 PSNR、SSIM 與 LPIPS</span></td><td><span class="en">For each: what it compares, its range, which direction is better, and a weakness. Use your own words and cite the source.</span><span class="zh">每個指標比較什麼、範圍、較佳方向，以及一項弱點。用自己的話寫，並引用出處。</span></td></tr>
+<tr><th scope="row" data-bi>Q5</th><td><span class="en">The three values for both models</span><span class="zh">兩個模型的三項數值</span></td><td><span class="en">One table with the number of pictures, the data part, the way of averaging and the LPIPS network. Two or three decimals are enough.</span><span class="zh">一張表格，並註明影像張數、資料部分、平均方式與 LPIPS 使用的網路。取兩到三位小數即可。</span></td></tr>
+<tr><th scope="row" data-bi>Q6</th><td><span class="en">Summary and conclusion from training and testing</span><span class="zh">依訓練與測試結果提出總結</span></td><td><span class="en">Statements that your own figures and numbers support, including anything that surprised you or did not work.</span><span class="zh">有自己的圖表與數字支持的結論，也包括出乎意料或不成功的部分。</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">Before you upload</span><span class="zh">上傳之前</span></h3>
+<ul>
+<li><span class="en">The <code>.ipynb</code> file has been run from top to bottom and shows its outputs.</span><span class="zh"><code>.ipynb</code> 檔已從頭執行到尾，並保留輸出。</span></li>
+<li><span class="en">The PDF answers all six questions, numbered as above, and its figures are readable at normal size.</span><span class="zh">PDF 依上述編號回答六個問題，圖在正常大小下清楚可讀。</span></li>
+<li><span class="en">Breed name, label number and pictures agree.</span><span class="zh">品種名稱、標籤數字與影像一致。</span></li>
+<li><span class="en">Every number says which model and which part of the data it belongs to.</span><span class="zh">每個數字都註明屬於哪個模型與哪個資料部分。</span></li>
+</ul>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>O. M. Parkhi, A. Vedaldi, A. Zisserman and C. V. Jawahar. Cats and Dogs. CVPR, 2012. <a href="https://doi.org/10.1109/CVPR.2012.6248092">doi:10.1109/CVPR.2012.6248092</a>. <a href="https://www.robots.ox.ac.uk/~vgg/data/pets/">Data set page</a></li>
+<li>D. P. Kingma and M. Welling. Auto-Encoding Variational Bayes. 2013. <a href="https://arxiv.org/abs/1312.6114">arXiv:1312.6114</a></li>
+<li>J. Lucas, G. Tucker, R. Grosse and M. Norouzi. Don’t Blame the ELBO! A Linear VAE Perspective on Posterior Collapse. 2019. <a href="https://arxiv.org/abs/1911.02469">arXiv:1911.02469</a></li>
+<li>Z. Wang, A. C. Bovik, H. R. Sheikh and E. P. Simoncelli. Image Quality Assessment: From Error Visibility to Structural Similarity. IEEE Transactions on Image Processing 13(4), 600–612, 2004. <a href="https://doi.org/10.1109/TIP.2003.819861">doi:10.1109/TIP.2003.819861</a></li>
+<li>R. Zhang, P. Isola, A. A. Efros, E. Shechtman and O. Wang. The Unreasonable Effectiveness of Deep Features as a Perceptual Metric. CVPR, 2018. <a href="https://arxiv.org/abs/1801.03924">arXiv:1801.03924</a>. <a href="https://github.com/richzhang/PerceptualSimilarity">Code and usage of LPIPS</a></li>
+<li>PyTorch. <a href="https://github.com/pytorch/vision/blob/main/torchvision/datasets/oxford_iiit_pet.py">Source of torchvision.datasets.OxfordIIITPet</a></li>
+<li>Lightning AI. <a href="https://github.com/Lightning-AI/torchmetrics/blob/master/src/torchmetrics/functional/image/psnr.py">Source of the PSNR function in TorchMetrics</a></li>
+</ul>
+<p class="en">This page follows the slides of assignment 1 and the starter notebook. All figures were drawn for this site. The remarks on the notebook come from reading its code and the documentation; it was not run.</p>
+<p class="zh">本頁依作業 1 的投影片與起始 notebook 編寫，所有圖片皆為本網站重新繪製。關於 notebook 的說明來自閱讀程式碼與官方文件，並未實際執行。</p>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="自編碼器與 VAE｜生成式人工智慧">Autoencoders and VAEs | Generative AI</title>
+<meta name="description" content="Bottlenecks, denoising, sparse, contractive and stacked autoencoders, and the variational autoencoder derived from a network and from a probability model, with nine figures that compute in the browser." data-zh-content="瓶頸層、去噪、稀疏、收縮與堆疊自編碼器，並從網路與機率模型兩種角度推導變分自編碼器，附九個在瀏覽器中計算的互動圖。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/03-autoencoder.js"></script>
+</head>
+<body data-page="03-autoencoder">
+<main id="main" style="--ch:3">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 3</span><span class="zh">第 3 章</span></p>
+<h1><span class="en">Autoencoders and VAEs</span><span class="zh">自編碼器與 VAE</span></h1>
+<p class="en lead">A network that copies its input sounds useless. It becomes interesting when copying is made difficult, because the network must then discover what the data has in common. This chapter follows that idea through five kinds of autoencoder, asks why none of them can generate new data, and derives the one that can: the variational autoencoder.</p>
+<p class="zh lead">一個只會複製輸入的網路聽起來毫無用處。但只要讓複製變得困難，網路就必須找出資料的共同結構，事情便有趣起來。本章沿著這個想法介紹五種自編碼器，說明它們為什麼都無法生成新資料，再推導出做得到的那一種：變分自編碼器。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Explain what a bottleneck forces a network to learn, and how a linear autoencoder relates to PCA.</span><span class="zh">說明瓶頸層迫使網路學到什麼，以及線性自編碼器與 PCA 的關係。</span></li>
+<li><span class="en">Compare denoising, sparse and contractive autoencoders by where each one blocks the trivial copy.</span><span class="zh">比較去噪、稀疏與收縮自編碼器各自在哪個環節阻止單純的複製。</span></li>
+<li><span class="en">State why a trained autoencoder is not a generative model.</span><span class="zh">說明訓練好的自編碼器為什麼不是生成模型。</span></li>
+<li><span class="en">Derive the ELBO, and compute the loss of a VAE by hand for one example.</span><span class="zh">推導 ELBO，並能針對一筆資料手算 VAE 的損失。</span></li>
+<li><span class="en">Explain the reparameterisation trick and the choice of KL direction.</span><span class="zh">說明重參數化技巧，以及 KL 方向的選擇。</span></li>
+<li><span class="en">Predict what happens to samples and reconstructions when the weight of the KL term changes.</span><span class="zh">預測改變 KL 項的權重時，生成樣本與重建結果會如何變化。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>Gradient descent, the chain rule, expectation, the Gaussian density. The place of VAEs among other generative models: <a href="02-generative-models.html">Chapter 2</a>.</p>
+<p class="zh"><b>先備知識</b>梯度下降、連鎖律、期望值與高斯密度函數。VAE 在各種生成模型中的位置，請見<a href="02-generative-models.html">第 2 章</a>。</p></div>
+<div><p class="en"><b>Related assignment</b><a href="../assignments/hw1.html">HW1, Autoencoder and VAE</a></p>
+<p class="zh"><b>相關作業</b><a href="../assignments/hw1.html">HW1，自編碼器與 VAE</a></p></div>
+</div>
+</section>
+
+<section id="bottleneck" data-slides="3-7">
+<h2><span class="en">Copying through a bottleneck</span><span class="zh">穿過瓶頸層的複製</span></h2>
+<p class="en">An autoencoder has two parts. The encoder $f$ turns the input $x$ into a code $z=f(x)$, and the decoder $g$ turns the code back into a reconstruction $\hat x=g(z)$. Training makes $\hat x$ as close to $x$ as possible. What does the network gain from learning to output something it was just given?</p>
+<p class="zh">自編碼器（autoencoder）有兩個部分。編碼器（encoder）$f$ 把輸入 $x$ 變成編碼 $z=f(x)$，解碼器（decoder）$g$ 再把編碼變回重建結果 $\hat x=g(z)$。訓練的目標是讓 $\hat x$ 盡量接近 $x$。學會輸出一個剛剛才拿到的東西，對網路有什麼好處？</p>
+<figure class="fig" id="fig-ae"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 680 180" role="img" aria-label="Autoencoder: input, encoder, bottleneck code, decoder, reconstruction" data-zh-aria-label="自編碼器：輸入、編碼器、瓶頸層的編碼、解碼器與重建結果">
+<rect class="s-1 box" x="20" y="50" width="56" height="120" rx="3"/><text x="48" y="115" class="t-i t-mid t-lg" data-bi>x</text><path class="ln" d="M80 110L118 110M112.1 107.3L118 110L112.1 112.7"/><path class="s-3 box" d="M122 50L252 72V148L122 170Z"/><text x="187" y="106" class="en t-mid t-b">encoder</text><text x="187" y="106" class="zh t-mid t-b">編碼器</text><text x="187" y="125" class="t-i t-mid" data-bi>z = f(x)</text><path class="ln" d="M256 110L318 110M312.1 107.3L318 110L312.1 112.7"/><rect class="s-2 box" x="322" y="78" width="36" height="64" rx="3"/><text x="340" y="115" class="t-i t-mid t-lg" data-bi>z</text><text x="340" y="162" class="en t-mid t-2 t-b">bottleneck</text><text x="340" y="162" class="zh t-mid t-2 t-b">瓶頸層</text><path class="ln" d="M362 110L424 110M418.1 107.3L424 110L418.1 112.7"/><path class="s-3 box" d="M428 72L558 50V170L428 148Z"/><text x="493" y="106" class="en t-mid t-b">decoder</text><text x="493" y="106" class="zh t-mid t-b">解碼器</text><text x="493" y="125" class="t-i t-mid" data-bi>x̂ = g(z)</text><path class="ln" d="M562 110L600 110M594.1 107.3L600 110L594.1 112.7"/><rect class="s-1 box" x="604" y="50" width="56" height="120" rx="3"/><text x="632" y="115" class="t-i t-mid t-lg" data-bi>x̂</text><path class="ln-2 dash" d="M48 44V20H632V44"/><text x="340" y="14" class="en t-mid t-2">compare: reconstruction loss</text><text x="340" y="14" class="zh t-mid t-2">比較兩者：重建損失</text>
+</svg>
+</div><figcaption><span class="en">An autoencoder. The label for the output is the input itself, so no human labels are needed.</span><span class="zh">自編碼器。輸出的標準答案就是輸入本身，因此不需要人工標註。</span></figcaption></figure>
+<p class="en">The answer lies in the middle. A 28 × 28 digit has 784 pixel values. If the code has only 30 numbers, the network cannot store the picture; it must store a description from which the picture can be rebuilt. Such a description exists only because digits are not arbitrary pictures: they are made of a few strokes. The narrow layer is called the <b>bottleneck</b>, and its values are the <b>latent code</b>.</p>
+<p class="zh">關鍵在中間那一層。28 × 28 的手寫數字有 784 個像素值。如果編碼只有 30 個數字，網路就無法把圖存下來，只能存下足以重建圖片的描述。這種描述之所以存在，是因為數字並不是任意的圖片，而是由少數筆畫構成。這個狹窄的層稱為<b>瓶頸層</b>（bottleneck），它的數值就是<b>潛在編碼</b>（latent code）。</p>
+<p class="en">The code is useful in its own right. It is a compressed version of the data, two similar inputs tend to have similar codes, so one can search for images by comparing codes, and a classifier can start from the code instead of from raw pixels.</p>
+<p class="zh">編碼本身就有用途。它是資料的壓縮版本；相似的輸入往往有相似的編碼，因此可以藉由比較編碼來搜尋影像；分類器也可以從編碼出發，而不必從原始像素開始。</p>
+<h3><span class="en">The reconstruction loss</span><span class="zh">重建損失</span></h3>
+<p class="en">For one example with $d$ values, the usual loss is the mean squared error over these values. For a training set of $n$ examples, it is averaged again:</p>
+<p class="zh">對一筆有 $d$ 個數值的資料，常用的損失是這些數值的均方誤差。訓練集有 $n$ 筆資料時，再對資料取平均：</p>
+<div class="eq">$$\mathcal L=\frac1n\sum_{i=1}^{n}\frac1d\sum_{j=1}^{d}\bigl(x^{(i)}_j-\hat x^{(i)}_j\bigr)^2,\qquad \hat x^{(i)}=g\bigl(f(x^{(i)})\bigr)$$</div>
+<p class="en">The upper index counts examples, the lower index counts the values inside one example. Some texts sum over $j$ instead of averaging. For a plain autoencoder this only rescales the learning rate. For the VAE later in this chapter it changes the result, because a second term is added.</p>
+<p class="zh">上標代表第幾筆資料，下標代表該筆資料中的第幾個數值。有些教材對 $j$ 求和而不取平均。對一般自編碼器而言，這只相當於縮放學習率；但對本章後段的 VAE，因為損失多了第二項，結果就會不同。</p>
+<h3><span class="en">Supervised or not?</span><span class="zh">算不算監督式學習？</span></h3>
+<p class="en">No person labels anything, so autoencoders belong to unsupervised learning when the code is regarded as the output. Seen from the training loop, they are supervised: every input has a target, and the target is the input. Learning in which the targets are taken from the data itself is called <b>self-supervised</b>. Word2Vec, which predicts neighbouring words from a word, is another example.</p>
+<p class="zh">整個過程沒有人工標註，若把編碼視為輸出，自編碼器屬於非監督式學習。但從訓練流程來看，它又像監督式學習：每個輸入都有標準答案，而答案就是輸入本身。這種從資料自身取得標準答案的方式稱為<b>自監督式學習</b>（self-supervised learning）。另一個例子是 Word2Vec，它由一個詞預測鄰近的詞。</p>
+</section>
+
+<section id="depth" data-slides="8-10">
+<h2><span class="en">Linear and deep autoencoders</span><span class="zh">線性與深層自編碼器</span></h2>
+<p class="en">Start with the simplest case: no activation functions and one hidden layer, so $z=W_e x$ and $\hat x=W_d z$ on data with zero mean. Every reconstruction then lies in the space spanned by the columns of $W_d$. Which space of that dimension loses the least?</p>
+<p class="zh">先看最簡單的情況：沒有活化函數，只有一個隱藏層，資料的平均值為零，因此 $z=W_e x$、$\hat x=W_d z$。此時所有重建結果都落在 $W_d$ 各行（column）所張成的空間中。在相同維度的空間裡，哪一個損失最少？</p>
+<p class="en">That question is the definition of principal component analysis (PCA). A linear autoencoder with $k$ hidden units and squared error therefore has the same optimum as PCA with $k$ components. Baldi and Hornik (1989) proved more: every other stationary point is a saddle, so gradient descent has no bad local minimum to fall into.</p>
+<p class="zh">這個問題正是主成分分析（PCA）的定義。因此，有 $k$ 個隱藏單元並使用平方誤差的線性自編碼器，最佳解與保留 $k$ 個主成分的 PCA 相同。Baldi 與 Hornik（1989）更進一步證明：其他駐點都是鞍點，所以梯度下降不會落入不好的局部最小值。</p>
+<div class="demo" data-demo="ae-linear-pca">
+<p class="demo-fallback en">Interactive figure: a linear autoencoder with one hidden unit is trained on eight movable points and compared with the PCA line. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在八個可拖曳的點上訓練只有一個隱藏單元的線性自編碼器，並與 PCA 的直線比較。需要啟用 JavaScript。</p>
+</div>
+<div class="note">
+<h4><span class="en">Same space, not the same axes</span><span class="zh">空間相同，座標軸不一定相同</span></h4>
+<p class="en">The autoencoder finds the subspace of the principal components, but any invertible matrix $A$ gives an equally good pair $W_d A^{-1}$, $A W_e$. The individual hidden units need not be the principal components, nor be ordered by variance. Drawing the decoder as $W\T$ of the encoder $W$ is a special case called <b>tied weights</b>. It saves parameters, but it is a choice and not a requirement.</p>
+<p class="zh">自編碼器找到的是主成分所張成的子空間，但任何可逆矩陣 $A$ 都能給出同樣好的一組 $W_d A^{-1}$、$A W_e$。因此個別的隱藏單元不一定是主成分，也不會依變異數排序。把解碼器寫成編碼器 $W$ 的轉置 $W\T$，是稱為<b>共用權重</b>（tied weights）的特例。它能節省參數，但只是一種選擇，並非必要條件。</p>
+</div>
+<h3><span class="en">What depth adds</span><span class="zh">深度帶來什麼</span></h3>
+<p class="en">A linear model can only fit a flat sheet to the data. Digits do not lie on a flat sheet: the average of two shifted strokes is a pair of faint strokes, not a stroke in between. With nonlinear layers the encoder can follow a curved surface instead.</p>
+<p class="zh">線性模型只能用平坦的面去擬合資料，但手寫數字並不落在平面上：兩個平移後的筆畫取平均，得到的是兩條淡淡的筆畫，而不是位於中間的一條筆畫。加上非線性層之後，編碼器就能沿著彎曲的曲面走。</p>
+<figure class="fig" id="fig-depth"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 720 204" role="img" aria-label="Layer widths of a shallow and a deep autoencoder, both with a code of 30 numbers" data-zh-aria-label="淺層與深層自編碼器的各層寬度，編碼都是 30 個數字">
+<rect class="s-1 box" x="24" y="28" width="20" height="114.1"/><text x="34" y="172" class="t-mid t-sm" data-bi>784</text><path class="ln-dim" d="M47 85L78 85M72.1 82.3L78 85L72.1 87.7"/><rect class="f-2" x="82" y="73.2" width="20" height="23.6"/><text x="92" y="172" class="t-mid t-sm t-2 t-b" data-bi>30</text><path class="ln-dim" d="M105 85L136 85M130.1 82.3L136 85L130.1 87.7"/><rect class="s-1 box" x="140" y="28" width="20" height="114.1"/><text x="150" y="172" class="t-mid t-sm" data-bi>784</text><rect class="s-1 box" x="262" y="28" width="20" height="114.1"/><text x="272" y="172" class="t-mid t-sm" data-bi>784</text><path class="ln-dim" d="M285 85L310 85M304.1 82.3L310 85L304.1 87.7"/><rect class="s-1 box" x="314" y="15" width="20" height="140"/><text x="324" y="172" class="t-mid t-sm" data-bi>1000</text><path class="ln-dim" d="M337 85L362 85M356.1 82.3L362 85L356.1 87.7"/><rect class="s-1 box" x="366" y="45" width="20" height="80"/><text x="376" y="172" class="t-mid t-sm" data-bi>500</text><path class="ln-dim" d="M389 85L414 85M408.1 82.3L414 85L408.1 87.7"/><rect class="s-1 box" x="418" y="60" width="20" height="50"/><text x="428" y="172" class="t-mid t-sm" data-bi>250</text><path class="ln-dim" d="M441 85L466 85M460.1 82.3L466 85L460.1 87.7"/><rect class="f-2" x="470" y="73.2" width="20" height="23.6"/><text x="480" y="172" class="t-mid t-sm t-2 t-b" data-bi>30</text><path class="ln-dim" d="M493 85L518 85M512.1 82.3L518 85L512.1 87.7"/><rect class="s-1 box" x="522" y="60" width="20" height="50"/><text x="532" y="172" class="t-mid t-sm" data-bi>250</text><path class="ln-dim" d="M545 85L570 85M564.1 82.3L570 85L564.1 87.7"/><rect class="s-1 box" x="574" y="45" width="20" height="80"/><text x="584" y="172" class="t-mid t-sm" data-bi>500</text><path class="ln-dim" d="M597 85L622 85M616.1 82.3L622 85L616.1 87.7"/><rect class="s-1 box" x="626" y="15" width="20" height="140"/><text x="636" y="172" class="t-mid t-sm" data-bi>1000</text><path class="ln-dim" d="M649 85L674 85M668.1 82.3L674 85L668.1 87.7"/><rect class="s-1 box" x="678" y="28" width="20" height="114.1"/><text x="688" y="172" class="t-mid t-sm" data-bi>784</text><text x="92" y="196" class="en t-mid">one hidden layer</text><text x="92" y="196" class="zh t-mid">一個隱藏層</text><text x="480" y="196" class="en t-mid">deep: four encoder and four decoder layers</text><text x="480" y="196" class="zh t-mid">深層：編碼器與解碼器各四層</text>
+</svg>
+</div><figcaption><span class="en">Two autoencoders for 28 × 28 digits with the same code size. Bar height follows the number of units. The deep layout is the one of Hinton and Salakhutdinov (2006).</span><span class="zh">兩個用於 28 × 28 手寫數字的自編碼器，編碼大小相同。長條高度對應單元數目。深層架構取自 Hinton 與 Salakhutdinov（2006）。</span></figcaption></figure>
+<p class="en">Hinton and Salakhutdinov (2006) compared the two on handwritten digits. With 30 numbers for each digit, the deep network reconstructed much better than PCA: in the examples they show, the average squared error per image is 3.00 against 13.87. With a code of only 2 numbers (784–1000–500–250–2), each digit becomes a point in the plane that can be plotted directly. In their figure the digit classes overlap heavily under PCA and form largely separate arms under the deep autoencoder, although the class labels were never used in training and only colour the plot.</p>
+<p class="zh">Hinton 與 Salakhutdinov（2006）在手寫數字上比較兩者。每個數字都用 30 個數值表示時，深層網路的重建比 PCA 好得多：在他們展示的例子中，每張影像的平均平方誤差是 3.00，PCA 則是 13.87。如果編碼只有 2 個數值（784–1000–500–250–2），每個數字就成為平面上的一個點，可以直接畫出來。在他們的圖中，PCA 的各類數字嚴重重疊，深層自編碼器則形成大致分開的分支；類別標籤從未用於訓練，只用來替圖上色。</p>
+</section>
+
+<section id="overcomplete" data-slides="11">
+<h2><span class="en">The overcomplete problem</span><span class="zh">過完備的問題</span></h2>
+<p class="en">Is a small code always what we want? A rich description of the world may need more features than there are inputs, with only a few of them in use at any time. A hidden layer that is wider than the input is called <b>overcomplete</b>. Then the bottleneck is gone, and so is the reason to learn anything.</p>
+<p class="zh">編碼一定越小越好嗎？要豐富地描述世界，特徵的數量可能比輸入還多，只是每次只用到其中少數幾個。比輸入更寬的隱藏層稱為<b>過完備</b>（overcomplete）。這時瓶頸消失了，網路也就沒有理由學習任何東西。</p>
+<figure class="fig" id="fig-overcomplete"><div class="fig-row" style="--min:15rem">
+<div><svg viewBox="0 0 390 255" role="img" aria-label="Undercomplete network: four inputs, two hidden units" data-zh-aria-label="欠完備網路：四個輸入、兩個隱藏單元">
+<g transform="scale(1.3)"><path class="ln-dim thin" d="M60 50L150 80"/><path class="ln-dim thin" d="M60 50L150 110"/><path class="ln-dim thin" d="M60 80L150 80"/><path class="ln-dim thin" d="M60 80L150 110"/><path class="ln-dim thin" d="M60 110L150 80"/><path class="ln-dim thin" d="M60 110L150 110"/><path class="ln-dim thin" d="M60 140L150 80"/><path class="ln-dim thin" d="M60 140L150 110"/><path class="ln-dim thin" d="M150 80L240 50"/><path class="ln-dim thin" d="M150 80L240 80"/><path class="ln-dim thin" d="M150 80L240 110"/><path class="ln-dim thin" d="M150 80L240 140"/><path class="ln-dim thin" d="M150 110L240 50"/><path class="ln-dim thin" d="M150 110L240 80"/><path class="ln-dim thin" d="M150 110L240 110"/><path class="ln-dim thin" d="M150 110L240 140"/><circle class="s-1 box" cx="60" cy="50" r="9"/><circle class="s-1 box" cx="60" cy="80" r="9"/><circle class="s-1 box" cx="60" cy="110" r="9"/><circle class="s-1 box" cx="60" cy="140" r="9"/><circle class="s-2 box" cx="150" cy="80" r="9"/><circle class="s-2 box" cx="150" cy="110" r="9"/><circle class="s-1 box" cx="240" cy="50" r="9"/><circle class="s-1 box" cx="240" cy="80" r="9"/><circle class="s-1 box" cx="240" cy="110" r="9"/><circle class="s-1 box" cx="240" cy="140" r="9"/></g><text x="78" y="240.5" class="t-i t-mid" data-bi>x</text><text x="195" y="240.5" class="t-i t-mid" data-bi>z</text><text x="312" y="240.5" class="t-i t-mid" data-bi>x̂</text>
+</svg>
+<p class="en"><b>Undercomplete.</b> Two hidden units cannot hold four free numbers, so the network must find structure.</p>
+<p class="zh"><b>欠完備。</b>兩個隱藏單元裝不下四個自由的數字，網路必須找出結構。</p></div>
+<div><svg viewBox="0 0 390 255" role="img" aria-label="Overcomplete network: four inputs, six hidden units, with a direct copy path" data-zh-aria-label="過完備網路：四個輸入、六個隱藏單元，並有直接複製的路徑">
+<g transform="scale(1.3)"><path class="ln-dim thin" d="M60 50L150 35"/><path class="ln-dim thin" d="M60 50L150 83"/><path class="ln-dim thin" d="M60 50L150 107"/><path class="ln-dim thin" d="M60 50L150 131"/><path class="ln-dim thin" d="M60 50L150 155"/><path class="ln-dim thin" d="M60 80L150 35"/><path class="ln-dim thin" d="M60 80L150 59"/><path class="ln-dim thin" d="M60 80L150 107"/><path class="ln-dim thin" d="M60 80L150 131"/><path class="ln-dim thin" d="M60 80L150 155"/><path class="ln-dim thin" d="M60 110L150 35"/><path class="ln-dim thin" d="M60 110L150 59"/><path class="ln-dim thin" d="M60 110L150 83"/><path class="ln-dim thin" d="M60 110L150 131"/><path class="ln-dim thin" d="M60 110L150 155"/><path class="ln-dim thin" d="M60 140L150 35"/><path class="ln-dim thin" d="M60 140L150 59"/><path class="ln-dim thin" d="M60 140L150 83"/><path class="ln-dim thin" d="M60 140L150 107"/><path class="ln-dim thin" d="M60 140L150 155"/><path class="ln-dim thin" d="M150 35L240 50"/><path class="ln-dim thin" d="M150 35L240 80"/><path class="ln-dim thin" d="M150 35L240 110"/><path class="ln-dim thin" d="M150 35L240 140"/><path class="ln-dim thin" d="M150 59L240 80"/><path class="ln-dim thin" d="M150 59L240 110"/><path class="ln-dim thin" d="M150 59L240 140"/><path class="ln-dim thin" d="M150 83L240 50"/><path class="ln-dim thin" d="M150 83L240 110"/><path class="ln-dim thin" d="M150 83L240 140"/><path class="ln-dim thin" d="M150 107L240 50"/><path class="ln-dim thin" d="M150 107L240 80"/><path class="ln-dim thin" d="M150 107L240 140"/><path class="ln-dim thin" d="M150 131L240 50"/><path class="ln-dim thin" d="M150 131L240 80"/><path class="ln-dim thin" d="M150 131L240 110"/><path class="ln-dim thin" d="M150 155L240 50"/><path class="ln-dim thin" d="M150 155L240 80"/><path class="ln-dim thin" d="M150 155L240 110"/><path class="ln-dim thin" d="M150 155L240 140"/><path class="ln-2 thick" d="M60 50L150 59"/><path class="ln-2 thick" d="M150 59L240 50"/><path class="ln-2 thick" d="M60 80L150 83"/><path class="ln-2 thick" d="M150 83L240 80"/><path class="ln-2 thick" d="M60 110L150 107"/><path class="ln-2 thick" d="M150 107L240 110"/><path class="ln-2 thick" d="M60 140L150 131"/><path class="ln-2 thick" d="M150 131L240 140"/><circle class="s-1 box" cx="60" cy="50" r="9"/><circle class="s-1 box" cx="60" cy="80" r="9"/><circle class="s-1 box" cx="60" cy="110" r="9"/><circle class="s-1 box" cx="60" cy="140" r="9"/><circle class="s-2 box" cx="150" cy="35" r="9"/><circle class="s-2 box" cx="150" cy="59" r="9"/><circle class="s-2 box" cx="150" cy="83" r="9"/><circle class="s-2 box" cx="150" cy="107" r="9"/><circle class="s-2 box" cx="150" cy="131" r="9"/><circle class="s-2 box" cx="150" cy="155" r="9"/><circle class="s-1 box" cx="240" cy="50" r="9"/><circle class="s-1 box" cx="240" cy="80" r="9"/><circle class="s-1 box" cx="240" cy="110" r="9"/><circle class="s-1 box" cx="240" cy="140" r="9"/></g><text x="78" y="240.5" class="t-i t-mid" data-bi>x</text><text x="195" y="240.5" class="t-i t-mid" data-bi>z</text><text x="312" y="240.5" class="t-i t-mid" data-bi>x̂</text>
+</svg>
+<p class="en"><b>Overcomplete.</b> The thick paths copy each input straight to the output. The loss is zero and nothing was learned.</p>
+<p class="zh"><b>過完備。</b>粗線把每個輸入直接複製到輸出。損失為零，卻什麼也沒學到。</p></div>
+</div><figcaption><span class="en">When the hidden layer is at least as wide as the input, copying becomes a perfect solution.</span><span class="zh">當隱藏層不比輸入窄時，直接複製就成了完美的解。</span></figcaption></figure>
+<p class="en">A linear autoencoder can copy exactly as soon as the hidden layer is as wide as the input. A nonlinear one with enough capacity can overfit even when the code is narrow, by memorising the training set. The next three sections give three ways to make the copy fail on purpose.</p>
+<p class="zh">只要隱藏層與輸入一樣寬，線性自編碼器就能完全複製。能力足夠的非線性自編碼器，即使編碼很窄，也可能背下訓練集而過度擬合。接下來三節介紹三種刻意讓複製失敗的方法。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Variant</span><span class="zh">變體</span></th><th scope="col"><span class="en">Where it acts</span><span class="zh">作用的位置</span></th><th scope="col"><span class="en">What it adds</span><span class="zh">加入什麼</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Denoising</span><span class="zh">去噪</span></th><td><span class="en">Input</span><span class="zh">輸入</span></td><td><span class="en">Corrupt the input, keep the clean target.</span><span class="zh">破壞輸入，但目標仍是乾淨的資料。</span></td></tr>
+<tr><th scope="row"><span class="en">Sparse</span><span class="zh">稀疏</span></th><td><span class="en">Hidden activations</span><span class="zh">隱藏層的活化值</span></td><td><span class="en">A penalty that keeps most units quiet.</span><span class="zh">讓大多數單元保持安靜的懲罰項。</span></td></tr>
+<tr><th scope="row"><span class="en">Contractive</span><span class="zh">收縮</span></th><td><span class="en">Derivative of the encoder</span><span class="zh">編碼器的導數</span></td><td><span class="en">A penalty on how fast the code changes with the input.</span><span class="zh">對編碼隨輸入變化的快慢加以懲罰。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="denoising" data-slides="13-17">
+<h2><span class="en">Denoising autoencoder</span><span class="zh">去噪自編碼器</span></h2>
+<p class="en">Destroy part of the input and ask for the original. Copying now gives the wrong answer, because the copy would contain the damage. To repair it, the network must know how the parts of the data depend on each other. This is the denoising autoencoder (DAE) of Vincent and others (2008).</p>
+<p class="zh">先破壞一部分輸入，再要求網路還原。這時單純複製會得到錯誤答案，因為損壞的部分也會一起被複製。要修復它，網路就必須知道資料各部分之間的關聯。這就是 Vincent 等人（2008）提出的去噪自編碼器（denoising autoencoder, DAE）。</p>
+<figure class="fig" id="fig-dae"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 700 206" role="img" aria-label="Denoising autoencoder: the input is corrupted, the target is the clean input" data-zh-aria-label="去噪自編碼器：輸入被破壞，目標則是乾淨的輸入">
+<rect class="s-1 box" x="40" y="50" width="24" height="18"/><rect class="s-1 box" x="40" y="70" width="24" height="18"/><rect class="s-1 box" x="40" y="90" width="24" height="18"/><rect class="s-1 box" x="40" y="110" width="24" height="18"/><rect class="s-1 box" x="40" y="130" width="24" height="18"/><rect class="s-1 box" x="40" y="150" width="24" height="18"/><text x="52" y="192" class="en t-mid">x (clean)</text><text x="52" y="192" class="zh t-mid">x（乾淨）</text><path class="ln" d="M72 110L176 110M170.1 107.3L176 110L170.1 112.7"/><text x="124" y="100" class="en t-mid t-2">corrupt</text><text x="124" y="100" class="zh t-mid t-2">加入破壞</text><rect class="s-1 box" x="184" y="50" width="24" height="18"/><rect class="f-paper box" x="184" y="70" width="24" height="18"/><text x="196" y="84" class="t-mid t-2 t-b" data-bi>0</text><rect class="s-1 box" x="184" y="90" width="24" height="18"/><rect class="f-paper box" x="184" y="110" width="24" height="18"/><text x="196" y="124" class="t-mid t-2 t-b" data-bi>0</text><rect class="s-1 box" x="184" y="130" width="24" height="18"/><rect class="s-1 box" x="184" y="150" width="24" height="18"/><text x="196" y="192" class="en t-mid">x̃ (corrupted)</text><text x="196" y="192" class="zh t-mid">x̃（受破壞）</text><path class="ln" d="M214 110L254 110M248.1 107.3L254 110L248.1 112.7"/><path class="s-3 box" d="M258 50L368 72V148L258 170Z"/><text x="312" y="115" class="en t-mid t-b">encoder</text><text x="312" y="115" class="zh t-mid t-b">編碼器</text><path class="ln" d="M372 110L400 110M394.1 107.3L400 110L394.1 112.7"/><rect class="s-2 box" x="404" y="78" width="30" height="64" rx="3"/><text x="419" y="115" class="t-i t-mid" data-bi>z</text><path class="ln" d="M438 110L466 110M460.1 107.3L466 110L460.1 112.7"/><path class="s-3 box" d="M470 72L580 50V170L470 148Z"/><text x="526" y="115" class="en t-mid t-b">decoder</text><text x="526" y="115" class="zh t-mid t-b">解碼器</text><path class="ln" d="M584 110L620 110M614.1 107.3L620 110L614.1 112.7"/><rect class="s-1 box" x="626" y="50" width="24" height="18"/><rect class="s-1 box" x="626" y="70" width="24" height="18"/><rect class="s-1 box" x="626" y="90" width="24" height="18"/><rect class="s-1 box" x="626" y="110" width="24" height="18"/><rect class="s-1 box" x="626" y="130" width="24" height="18"/><rect class="s-1 box" x="626" y="150" width="24" height="18"/><text x="638" y="192" class="t-i t-mid" data-bi>x̂</text><path class="ln-2 dash" d="M52 44V22H638V44"/><text x="345" y="16" class="en t-mid t-2">loss: compare with the clean x, not with x̃</text><text x="345" y="16" class="zh t-mid t-2">損失：與乾淨的 x 比較，而不是與 x̃ 比較</text>
+</svg>
+</div><figcaption><span class="en">Denoising autoencoder with masking noise: two of the six inputs were set to zero.</span><span class="zh">使用遮蔽雜訊的去噪自編碼器：六個輸入中有兩個被設為零。</span></figcaption></figure>
+<div class="eq">$$\mathcal L_{\mathrm{DAE}}=\E_{x}\,\E_{\tilde x\sim c(\tilde x\mid x)}\bigl[\lVert x-g(f(\tilde x))\rVert^2\bigr]$$</div>
+<p class="en">Here $c(\tilde x\mid x)$ is the corruption, for example setting random entries to zero or adding Gaussian noise. A new corruption is drawn every time an example is used. After training, the network is applied to clean inputs.</p>
+<p class="zh">其中 $c(\tilde x\mid x)$ 是破壞的方式，例如把隨機選出的數值設為零，或加上高斯雜訊。每次使用一筆資料時都重新抽取破壞的內容。訓練完成後，則把網路用在乾淨的輸入上。</p>
+<h3><span class="en">The manifold picture</span><span class="zh">流形的觀點</span></h3>
+<p class="en">Real images fill only a tiny part of the space of all pixel arrays. Picture that part as a thin curved surface, the <b>data manifold</b>. Noise pushes a point off the surface, almost never along it. A network trained to undo the noise must learn, for every point near the surface, in which direction the surface lies.</p>
+<p class="zh">真實影像只占所有像素組合中極小的一部分。可以把這部分想成一張薄薄的彎曲曲面，稱為<b>資料流形</b>（data manifold）。雜訊會把點推離曲面，幾乎不會剛好沿著曲面移動。要學會去除雜訊，網路就必須知道：對曲面附近的每一點，曲面位在哪個方向。</p>
+<p class="en">With squared error, the best possible answer is the average of all clean points that could have produced $\tilde x$, weighted by their probability: $\E[x\mid\tilde x]$. For a small data set and Gaussian noise this average can be computed exactly, without training a network. The figure shows it.</p>
+<p class="zh">使用平方誤差時，最佳答案是所有可能產生 $\tilde x$ 的乾淨資料依機率加權的平均，也就是 $\E[x\mid\tilde x]$。對小型資料集與高斯雜訊，這個平均可以精確算出，不需要訓練網路。下圖畫的就是它。</p>
+<div class="demo" data-demo="ae-denoise">
+<p class="demo-fallback en">Interactive figure: arrows show how an ideal denoiser moves points back towards a curve of clean data. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以箭頭呈現理想的去噪器如何把點移回乾淨資料所在的曲線。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The arrows have a precise meaning. For Gaussian noise of variance $\sigma^2$, the correction equals $\E[x\mid\tilde x]-\tilde x=\sigma^2\,\nabla\log p_\sigma(\tilde x)$, where $p_\sigma$ is the density of the noisy data. A denoiser therefore knows in which direction the data becomes more probable. <a href="06-diffusion-models.html">Diffusion models</a> generate images from exactly this information.</p>
+<p class="zh">這些箭頭有精確的意義。對變異數為 $\sigma^2$ 的高斯雜訊，修正量等於 $\E[x\mid\tilde x]-\tilde x=\sigma^2\,\nabla\log p_\sigma(\tilde x)$，其中 $p_\sigma$ 是加上雜訊後的資料密度。因此去噪器知道往哪個方向走，資料會變得更有可能出現。<a href="06-diffusion-models.html">擴散模型</a>正是利用這項資訊來生成影像。</p>
+<h3><span class="en">What the hidden units look for</span><span class="zh">隱藏單元在找什麼</span></h3>
+<p class="en">A unit in the first hidden layer computes $a_j=s(w_j\T x+b_j)$, with an increasing activation $s$. Among all inputs of the same length, it responds most to $x=w_j/\lVert w_j\rVert$. The weight vector is thus the pattern the unit looks for. It has one entry for each pixel, so it can be reshaped into a small picture: one neuron, one feature extractor. On digits, such pictures often show pieces of strokes and small spots.</p>
+<p class="zh">第一個隱藏層的單元計算 $a_j=s(w_j\T x+b_j)$，其中活化函數 $s$ 是遞增的。在長度相同的輸入中，它對 $x=w_j/\lVert w_j\rVert$ 的反應最大。所以權重向量就是這個單元要找的圖樣。權重與像素一一對應，可以重新排列成一張小圖：一個神經元就是一個特徵擷取器。在手寫數字上，這些小圖常呈現筆畫的片段與小斑點。</p>
+<h3><span class="en">Relation to dropout</span><span class="zh">與 dropout 的關係</span></h3>
+<p class="en">Setting random inputs to zero is the same operation as dropout between the input and the first hidden layer. The denoising autoencoder came first, in 2008; the dropout paper appeared in 2012. The purposes differ. Dropout regularises any network and is usually applied to hidden layers too, whereas the DAE defines a training task: the target is the clean input. Since each pass sees a different damaged copy, denoising also acts as data augmentation, which reduces overfitting.</p>
+<p class="zh">把隨機選出的輸入設為零，與在輸入和第一個隱藏層之間使用 dropout 是相同的運算。去噪自編碼器較早，於 2008 年提出；dropout 的論文則在 2012 年發表。兩者的目的不同：dropout 用來正則化任何網路，通常也用在隱藏層；DAE 則定義了一個訓練任務，目標是乾淨的輸入。每次看到的都是不同的損壞版本，因此去噪也有資料擴增的效果，可以減少過度擬合。</p>
+</section>
+
+<section id="sparse" data-slides="19-25">
+<h2><span class="en">Sparse autoencoder</span><span class="zh">稀疏自編碼器</span></h2>
+<p class="en">A second way to stop copying is to leave the hidden layer wide but let only a few units be active for any one input. Different inputs then use different units, and each unit must stand for something specific. We need a way to measure how far the activity of a unit is from a target, and for that a tool that the rest of the chapter depends on.</p>
+<p class="zh">第二種阻止複製的方法，是保留很寬的隱藏層，但讓每個輸入只能活化少數單元。不同的輸入會用到不同的單元，每個單元就必須代表某種特定的東西。我們需要一種方法來衡量單元的活躍程度與目標相差多遠，為此先介紹一個本章後續都會用到的工具。</p>
+<h3><span class="en">Recap: KL divergence</span><span class="zh">複習：KL 散度</span></h3>
+<div class="eq">$$\KL(p\,\Vert\,q)=\int p(x)\ln\frac{p(x)}{q(x)}\,dx=\E_{x\sim p}\left[\ln\frac{p(x)}{q(x)}\right]$$</div>
+<p class="en">The Kullback–Leibler divergence measures how badly $q$ describes samples that really come from $p$. It is never negative, and it is zero exactly when $p=q$. Smaller means closer. It is not a distance, however: in general $\KL(p\Vert q)\ne\KL(q\Vert p)$. For $p=\N(0,1)$ and $q=\N(0,4)$ the two directions give 0.318 and 0.807 nats.</p>
+<p class="zh">Kullback–Leibler 散度衡量用 $q$ 來描述真正來自 $p$ 的樣本有多不合適。它永遠不為負，而且只有在 $p=q$ 時才等於零，越小代表越接近。但它不是距離：一般而言 $\KL(p\Vert q)\ne\KL(q\Vert p)$。例如 $p=\N(0,1)$、$q=\N(0,4)$ 時，兩個方向的值分別是 0.318 與 0.807 nats。</p>
+<p class="en">A symmetric alternative is the Bhattacharyya distance $D_B(p,q)=-\ln\int\sqrt{p(x)q(x)}\,dx$. It is also zero only for equal distributions, but it does not lead to the simple expressions we will need.</p>
+<p class="zh">另一種對稱的選擇是 Bhattacharyya 距離 $D_B(p,q)=-\ln\int\sqrt{p(x)q(x)}\,dx$。它同樣只在兩個分布相同時為零，但無法導出後面需要的簡單形式。</p>
+<h3><span class="en">The sparsity penalty</span><span class="zh">稀疏懲罰</span></h3>
+<p class="en">With a sigmoid activation, each hidden value $a_j$ lies between 0 (inactive) and 1 (active). Average unit $j$ over the $M$ examples of a batch, and ask that this average be near a small target $\rho$:</p>
+<p class="zh">使用 sigmoid 活化函數時，每個隱藏值 $a_j$ 介於 0（不活躍）與 1（活躍）之間。把第 $j$ 個單元對一批 $M$ 筆資料取平均，並要求這個平均接近一個很小的目標 $\rho$：</p>
+<div class="eq">$$\hat\rho_j=\frac1M\sum_{m=1}^{M}a_j\bigl(x^{(m)}\bigr)$$</div>
+<div class="eq">$$\mathcal L_\rho=\sum_{j=1}^{s}\KL(\rho\,\Vert\,\hat\rho_j)=\sum_{j=1}^{s}\left[\rho\ln\frac{\rho}{\hat\rho_j}+(1-\rho)\ln\frac{1-\rho}{1-\hat\rho_j}\right]$$</div>
+<p class="en">Each term is the KL divergence between two coins, one that shows heads with probability $\rho$ and one with probability $\hat\rho_j$. The number of hidden units is $s$, and the total loss is $\mathcal L=\mathcal L_{\mathrm{MSE}}+\lambda\mathcal L_\rho$. A smaller $\rho$ asks for sparser codes; $\lambda$ says how strongly.</p>
+<p class="zh">每一項都是兩枚硬幣之間的 KL 散度，一枚出現正面的機率是 $\rho$，另一枚是 $\hat\rho_j$。隱藏單元的數目為 $s$，總損失為 $\mathcal L=\mathcal L_{\mathrm{MSE}}+\lambda\mathcal L_\rho$。$\rho$ 越小，要求的編碼越稀疏；$\lambda$ 則決定要求的強度。</p>
+<div class="warn">
+<h4><span class="en">ρ is an average over inputs, not over units</span><span class="zh">ρ 是對輸入取平均，不是對單元取平均</span></h4>
+<p class="en">$\rho=0.2$ says that each unit has an average activation of 0.2 across the data. It does not say that exactly 20% of the units fire for each input, although about that share does on average if the activations are close to 0 or 1.</p>
+<p class="zh">$\rho=0.2$ 的意思是，每個單元對所有資料的平均活化值為 0.2。這不代表每個輸入都恰好活化 20% 的單元；只有當活化值都接近 0 或 1 時，平均而言才大約是這個比例。</p>
+</div>
+<div class="demo" data-demo="ae-sparsity">
+<p class="demo-fallback en">Interactive figure: the KL sparsity penalty and the activations of six hidden units for 24 inputs. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：KL 稀疏懲罰，以及六個隱藏單元對 24 個輸入的活化值。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The curve grows steeply near $\hat\rho=1$: with $\rho=0.2$ the penalty is 0.007 at $\hat\rho=0.25$ and 1.363 at $\hat\rho=0.9$. Towards $\hat\rho=0$ it stays finite and reaches $-\ln(1-\rho)=0.223$, so a completely dead unit costs something but not much.</p>
+<p class="zh">曲線在 $\hat\rho=1$ 附近急遽上升：$\rho=0.2$ 時，$\hat\rho=0.25$ 的懲罰是 0.007，$\hat\rho=0.9$ 則是 1.363。往 $\hat\rho=0$ 的方向，它仍是有限值，極限為 $-\ln(1-\rho)=0.223$，所以完全不活動的單元會付出代價，但代價不大。</p>
+<h3><span class="en">A simpler penalty</span><span class="zh">更簡單的懲罰</span></h3>
+<p class="en">The KL form needs activations between 0 and 1. For ReLU units, whose values have no upper limit, the usual choice is the $L_1$ norm of the activations. It pushes small activations to exactly zero.</p>
+<p class="zh">KL 的形式要求活化值介於 0 與 1 之間。ReLU 單元的輸出沒有上限，因此通常改用活化值的 $L_1$ 範數，它會把很小的活化值直接推到零。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Hidden activation</span><span class="zh">隱藏層活化函數</span></th><th scope="col"><span class="en">Output activation</span><span class="zh">輸出層活化函數</span></th><th scope="col"><span class="en">Loss</span><span class="zh">損失</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Sigmoid</th><td data-bi>Sigmoid</td><td>$\mathcal L_{\mathrm{MSE}}+\lambda\sum_j\KL(\rho\Vert\hat\rho_j)$</td></tr>
+<tr><th scope="row" data-bi>ReLU</th><td data-bi>Softplus</td><td>$\mathcal L_{\mathrm{MSE}}+\lambda\lVert a\rVert_1$</td></tr>
+</tbody></table></div>
+<p class="en">How do the variants compare on digits? All three, plain, sparse and denoising, reproduce the digits recognisably, and the sparse one tends to look slightly softer because part of its effort goes into the penalty. The difference that matters is in the features. Reconstruction error alone does not tell you which code is the better description.</p>
+<p class="zh">這些變體在手寫數字上表現如何？一般、稀疏與去噪三種自編碼器都能重建出可辨認的數字，其中稀疏的版本往往略為柔和，因為有一部分能力用在滿足懲罰項。真正重要的差別在於學到的特徵，只看重建誤差，無法判斷哪一種編碼是比較好的描述。</p>
+</section>
+
+<section id="contractive" data-slides="27-32">
+<h2><span class="en">Contractive autoencoder</span><span class="zh">收縮自編碼器</span></h2>
+<p class="en">The denoising autoencoder changes the input, the sparse one constrains the hidden values. Can we state the wish directly in the loss? The wish is: the code should react to the variations that occur in the training data and ignore all others. So we punish the code for changing at all, and let the reconstruction term defend the changes it needs. This is the contractive autoencoder (CAE) of Rifai and others (2011).</p>
+<p class="zh">去噪自編碼器改變輸入，稀疏自編碼器限制隱藏層的數值。能不能把期望直接寫進損失函數？我們希望編碼只對訓練資料中真正出現的變化有反應，並忽略其他變化。因此我們懲罰編碼的任何變化，再由重建項保住必要的變化。這就是 Rifai 等人（2011）提出的收縮自編碼器（contractive autoencoder, CAE）。</p>
+<h3><span class="en">Recap: the Jacobian matrix</span><span class="zh">複習：Jacobian 矩陣</span></h3>
+<p class="en">How much an output changes with an input is a derivative. For a function with several inputs and outputs, all derivatives together form the Jacobian. Each row belongs to one output, each column to one input.</p>
+<p class="zh">輸出隨輸入變化的程度就是導數。對有多個輸入與輸出的函數，所有導數合起來就是 Jacobian 矩陣。每一列（row）對應一個輸出，每一行（column）對應一個輸入。</p>
+<div class="eq">$$h=f(x),\qquad J_f(x)=\begin{bmatrix}\dfrac{\partial h_1}{\partial x_1}&amp;\cdots&amp;\dfrac{\partial h_1}{\partial x_d}\\\vdots&amp;\ddots&amp;\vdots\\\dfrac{\partial h_k}{\partial x_1}&amp;\cdots&amp;\dfrac{\partial h_k}{\partial x_d}\end{bmatrix},\qquad f(x)\approx f(p)+J_f(p)\,(x-p)$$</div>
+<p class="en">For an encoder with $d$ inputs and $k$ hidden units, $J_f$ has $k$ rows and $d$ columns, so it is usually not square. A small example: for $f(z_1,z_2)=(z_1+z_2,\;2z_1)$ the inverse function is $f^{-1}(x_1,x_2)=(x_2/2,\;x_1-x_2/2)$, and the two Jacobians are inverse matrices:</p>
+<p class="zh">編碼器有 $d$ 個輸入、$k$ 個隱藏單元時，$J_f$ 有 $k$ 列、$d$ 行，因此通常不是方陣。舉個小例子：$f(z_1,z_2)=(z_1+z_2,\;2z_1)$ 的反函數是 $f^{-1}(x_1,x_2)=(x_2/2,\;x_1-x_2/2)$，兩者的 Jacobian 互為反矩陣：</p>
+<div class="eq">$$J_f=\begin{bmatrix}1&amp;1\\2&amp;0\end{bmatrix},\qquad J_{f^{-1}}=\begin{bmatrix}0&amp;\tfrac12\\1&amp;-\tfrac12\end{bmatrix},\qquad J_f\,J_{f^{-1}}=I$$</div>
+<h3><span class="en">The contractive penalty</span><span class="zh">收縮懲罰</span></h3>
+<p class="en">The size of the Jacobian is measured by its squared Frobenius norm, the sum of the squares of all entries:</p>
+<p class="zh">Jacobian 的大小以 Frobenius 範數的平方來衡量，也就是所有元素的平方和：</p>
+<div class="eq">$$\lVert J_f(x)\rVert_F^2=\sum_{i,j}\left(\frac{\partial h_j(x)}{\partial x_i}\right)^2$$</div>
+<div class="eq">$$\mathcal L_{\mathrm{CAE}}=\sum_{x}\Bigl(\lVert x-g(f(x))\rVert^2+\lambda\,\lVert J_f(x)\rVert_F^2\Bigr)$$</div>
+<figure class="fig" id="fig-jacobian"><div class="fig-row" style="--min:14rem">
+<div><svg viewBox="0 0 390 301" role="img" aria-label="A small circle of input changes, with one direction along the data and one across it" data-zh-aria-label="輸入的小變化形成一個圓，並標出沿著資料與垂直資料的方向">
+<g transform="scale(1.7727)"><path class="ln-dim" d="M15 85H205M110 12V158"/><path class="ln-1" d="M170 85L169.8 79.8L169.1 74.6L168 69.5L166.4 64.5L164.4 59.6L162 55L159.1 50.6L156 46.4L152.4 42.6L148.6 39L144.4 35.9L140 33L135.4 30.6L130.5 28.6L125.5 27L120.4 25.9L115.2 25.2L110 25L104.8 25.2L99.6 25.9L94.5 27L89.5 28.6L84.6 30.6L80 33L75.6 35.9L71.4 39L67.6 42.6L64 46.4L60.9 50.6L58 55L55.6 59.6L53.6 64.5L52 69.5L50.9 74.6L50.2 79.8L50 85L50.2 90.2L50.9 95.4L52 100.5L53.6 105.5L55.6 110.4L58 115L60.9 119.4L64 123.6L67.6 127.4L71.4 131L75.6 134.1L80 137L84.6 139.4L89.5 141.4L94.5 143L99.6 144.1L104.8 144.8L110 145L115.2 144.8L120.4 144.1L125.5 143L130.5 141.4L135.4 139.4L140 137L144.4 134.1L148.6 131L152.4 127.4L156 123.6L159.1 119.4L162 115L164.4 110.4L166.4 105.5L168 100.5L169.1 95.4L169.8 90.2L170 85Z"/><path class="ln-2" d="M110 85L163.2 57.4M156.8 57.7L163.2 57.4L159.2 62.4"/><path class="ln-3" d="M110 85L82.4 31.8M82.7 38.2L82.4 31.8L87.4 35.8"/></g><text x="336.8" y="78.1" class="en t-2 t-mid">along</text><text x="336.8" y="78.1" class="zh t-2 t-mid">沿著資料</text><text x="109.9" y="39.1" class="en t-3 t-mid">across</text><text x="109.9" y="39.1" class="zh t-3 t-mid">垂直方向</text>
+</svg>
+<p class="en"><b>Input space.</b> All changes of the same small size around one data point.</p>
+<p class="zh"><b>輸入空間。</b>同一個資料點周圍，大小相同的各種微小變化。</p></div>
+<div><svg viewBox="0 0 390 301" role="img" aria-label="The encoder turns the circle into a flat ellipse" data-zh-aria-label="編碼器把圓變成扁平的橢圓">
+<g transform="scale(1.7727)"><path class="ln-dim" d="M15 85H205M110 12V158"/><path class="ln-1" d="M173 77.8L175.6 78.8L177.8 79.8L179.4 80.8L180.5 81.9L181 83L181.1 84.2L180.5 85.3L179.5 86.4L177.9 87.5L175.8 88.6L173.2 89.7L170.1 90.8L166.5 91.7L162.6 92.7L158.2 93.6L153.4 94.4L148.4 95.1L143 95.8L137.4 96.4L131.6 96.9L125.6 97.3L119.5 97.6L113.3 97.8L107.1 98L100.9 98L94.8 97.9L88.8 97.7L83 97.5L77.3 97.1L71.9 96.6L66.8 96.1L62.1 95.5L57.7 94.7L53.7 94L50.1 93.1L47 92.2L44.4 91.2L42.2 90.2L40.6 89.2L39.5 88.1L39 87L38.9 85.8L39.5 84.7L40.5 83.6L42.1 82.5L44.2 81.4L46.8 80.3L49.9 79.2L53.5 78.3L57.4 77.3L61.8 76.4L66.6 75.6L71.6 74.9L77 74.2L82.6 73.6L88.4 73.1L94.4 72.7L100.5 72.4L106.7 72.2L112.9 72L119.1 72L125.2 72.1L131.2 72.3L137 72.5L142.7 72.9L148.1 73.4L153.2 73.9L157.9 74.5L162.3 75.3L166.3 76L169.9 76.9L173 77.8Z"/><path class="ln-2" d="M110 85L181.1 83.6M175.1 81.1L181.1 83.6L175.2 86.4"/><path class="ln-3" d="M110 85L110.3 97.9M112.8 91.9L110.3 97.9L107.5 92"/></g><text x="322" y="128" class="en t-2 t-mid">along</text><text x="322" y="128" class="zh t-2 t-mid">沿著資料</text><text x="207" y="192" class="en t-3">across</text><text x="207" y="192" class="zh t-3">垂直方向</text>
+</svg>
+<p class="en"><b>Code space.</b> The encoder keeps the change along the data (factor 1.19) and suppresses the other one (factor 0.22).</p>
+<p class="zh"><b>編碼空間。</b>編碼器保留沿著資料的變化（1.19 倍），並壓抑另一個方向（0.22 倍）。</p></div>
+</div><figcaption><span class="en">What the Jacobian of an encoder does to small changes of the input, for an example 2 × 2 matrix. The penalty makes both factors small; reconstruction keeps alive the ones it needs.</span><span class="zh">編碼器的 Jacobian 如何處理輸入的微小變化，以一個 2 × 2 矩陣為例。懲罰項會讓兩個倍率都變小，重建項則保住它需要的方向。</span></figcaption></figure>
+<p class="en">The two terms pull in opposite directions. The penalty alone would make the code constant. Reconstruction alone would allow any code. Together they keep the code sensitive along the data manifold and nearly constant across it.</p>
+<p class="zh">兩個項目的作用方向相反。只有懲罰項時，編碼會變成常數；只有重建項時，任何編碼都可以。兩者合起來，編碼會對沿著資料流形的變化保持敏感，對垂直流形的變化則幾乎不變。</p>
+<h3><span class="en">Contractive or denoising?</span><span class="zh">收縮還是去噪？</span></h3>
+<p class="en">The two are close relatives. For small Gaussian noise, denoising behaves like a contractive penalty on the whole map $g\circ f$, as Alain and Bengio (2012) showed. The CAE applies its penalty to the encoder only, which is the part one keeps as a feature extractor, and it does not depend on random draws. In the experiments of Rifai and others, classifiers built on CAE features did as well as or better than those built on DAE features.</p>
+<p class="zh">兩者是近親。Alain 與 Bengio（2012）指出，當高斯雜訊很小時，去噪的效果就像對整個映射 $g\circ f$ 施加收縮懲罰。CAE 只對編碼器施加懲罰，而編碼器正是之後要留下來當特徵擷取器的部分；它也不依賴隨機取樣。在 Rifai 等人的實驗中，以 CAE 特徵建立的分類器，表現與使用 DAE 特徵者相當或更好。</p>
+<p class="en">The DAE is easier to implement: add noise and train as usual. The CAE needs the derivative of the encoder inside the loss, so its gradient contains second derivatives. For one sigmoid layer this is cheap, since $\partial h_j/\partial x_i=h_j(1-h_j)W_{ji}$ and therefore</p>
+<p class="zh">DAE 比較容易實作：加上雜訊，照常訓練即可。CAE 的損失包含編碼器的導數，因此它的梯度會用到二階導數。對單一 sigmoid 層而言這並不昂貴，因為 $\partial h_j/\partial x_i=h_j(1-h_j)W_{ji}$，所以</p>
+<div class="eq">$$\lVert J_f(x)\rVert_F^2=\sum_j\bigl[h_j(1-h_j)\bigr]^2\sum_i W_{ji}^2$$</div>
+<p class="en">This costs about as much as the reconstruction itself, and ordinary stochastic gradient descent is sufficient; that is how the original paper trained it. For deep encoders the full Jacobian becomes expensive.</p>
+<p class="zh">它的計算量與重建本身相當，用一般的隨機梯度下降就足夠，原始論文正是這樣訓練的。對深層編碼器，計算完整的 Jacobian 才會變得昂貴。</p>
+</section>
+
+<section id="stacked" data-slides="34-40">
+<h2><span class="en">Stacked autoencoders and pre-training</span><span class="zh">堆疊自編碼器與預訓練</span></h2>
+<p class="en">A single hidden layer finds simple features. Features of features need more layers. In the mid-2000s, deep networks were hard to train from random weights: with sigmoid units the gradient shrinks at every layer on its way back, so the first layers hardly learned. Training one layer at a time avoided the problem.</p>
+<p class="zh">單一隱藏層只能找出簡單的特徵，要得到特徵的特徵就需要更多層。在 2000 年代中期，從隨機權重訓練深層網路十分困難：使用 sigmoid 單元時，梯度每往回傳一層就縮小一次，前面幾層幾乎學不到東西。一次只訓練一層便能避開這個問題。</p>
+<figure class="fig" id="fig-stacked"><div class="fig-row" style="--min:22rem">
+<div><svg viewBox="0 0 300 124" role="img" aria-label="Stage 1: input, first hidden layer, reconstructed input" data-zh-aria-label="階段一：輸入、第一隱藏層、重建的輸入">
+<rect class="s-1 box" x="99" y="14" width="18" height="96"/><path class="ln-2 thick" d="M119 62H139"/><rect class="s-2 box" x="141" y="26" width="18" height="72"/><path class="ln-2 thick" d="M161 62H181"/><rect class="s-1 box" x="183" y="14" width="18" height="96"/>
+</svg>
+<p class="en"><b>Stage 1.</b> Train an ordinary autoencoder on $x$. Keep its encoder, drop its decoder.</p>
+<p class="zh"><b>階段一。</b>在 $x$ 上訓練一般的自編碼器。保留編碼器，丟掉解碼器。</p></div>
+<div><svg viewBox="0 0 300 124" role="img" aria-label="Stage 2: first layer frozen, second layer trained to reconstruct the first features" data-zh-aria-label="階段二：第一層凍結，第二層學習重建第一層特徵">
+<rect class="s-1 box" x="78" y="14" width="18" height="96"/><path class="ln-dim" d="M98 62H118"/><rect class="s-3 box" x="120" y="26" width="18" height="72"/><path class="ln-2 thick" d="M140 62H160"/><rect class="s-2 box" x="162" y="35" width="18" height="54"/><path class="ln-2 thick" d="M182 62H202"/><rect class="s-3 box" x="204" y="26" width="18" height="72"/>
+</svg>
+<p class="en"><b>Stage 2.</b> Freeze layer 1. Train a new autoencoder whose input <em>and</em> target are the features of layer 1.</p>
+<p class="zh"><b>階段二。</b>凍結第 1 層。訓練新的自編碼器，它的輸入<em>與</em>目標都是第 1 層的特徵。</p></div>
+<div><svg viewBox="0 0 300 124" role="img" aria-label="Stage 3: two frozen layers, third layer trained" data-zh-aria-label="階段三：前兩層凍結，訓練第三層">
+<rect class="s-1 box" x="57" y="14" width="18" height="96"/><path class="ln-dim" d="M77 62H97"/><rect class="s-3 box" x="99" y="26" width="18" height="72"/><path class="ln-dim" d="M119 62H139"/><rect class="s-3 box" x="141" y="35" width="18" height="54"/><path class="ln-2 thick" d="M161 62H181"/><rect class="s-2 box" x="183" y="42" width="18" height="40"/><path class="ln-2 thick" d="M203 62H223"/><rect class="s-3 box" x="225" y="35" width="18" height="54"/>
+</svg>
+<p class="en"><b>Stage 3 and later.</b> Repeat with the features of the layer below.</p>
+<p class="zh"><b>階段三之後。</b>改用前一階段學到的特徵，重複相同步驟。</p></div>
+<div><svg viewBox="0 0 300 124" role="img" aria-label="Fine-tuning: all layers and a classifier trained together" data-zh-aria-label="微調：所有層與分類器一起訓練">
+<rect class="s-1 box" x="57" y="14" width="18" height="96"/><path class="ln-2 thick" d="M77 62H97"/><rect class="s-3 box" x="99" y="26" width="18" height="72"/><path class="ln-2 thick" d="M119 62H139"/><rect class="s-3 box" x="141" y="35" width="18" height="54"/><path class="ln-2 thick" d="M161 62H181"/><rect class="s-3 box" x="183" y="42" width="18" height="40"/><path class="ln-2 thick" d="M203 62H223"/><rect class="s-4 box" x="225" y="54" width="18" height="16"/>
+</svg>
+<p class="en"><b>Fine-tuning.</b> Add an output layer. First train it alone, then train every layer with the labels.</p>
+<p class="zh"><b>微調。</b>加上輸出層。先單獨訓練它，再用標籤訓練所有層。</p></div>
+</div><figcaption><span class="en">Greedy layer-wise pre-training. Thick connections are being trained, thin ones are frozen.</span><span class="zh">貪婪式逐層預訓練。粗的連線正在訓練，細的連線已凍結。</span></figcaption></figure>
+<p class="en">Each stage is a shallow autoencoder, which is easy to train. No labels are needed until the end. The final network starts from weights that already describe the data, and a small labelled set can be enough to adapt them. Bengio and others (2006) studied this procedure, called <b>greedy layer-wise pre-training</b>, and Vincent and others (2010) used denoising autoencoders as its building blocks.</p>
+<p class="zh">每個階段都是容易訓練的淺層自編碼器，而且在最後一步之前都不需要標籤。最後的網路從已能描述資料的權重出發，只要少量標註資料就可能完成調整。Bengio 等人（2006）研究了這種稱為<b>貪婪式逐層預訓練</b>（greedy layer-wise pre-training）的程序，Vincent 等人（2010）則以去噪自編碼器作為其中的基本單元。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Benefits</span><span class="zh">優點</span></th><th scope="col"><span class="en">Costs</span><span class="zh">代價</span></th></tr></thead>
+<tbody>
+<tr><td><span class="en">Learns a hierarchy of features without labels.</span><span class="zh">不需要標籤就能學到階層式的特徵。</span></td><td><span class="en">Many stages, each with its own hyperparameters.</span><span class="zh">階段很多，每個階段都有各自的超參數。</span></td></tr>
+<tr><td><span class="en">Gives a good starting point for supervised training, which can improve generalisation.</span><span class="zh">為監督式訓練提供好的起點，有助於提升泛化能力。</span></td><td><span class="en">Each layer is optimised without knowing what later layers need.</span><span class="zh">最佳化每一層時，並不知道後面的層需要什麼。</span></td></tr>
+<tr><td><span class="en">Reduces the dimension step by step.</span><span class="zh">逐步降低維度。</span></td><td><span class="en">Needs much unlabelled data. Fine-tuning can still overfit a small labelled set, and in very deep sigmoid networks its gradients still shrink.</span><span class="zh">需要大量未標註資料。微調時仍可能對少量標註資料過度擬合；在很深的 sigmoid 網路中，微調的梯度依然會縮小。</span></td></tr>
+</tbody></table></div>
+<p class="en">Today ReLU units, better initialisation, normalisation layers and residual connections allow training all layers at once, so layer-wise training is rare. The larger idea, pre-training on unlabelled data and fine-tuning on a task, is the standard recipe for large models.</p>
+<p class="zh">如今有了 ReLU、較好的初始化、正規化層與殘差連接，所有層可以一起訓練，逐層訓練已經少見。但更大的想法，也就是先用未標註資料預訓練、再針對任務微調，已成為大型模型的標準做法。</p>
+</section>
+
+<section id="not-generative" data-slides="42">
+<h2><span class="en">Why an autoencoder is not a generative model</span><span class="zh">自編碼器為什麼不是生成模型</span></h2>
+<p class="en">A generative model learns a distribution $p(x)$. It should be able to do three things. How does an autoencoder score?</p>
+<p class="zh">生成模型要學的是分布 $p(x)$，它應該做得到三件事。自編碼器的表現如何？</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Task</span><span class="zh">任務</span></th><th scope="col"><span class="en">Autoencoder</span><span class="zh">自編碼器</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Generate: draw a new $x\sim p(x)$</span><span class="zh">生成：抽取新的 $x\sim p(x)$</span></th><td><span class="en">No. We do not know which codes to feed into the decoder.</span><span class="zh">不行。我們不知道該把哪些編碼送進解碼器。</span></td></tr>
+<tr><th scope="row"><span class="en">Density: say how probable a given $x$ is</span><span class="zh">密度：說明某個 $x$ 有多可能出現</span></th><td><span class="en">No. It gives a reconstruction error, which is not a probability.</span><span class="zh">不行。它只給出重建誤差，而那不是機率。</span></td></tr>
+<tr><th scope="row"><span class="en">Representation: find structure without labels</span><span class="zh">表示：不靠標籤找出結構</span></th><td><span class="en">Yes. This is what it was trained for.</span><span class="zh">可以，這正是它的訓練目的。</span></td></tr>
+</tbody></table></div>
+<p class="en">The first point is the interesting one, because the decoder looks like a generator already: a few numbers go in and an image comes out. But it was trained only on the codes of training images. These codes lie wherever the encoder happened to put them. A random vector will most likely fall into a region the decoder has never seen, and the output is then arbitrary.</p>
+<p class="zh">第一點最值得討論，因為解碼器看起來已經很像生成器：輸入幾個數字，就輸出一張影像。但它只看過訓練影像的編碼，而這些編碼落在哪裡，完全由編碼器隨意決定。隨機抽取的向量多半落在解碼器從未見過的區域，輸出也就沒有意義。</p>
+<figure class="fig" id="fig-cloud"><div class="fig-row" style="--min:14rem">
+<div><svg viewBox="0 0 390 301" role="img" aria-label="Codes of an autoencoder: scattered single points with a gap marked by a question mark" data-zh-aria-label="自編碼器的編碼：零散的單點，空隙處標示問號">
+<g transform="scale(1.7727)"><circle class="f-2" cx="30" cy="40" r="4"/><circle class="f-2" cx="44" cy="52" r="4"/><circle class="f-2" cx="36" cy="60" r="4"/><circle class="f-2" cx="186" cy="34" r="4"/><circle class="f-2" cx="176" cy="48" r="4"/><circle class="f-2" cx="192" cy="52" r="4"/><circle class="f-2" cx="170" cy="140" r="4"/><circle class="f-2" cx="182" cy="128" r="4"/><circle class="f-2" cx="52" cy="146" r="4"/></g><text x="195" y="173.8" class="t-mid t-lg t-b" data-bi>?</text><text x="195" y="209.3" class="en t-mid t-dim">never decoded</text><text x="195" y="209.3" class="zh t-mid t-dim">從未解碼過</text>
+</svg>
+<p class="en"><b>Autoencoder.</b> Each input is one point. Nothing controls where the points lie or what the decoder does between them.</p>
+<p class="zh"><b>自編碼器。</b>每個輸入是一個點。沒有任何機制控制這些點的位置，也沒有規定解碼器在點與點之間該怎麼做。</p></div>
+<div><svg viewBox="0 0 390 301" role="img" aria-label="Codes of a VAE: overlapping clouds inside the prior circle" data-zh-aria-label="VAE 的編碼：先驗圓圈內互相重疊的雲">
+<g transform="scale(1.7727)"><path class="ln-dim dash" d="M110 21a64 64 0 1 0 .1 0Z"/><circle class="s-2" cx="70" cy="60" r="19"/><circle class="s-2" cx="110" cy="50" r="19"/><circle class="s-2" cx="150" cy="70" r="19"/><circle class="s-2" cx="82" cy="98" r="19"/><circle class="s-2" cx="126" cy="92" r="19"/><circle class="s-2" cx="104" cy="124" r="19"/><circle class="s-2" cx="158" cy="112" r="19"/><circle class="s-2" cx="60" cy="124" r="19"/><circle class="ln-2 thin" cx="70" cy="60" r="19"/><circle class="f-2" cx="70" cy="60" r="3"/><circle class="ln-2 thin" cx="110" cy="50" r="19"/><circle class="f-2" cx="110" cy="50" r="3"/><circle class="ln-2 thin" cx="150" cy="70" r="19"/><circle class="f-2" cx="150" cy="70" r="3"/><circle class="ln-2 thin" cx="82" cy="98" r="19"/><circle class="f-2" cx="82" cy="98" r="3"/><circle class="ln-2 thin" cx="126" cy="92" r="19"/><circle class="f-2" cx="126" cy="92" r="3"/><circle class="ln-2 thin" cx="104" cy="124" r="19"/><circle class="f-2" cx="104" cy="124" r="3"/><circle class="ln-2 thin" cx="158" cy="112" r="19"/><circle class="f-2" cx="158" cy="112" r="3"/><circle class="ln-2 thin" cx="60" cy="124" r="19"/><circle class="f-2" cx="60" cy="124" r="3"/></g>
+</svg>
+<p class="en"><b>VAE.</b> Each input is a small cloud. The KL term pulls the clouds towards the prior (dashed), so they fill it together.</p>
+<p class="zh"><b>VAE。</b>每個輸入是一小團雲。KL 項把雲拉向先驗（虛線），於是它們合力把先驗填滿。</p></div>
+</div><figcaption><span class="en">Schematic latent spaces. The demo near the end of the chapter shows the same thing with trained models.</span><span class="zh">潛在空間示意圖。本章後段的互動圖會用訓練好的模型呈現同一件事。</span></figcaption></figure>
+<p class="en">Two changes would fix this. The codes must fill a region without holes, and that region must have a known shape from which we can sample. The variational autoencoder does both. We look at it twice: first as a network with a modified loss, then as a probability model from which the same loss follows.</p>
+<p class="zh">要解決這個問題，需要兩項改變：編碼必須填滿一個沒有空洞的區域，而且這個區域的形狀必須已知，才能從中取樣。變分自編碼器（variational autoencoder, VAE）同時做到這兩點。我們會用兩種角度來看它：先把它當成損失經過修改的網路，再把它當成機率模型，並推導出相同的損失。</p>
+</section>
+
+<section id="vae-network" data-slides="44-47">
+<h2><span class="en">The VAE as a network</span><span class="zh">從網路的角度看 VAE</span></h2>
+<p class="en">The plan is to choose a simple distribution in advance, the <b>prior</b> $p(z)=\N(0,I)$, and to train the network so that its codes fit this prior. New data then comes from drawing $z\sim p(z)$ and decoding it.</p>
+<p class="zh">做法是事先選定一個簡單的分布，稱為<b>先驗</b>（prior）$p(z)=\N(0,I)$，再訓練網路讓編碼符合這個先驗。之後只要抽取 $z\sim p(z)$ 並解碼，就能得到新資料。</p>
+<figure class="fig" id="fig-vae"><div class="fig-scroll" style="--min:40rem">
+<svg viewBox="0 0 650 226" role="img" aria-label="VAE: the encoder outputs mean and standard deviation, noise enters from the side, the decoder reconstructs" data-zh-aria-label="VAE：編碼器輸出平均值與標準差，雜訊從旁邊進入，解碼器負責重建">
+<rect class="s-1 box" x="10" y="70" width="40" height="110" rx="3"/><text x="30" y="130" class="t-i t-mid t-lg" data-bi>x</text><path class="ln" d="M54 125L78 125M72.1 122.3L78 125L72.1 127.7"/><path class="s-3 box" d="M82 65L178 87V163L82 185Z"/><text x="130" y="122" class="en t-mid t-b">encoder</text><text x="130" y="122" class="zh t-mid t-b">編碼器</text><text x="130" y="140" class="t-i t-mid" data-bi>ϕ</text><path class="ln" d="M182 112L222 88M215.5 88.8L222 88L218.3 93.3"/><path class="ln" d="M182 138L222 162M218.3 156.7L222 162L215.5 161.2"/><rect class="s-2 box" x="226" y="64" width="44" height="44" rx="3"/><text x="248" y="91" class="t-i t-mid t-lg" data-bi>μ</text><rect class="s-2 box" x="226" y="142" width="44" height="44" rx="3"/><text x="248" y="169" class="t-i t-mid t-lg" data-bi>σ</text><circle class="f-paper box" cx="330" cy="164" r="13"/><text x="330" y="169" class="t-mid t-lg" data-bi>×</text><circle class="f-paper box" cx="330" cy="86" r="13"/><text x="330" y="91" class="t-mid t-lg" data-bi>+</text><path class="ln" d="M273 164L314 164M308.1 161.3L314 164L308.1 166.7"/><path class="ln" d="M273 86L314 86M308.1 83.3L314 86L308.1 88.7"/><path class="ln" d="M330 149L330 102M327.3 107.9L330 102L332.7 107.9"/><path class="ln-4" d="M330 216L330 180M327.3 185.9L330 180L332.7 185.9"/><text x="344" y="214" class="t-4 t-b" data-bi>ε ~ N(0, I)</text><path class="ln" d="M346 86L382 112M378.7 106.4L382 112L375.6 110.7"/><rect class="s-2 box" x="386" y="98" width="36" height="54" rx="3"/><text x="404" y="131" class="t-i t-mid t-lg" data-bi>z</text><path class="ln" d="M426 125L456 125M450.1 122.3L456 125L450.1 127.7"/><path class="s-3 box" d="M460 87L556 65V185L460 163Z"/><text x="508" y="122" class="en t-mid t-b">decoder</text><text x="508" y="122" class="zh t-mid t-b">解碼器</text><text x="508" y="140" class="t-i t-mid" data-bi>θ</text><path class="ln" d="M560 125L590 125M584.1 122.3L590 125L584.1 127.7"/><rect class="s-1 box" x="594" y="70" width="40" height="110" rx="3"/><text x="614" y="130" class="t-i t-mid t-lg" data-bi>x̂</text><path class="ln-1 dash" d="M30 64V20H614V64"/><text x="322" y="14" class="en t-mid t-1">reconstruction term: x against x̂</text><text x="322" y="14" class="zh t-mid t-1">重建項：比較 x 與 x̂</text><path class="ln-2 dash" d="M214 54H282V198H214Z"/><text x="248" y="216" class="en t-mid t-2">KL to the prior</text><text x="248" y="216" class="zh t-mid t-2">與先驗的 KL</text>
+</svg>
+</div><figcaption><span class="en">A variational autoencoder during training. At generation time everything left of $z$ is removed and $z$ is drawn from the prior.</span><span class="zh">訓練中的變分自編碼器。生成時拿掉 $z$ 左側的所有部分，直接從先驗抽取 $z$。</span></figcaption></figure>
+<ul>
+<li><span class="en">The <b>encoder</b> $q_\phi(z\mid x)$ no longer outputs a code. It outputs a distribution of codes: a mean $\mu(x)$ and a standard deviation $\sigma(x)$ for each latent variable. Its parameters are $\phi$.</span><span class="zh"><b>編碼器</b> $q_\phi(z\mid x)$ 不再輸出一個編碼，而是輸出編碼的分布：每個潛在變數各有一個平均值 $\mu(x)$ 與標準差 $\sigma(x)$。它的參數記為 $\phi$。</span></li>
+<li><span class="en">A code is drawn, $z\sim\N(\mu(x),\operatorname{diag}\sigma^2(x))$.</span><span class="zh">接著抽取一個編碼 $z\sim\N(\mu(x),\operatorname{diag}\sigma^2(x))$。</span></li>
+<li><span class="en">The <b>decoder</b> $p_\theta(x\mid z)$ reconstructs the input from that draw. Its parameters are $\theta$.</span><span class="zh"><b>解碼器</b> $p_\theta(x\mid z)$ 由抽到的編碼重建輸入。它的參數記為 $\theta$。</span></li>
+</ul>
+<p class="en">The loss for one example $x_i$ has two terms:</p>
+<p class="zh">一筆資料 $x_i$ 的損失有兩項：</p>
+<div class="eq en">$$\boxed{\begin{aligned}\ell_i(\theta,\phi)={}&amp;\underbrace{-\,\E_{z\sim q_\phi(z\mid x_i)}\bigl[\log p_\theta(x_i\mid z)\bigr]}_{\text{reconstruction}}\\&amp;+\underbrace{\KL\bigl(q_\phi(z\mid x_i)\,\Vert\,p(z)\bigr)}_{\text{regularisation}}\end{aligned}}$$</div>
+<div class="eq zh">$$\boxed{\begin{aligned}\ell_i(\theta,\phi)={}&amp;\underbrace{-\,\E_{z\sim q_\phi(z\mid x_i)}\bigl[\log p_\theta(x_i\mid z)\bigr]}_{\text{重建}}\\&amp;+\underbrace{\KL\bigl(q_\phi(z\mid x_i)\,\Vert\,p(z)\bigr)}_{\text{正則化}}\end{aligned}}$$</div>
+<p class="en">Each term alone would fail. Without the KL term, the encoder shrinks every $\sigma$ towards zero and moves the means apart, and we are back at the plain autoencoder. Without the reconstruction term, every input gets the same cloud $\N(0,I)$ and the code says nothing about $x$. The balance is a set of small clouds that touch each other and together cover the prior.</p>
+<p class="zh">只有其中一項都會失敗。沒有 KL 項時，編碼器會把每個 $\sigma$ 縮到接近零，並把平均值彼此拉開，又回到一般的自編碼器。沒有重建項時，每個輸入都得到同一團雲 $\N(0,I)$，編碼便不帶任何關於 $x$ 的資訊。兩者平衡的結果，是許多彼此相接的小雲，合起來覆蓋整個先驗。</p>
+<h3><span class="en">Where the squared error comes from</span><span class="zh">平方誤差從何而來</span></h3>
+<p class="en">The reconstruction term is a log-likelihood, so the output of the decoder must describe a distribution. Suppose it is Gaussian with mean $\hat x(z)$ and a fixed variance $s^2$ for each of the $d$ values. Then</p>
+<p class="zh">重建項是對數概似，因此解碼器的輸出必須描述一個分布。假設它是高斯分布，平均值為 $\hat x(z)$，$d$ 個數值的變異數都固定為 $s^2$，則</p>
+<div class="eq">$$-\log p_\theta(x\mid z)=\frac{1}{2s^2}\lVert x-\hat x(z)\rVert^2+\frac d2\log(2\pi s^2)$$</div>
+<p class="en">The last term is constant, and a squared error remains. For values that are 0 or 1, a Bernoulli distribution is the natural choice, and it gives the binary cross-entropy.</p>
+<p class="zh">最後一項是常數，剩下的就是平方誤差。如果資料只有 0 與 1，自然的選擇是 Bernoulli 分布，得到的就是二元交叉熵。</p>
+<div class="warn">
+<h4><span class="en">The scale of the squared error matters</span><span class="zh">平方誤差的尺度很重要</span></h4>
+<p class="en">Writing “MSE + KL” fixes $s^2$ silently. A squared error <em>summed</em> over all values corresponds to $s^2=\tfrac12$. The same error <em>averaged</em> over $d$ values is $d$ times smaller, which makes the KL term $d$ times stronger in comparison. The code may be correct and the result still poor, so always state how the two terms are scaled.</p>
+<p class="zh">寫成「MSE + KL」時，其實已經默默決定了 $s^2$。對所有數值<em>求和</em>的平方誤差相當於 $s^2=\tfrac12$。同樣的誤差若對 $d$ 個數值<em>取平均</em>，就縮小為 $1/d$，相對之下 KL 項變成 $d$ 倍強。程式可能完全正確，結果卻不理想，因此務必寫清楚兩項的尺度。</p>
+</div>
+</section>
+
+<section id="kl-direction" data-slides="48">
+<h2><span class="en">Which direction of KL?</span><span class="zh">KL 要用哪個方向？</span></h2>
+<p class="en">The divergence is not symmetric, so the order of its arguments is a decision. The question appears wherever a simple $q$ has to stand in for a complicated $p$, and one experiment shows what is at stake: approximate a distribution with two peaks by a single Gaussian.</p>
+<p class="zh">KL 散度不對稱，因此兩個引數的順序是一項決定。只要用簡單的 $q$ 代替複雜的 $p$，就會遇到這個問題。用一個實驗就能看出差別：以單一高斯分布近似有兩個峰的分布。</p>
+<div class="demo" data-demo="vae-kl-direction">
+<p class="demo-fallback en">Interactive figure: one Gaussian is fitted to a two-peak distribution by minimising the KL divergence in either direction. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以兩個方向的 KL 散度，用單一高斯分布擬合雙峰分布。需要啟用 JavaScript。</p>
+</div>
+<ul>
+<li><span class="en">$\KL(p\Vert q)=\E_{p}[\log p-\log q]$ averages over $p$. Wherever $p$ has mass, $q$ must have mass too, otherwise $-\log q$ explodes. The result <b>covers all peaks</b> and accepts probability in empty regions. For a Gaussian $q$ the optimum has the mean and variance of $p$: here $\mu=0$ and $\sigma=\sqrt{2^2+0.6^2}=2.09$.</span><span class="zh">$\KL(p\Vert q)=\E_{p}[\log p-\log q]$ 對 $p$ 取平均。只要 $p$ 有機率的地方，$q$ 也必須有，否則 $-\log q$ 會暴增。結果是<b>覆蓋所有的峰</b>，並容許空白區域也有機率。當 $q$ 是高斯分布時，最佳解的平均值與變異數就等於 $p$ 的平均值與變異數：此處 $\mu=0$、$\sigma=\sqrt{2^2+0.6^2}=2.09$。</span></li>
+<li><span class="en">$\KL(q\Vert p)=\E_{q}[\log q-\log p]$ averages over $q$. Now $q$ must avoid every place where $p$ is nearly zero. The best $q$ <b>settles on one peak</b> and misses the other. In the example the price for missing half of the mass is only about $\ln 2=0.69$ nats, while the best $q$ that stays centred between the peaks costs 1.14.</span><span class="zh">$\KL(q\Vert p)=\E_{q}[\log q-\log p]$ 對 $q$ 取平均。這時 $q$ 必須避開所有 $p$ 幾乎為零的地方。最佳的 $q$ 會<b>停在其中一個峰</b>，漏掉另一個峰。在這個例子中，漏掉一半機率的代價只有大約 $\ln 2=0.69$ nats；若 $q$ 停留在兩峰的正中間，最好也要 1.14 nats。</span></li>
+</ul>
+<p class="en">The VAE uses $\KL(q\Vert p)$ for its approximate posterior. Avoiding codes that cannot explain $x$ is a welcome property, but the main reason is practical. We can draw samples from our own $q$ and evaluate its density, while samples from the true posterior are exactly what we do not have. The derivation of the ELBO below makes this precise.</p>
+<p class="zh">VAE 的近似後驗採用 $\KL(q\Vert p)$。避開無法解釋 $x$ 的編碼固然是好性質，但主要原因是實際上的考量：我們可以從自己的 $q$ 取樣並計算它的密度，而真正後驗的樣本正是我們拿不到的東西。下文推導 ELBO 時會說得更清楚。</p>
+</section>
+
+<section id="reparameterisation" data-slides="49-52">
+<h2><span class="en">The reparameterisation trick</span><span class="zh">重參數化技巧</span></h2>
+<p class="en">In the forward pass, the network encodes the input, predicts $\mu$ and $\sigma$, draws $z$, and decodes it. Training needs the backward pass too. How should the loss change $\mu$ if between them stands a random draw? “Pick a random number” has no derivative with respect to the parameters of its distribution.</p>
+<p class="zh">在前向計算中，網路編碼輸入、預測 $\mu$ 與 $\sigma$、抽取 $z$，再加以解碼。但訓練還需要反向傳播。損失與 $\mu$ 之間隔著一次隨機抽取，該如何計算梯度？「抽一個隨機數」這個動作，對分布的參數沒有導數可言。</p>
+<p class="en">The solution is to draw the randomness from a distribution without parameters, and to shift and scale it afterwards:</p>
+<p class="zh">解決方法是從不含參數的分布抽取隨機性，之後再縮放與平移：</p>
+<div class="eq">$$\boxed{\;z=\mu+\sigma\odot\varepsilon,\qquad\varepsilon\sim\N(0,I)\;}\qquad\frac{\partial z}{\partial\mu}=1,\quad\frac{\partial z}{\partial\sigma}=\varepsilon$$</div>
+<figure class="fig" id="fig-reparam"><div class="fig-row" style="--min:15rem">
+<div><svg viewBox="0 0 390 261" role="img" aria-label="Direct sampling: the gradient cannot pass the sampling step" data-zh-aria-label="直接取樣：梯度無法通過取樣步驟">
+<g transform="scale(1.5)"><circle class="s-2 box" cx="50" cy="150" r="17"/><circle class="s-2 box" cx="130" cy="150" r="17"/><rect class="s-4 box" x="62" y="74" width="56" height="34"/><circle class="s-2 box" cx="90" cy="28" r="17"/><path class="ln" d="M58 134L78 113M72 115.5L78 113L75.8 119.1"/><path class="ln" d="M122 134L102 113M104.2 119.1L102 113L108 115.5"/><path class="ln" d="M90 72L90 48M87.3 53.9L90 48L92.7 53.9"/><path class="ln-2 thick" d="M150 30V66M144 60L150 67L156 60"/><path class="ln-2 thick" d="M141 80L159 98M159 80L141 98"/></g><text x="75" y="230.3" class="t-i t-mid" data-bi>μ</text><text x="195" y="230.3" class="t-i t-mid" data-bi>σ</text><text x="135" y="141.8" class="en t-mid">sample</text><text x="135" y="141.8" class="zh t-mid">取樣</text><text x="135" y="47.3" class="t-i t-mid" data-bi>z</text><text x="252" y="75.8" class="en t-2">gradient</text><text x="252" y="75.8" class="zh t-2">梯度</text><text x="252" y="138.8" class="en t-2">stops here</text><text x="252" y="138.8" class="zh t-2">在此中斷</text>
+</svg>
+<p class="en"><b>Direct sampling.</b> The random draw sits on the path from the loss to $\mu$ and $\sigma$.</p>
+<p class="zh"><b>直接取樣。</b>隨機抽取位於損失到 $\mu$、$\sigma$ 的路徑上。</p></div>
+<div><svg viewBox="0 0 390 261" role="img" aria-label="Reparameterised sampling: noise enters from the side and the gradient passes" data-zh-aria-label="重參數化取樣：雜訊從旁邊進入，梯度可以通過">
+<g transform="scale(1.5)"><circle class="s-2 box" cx="40" cy="150" r="17"/><circle class="s-2 box" cx="110" cy="150" r="17"/><circle class="s-4 box" cx="190" cy="150" r="17"/><rect class="s-3 box" x="64" y="74" width="92" height="34"/><circle class="s-2 box" cx="110" cy="28" r="17"/><path class="ln" d="M48 134L78 113M71.6 114.2L78 113L74.7 118.6"/><path class="ln" d="M110 132L110 113M107.3 118.9L110 113L112.7 118.9"/><path class="ln-4" d="M180 135L146 113M149.5 118.4L146 113L152.4 114"/><path class="ln" d="M110 72L110 48M107.3 53.9L110 48L112.7 53.9"/><path class="ln-2 thick" d="M176 28V92M170 86L176 93L182 86"/></g><text x="60" y="230.3" class="t-i t-mid" data-bi>μ</text><text x="165" y="230.3" class="t-i t-mid" data-bi>σ</text><text x="285" y="230.3" class="t-i t-mid" data-bi>ε</text><text x="165" y="141.8" class="t-i t-mid" data-bi>μ + σ·ε</text><text x="165" y="47.3" class="t-i t-mid" data-bi>z</text><text x="285" y="75.8" class="en t-2">gradient</text><text x="285" y="75.8" class="zh t-2">梯度</text><text x="285" y="102.8" class="en t-2">passes</text><text x="285" y="102.8" class="zh t-2">通過</text>
+</svg>
+<p class="en"><b>Reparameterised.</b> The path contains only a sum and a product. The noise is an input like any other.</p>
+<p class="zh"><b>重參數化。</b>路徑上只剩加法與乘法，雜訊則和其他輸入一樣。</p></div>
+</div><figcaption><span class="en">The same distribution of $z$, drawn in two ways.</span><span class="zh">同一個 $z$ 的分布，兩種抽取方式。</span></figcaption></figure>
+<p class="en">Is this still the same distribution? Substitute $\varepsilon=(z-\mu)/\sigma$, so $d\varepsilon=dz/\sigma$:</p>
+<p class="zh">這樣得到的分布還是一樣的嗎？代入 $\varepsilon=(z-\mu)/\sigma$，則 $d\varepsilon=dz/\sigma$：</p>
+<div class="eq">$$\frac{1}{\sqrt{2\pi}}\exp\Bigl(-\frac{\varepsilon^2}{2}\Bigr)d\varepsilon=\frac{1}{\sqrt{2\pi\sigma^2}}\exp\Bigl(-\frac{(z-\mu)^2}{2\sigma^2}\Bigr)dz$$</div>
+<p class="en">Both sides give the same probability to matching intervals, so $z\sim\N(\mu,\sigma^2)$ as required. Note the notation: the second argument of $\N$ is the variance $\sigma^2$, while the noise is multiplied by the standard deviation $\sigma$.</p>
+<p class="zh">等號兩邊對相應的區間給出相同的機率，所以 $z\sim\N(\mu,\sigma^2)$，正如所需。請注意記號：$\N$ 的第二個引數是變異數 $\sigma^2$，而與雜訊相乘的是標準差 $\sigma$。</p>
+<p class="en">There is another way to estimate the same gradient without this trick. It uses only the values of the loss, not its slope, and is known as the score-function estimator. The figure compares the two on a loss simple enough to know the exact answer.</p>
+<p class="zh">不用這個技巧，也有另一種方法可以估計相同的梯度。它只使用損失的數值，不使用斜率，稱為分數函數估計式（score-function estimator）。下圖選用一個簡單到能算出精確答案的損失來比較兩者。</p>
+<div class="demo" data-demo="vae-reparam">
+<p class="demo-fallback en">Interactive figure: fixed noise values are mapped to latent values, and two gradient estimates are compared. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把固定的雜訊值映射到潛在變數，並比較兩種梯度估計。需要啟用 JavaScript。</p>
+</div>
+<p class="en">At $\mu=0$, $\sigma=1$ with one sample, the exact gradient is −4. The standard deviation of the estimate is 2 with the trick and $\sqrt{87}\approx9.3$ without it. The readouts of the figure differ a little from these exact values, because they come from 1500 random repetitions. The low noise helps to explain why a single draw of $z$ for each example is enough to train a VAE: Kingma and Welling used one draw and batches of 100 examples.</p>
+<p class="zh">在 $\mu=0$、$\sigma=1$、只用一個樣本時，精確梯度是 −4。使用此技巧時，估計值的標準差是 2，不使用時則是 $\sqrt{87}\approx9.3$。圖中的讀數來自 1500 次隨機重複，因此與這些精確值略有出入。雜訊小有助於說明為什麼訓練 VAE 時，每筆資料只抽取一次 $z$ 就夠了：Kingma 與 Welling 的實驗就是每筆抽取一次，每批 100 筆資料。</p>
+<div class="note">
+<h4><span class="en">Let the network output the log-variance</span><span class="zh">讓網路輸出變異數的對數</span></h4>
+<p class="en">A standard deviation must be positive, but the last layer of an encoder can output any number. It is common to let it output $\log\sigma^2$ and compute $\sigma=\exp(\tfrac12\log\sigma^2)$. This is always positive, and very small variances cause no numerical trouble.</p>
+<p class="zh">標準差必須為正，但編碼器的最後一層可能輸出任何數值。常見的做法是讓它輸出 $\log\sigma^2$，再計算 $\sigma=\exp(\tfrac12\log\sigma^2)$。這樣一定是正數，變異數很小時也不會有數值問題。</p>
+</div>
+<p class="en">And where does the name <em>variational</em> come from? Not from this change of variables. It comes from <b>variational inference</b>, the method behind the loss: an unknown distribution is found by optimising over a family of candidates. The calculus of variations is the mathematics of optimising over functions. The next sections derive the loss that way.</p>
+<p class="zh">那麼「變分」（variational）這個名稱從何而來？它與上面的變數變換無關，而是來自這個損失背後的方法：<b>變分推論</b>（variational inference），也就是在一族候選分布中，用最佳化找出未知的分布。變分法正是對函數做最佳化的數學。接下來幾節就用這種方式推導損失。</p>
+</section>
+
+<section id="latent-model" data-slides="54-58">
+<h2><span class="en">The VAE as a probability model</span><span class="zh">從機率模型的角度看 VAE</span></h2>
+<p class="en">Now forget the network. We have data and want a distribution $p(x)$ that makes the data probable. Writing down a density for images directly is hopeless. Instead, tell a story of how an image comes about: first choose hidden properties $z$, then produce the image from them.</p>
+<p class="zh">現在先忘掉網路。我們有一批資料，想找出讓這些資料很可能出現的分布 $p(x)$。直接寫出影像的密度函數幾乎不可能。換個方式，假設影像是這樣產生的：先決定隱藏的性質 $z$，再由這些性質產生影像。</p>
+<div class="eq">$$p(x,z)=p(x\mid z)\,p(z),\qquad p(x)=\int p_\theta(x\mid z)\,p(z)\,dz$$</div>
+<p class="en">The integral becomes a sum if $z$ is discrete. Both factors on the right are simple. The prior is $p(z)=\N(0,I)$, and $p_\theta(x\mid z)$ is a Gaussian around the output of a decoder network. Their mixture over all $z$ can still be very complicated, as a small example shows.</p>
+<p class="zh">若 $z$ 是離散的，積分就變成總和。右邊的兩個因子都很簡單：先驗是 $p(z)=\N(0,I)$，$p_\theta(x\mid z)$ 則是以解碼器輸出為中心的高斯分布。但對所有 $z$ 混合之後，結果可以非常複雜，下面的小例子就能說明。</p>
+<figure class="fig" id="fig-ring"><div class="fig-row" style="--min:14rem">
+<div><svg viewBox="0 0 390 319" role="img" aria-label="150 samples of a two-dimensional normal distribution" data-zh-aria-label="二維常態分布的 150 個樣本">
+<g transform="scale(1.7727)"><path class="ln-dim" d="M20 90H200M110 8V172"/><circle class="f-1" cx="130.5" cy="79.4" r="2.4"/><circle class="f-1" cx="144.4" cy="103.3" r="2.4"/><circle class="f-1" cx="126.1" cy="88.6" r="2.4"/><circle class="f-1" cx="82.5" cy="123.3" r="2.4"/><circle class="f-1" cx="107" cy="125.5" r="2.4"/><circle class="f-1" cx="116.3" cy="93" r="2.4"/><circle class="f-1" cx="85.2" cy="92.4" r="2.4"/><circle class="f-1" cx="83.2" cy="128.1" r="2.4"/><circle class="f-1" cx="120.3" cy="122.9" r="2.4"/><circle class="f-1" cx="115.5" cy="-6.7" r="2.4"/><circle class="f-1" cx="128.6" cy="105" r="2.4"/><circle class="f-1" cx="85" cy="78" r="2.4"/><circle class="f-1" cx="123.9" cy="74.9" r="2.4"/><circle class="f-1" cx="136.7" cy="80.5" r="2.4"/><circle class="f-1" cx="103.5" cy="68.7" r="2.4"/><circle class="f-1" cx="121.9" cy="68.3" r="2.4"/><circle class="f-1" cx="81.9" cy="116" r="2.4"/><circle class="f-1" cx="87.7" cy="94.4" r="2.4"/><circle class="f-1" cx="110.7" cy="64.2" r="2.4"/><circle class="f-1" cx="110.6" cy="118.3" r="2.4"/><circle class="f-1" cx="127.1" cy="88.3" r="2.4"/><circle class="f-1" cx="73.5" cy="92.5" r="2.4"/><circle class="f-1" cx="122.8" cy="80.5" r="2.4"/><circle class="f-1" cx="79.2" cy="58.8" r="2.4"/><circle class="f-1" cx="98.6" cy="79" r="2.4"/><circle class="f-1" cx="127.5" cy="112.9" r="2.4"/><circle class="f-1" cx="109.4" cy="100.7" r="2.4"/><circle class="f-1" cx="114.5" cy="62.6" r="2.4"/><circle class="f-1" cx="137.1" cy="79.5" r="2.4"/><circle class="f-1" cx="157.1" cy="89.3" r="2.4"/><circle class="f-1" cx="104.3" cy="93.9" r="2.4"/><circle class="f-1" cx="77.6" cy="80" r="2.4"/><circle class="f-1" cx="121.3" cy="63.1" r="2.4"/><circle class="f-1" cx="101.8" cy="91.9" r="2.4"/><circle class="f-1" cx="144.4" cy="100.7" r="2.4"/><circle class="f-1" cx="108.9" cy="43.2" r="2.4"/><circle class="f-1" cx="119.4" cy="126.7" r="2.4"/><circle class="f-1" cx="132.1" cy="96.6" r="2.4"/><circle class="f-1" cx="123.4" cy="103.3" r="2.4"/><circle class="f-1" cx="121.9" cy="100.1" r="2.4"/><circle class="f-1" cx="109.7" cy="79.5" r="2.4"/><circle class="f-1" cx="115.4" cy="17" r="2.4"/><circle class="f-1" cx="99.3" cy="59.2" r="2.4"/><circle class="f-1" cx="83.6" cy="69.2" r="2.4"/><circle class="f-1" cx="143.3" cy="57.6" r="2.4"/><circle class="f-1" cx="42.7" cy="104.3" r="2.4"/><circle class="f-1" cx="169" cy="101.9" r="2.4"/><circle class="f-1" cx="96.9" cy="87.5" r="2.4"/><circle class="f-1" cx="118.5" cy="57.4" r="2.4"/><circle class="f-1" cx="106.3" cy="35" r="2.4"/><circle class="f-1" cx="104" cy="82.9" r="2.4"/><circle class="f-1" cx="128.3" cy="122.9" r="2.4"/><circle class="f-1" cx="116.6" cy="57.2" r="2.4"/><circle class="f-1" cx="130.5" cy="84.5" r="2.4"/><circle class="f-1" cx="150.6" cy="57.4" r="2.4"/><circle class="f-1" cx="87.3" cy="66.5" r="2.4"/><circle class="f-1" cx="105.5" cy="107.2" r="2.4"/><circle class="f-1" cx="99.6" cy="72.1" r="2.4"/><circle class="f-1" cx="75.5" cy="70.8" r="2.4"/><circle class="f-1" cx="79" cy="54" r="2.4"/><circle class="f-1" cx="97" cy="97.8" r="2.4"/><circle class="f-1" cx="98.4" cy="86.1" r="2.4"/><circle class="f-1" cx="145.1" cy="69.2" r="2.4"/><circle class="f-1" cx="140" cy="96.9" r="2.4"/><circle class="f-1" cx="114.8" cy="72.3" r="2.4"/><circle class="f-1" cx="141.6" cy="116.4" r="2.4"/><circle class="f-1" cx="134.3" cy="110.8" r="2.4"/><circle class="f-1" cx="114.8" cy="84" r="2.4"/><circle class="f-1" cx="121.6" cy="83.6" r="2.4"/><circle class="f-1" cx="130" cy="64.7" r="2.4"/><circle class="f-1" cx="93.4" cy="127.1" r="2.4"/><circle class="f-1" cx="62.4" cy="89.1" r="2.4"/><circle class="f-1" cx="120.7" cy="89.9" r="2.4"/><circle class="f-1" cx="80" cy="62.4" r="2.4"/><circle class="f-1" cx="111" cy="116.8" r="2.4"/><circle class="f-1" cx="121" cy="81.2" r="2.4"/><circle class="f-1" cx="90.3" cy="75" r="2.4"/><circle class="f-1" cx="143.6" cy="70.3" r="2.4"/><circle class="f-1" cx="98.9" cy="85.6" r="2.4"/><circle class="f-1" cx="93.3" cy="116.2" r="2.4"/><circle class="f-1" cx="72.7" cy="121.7" r="2.4"/><circle class="f-1" cx="89.5" cy="120.7" r="2.4"/><circle class="f-1" cx="124.4" cy="101.1" r="2.4"/><circle class="f-1" cx="99.8" cy="132.7" r="2.4"/><circle class="f-1" cx="96.5" cy="62.7" r="2.4"/><circle class="f-1" cx="102.8" cy="82.9" r="2.4"/><circle class="f-1" cx="100.7" cy="77.6" r="2.4"/><circle class="f-1" cx="122.4" cy="113.4" r="2.4"/><circle class="f-1" cx="102.1" cy="121.9" r="2.4"/><circle class="f-1" cx="69.4" cy="37.2" r="2.4"/><circle class="f-1" cx="117.8" cy="115.2" r="2.4"/><circle class="f-1" cx="110.7" cy="38.4" r="2.4"/><circle class="f-1" cx="111" cy="87.3" r="2.4"/><circle class="f-1" cx="67.9" cy="87.8" r="2.4"/><circle class="f-1" cx="99.7" cy="79.3" r="2.4"/><circle class="f-1" cx="69.8" cy="98.4" r="2.4"/><circle class="f-1" cx="61.9" cy="87.1" r="2.4"/><circle class="f-1" cx="139.7" cy="119.5" r="2.4"/><circle class="f-1" cx="77.8" cy="86.3" r="2.4"/><circle class="f-1" cx="80.1" cy="93.2" r="2.4"/><circle class="f-1" cx="87.9" cy="134" r="2.4"/><circle class="f-1" cx="137.1" cy="62.2" r="2.4"/><circle class="f-1" cx="113.6" cy="65.6" r="2.4"/><circle class="f-1" cx="123.4" cy="103.3" r="2.4"/><circle class="f-1" cx="124.1" cy="72.8" r="2.4"/><circle class="f-1" cx="68.7" cy="41.7" r="2.4"/><circle class="f-1" cx="73.1" cy="153.5" r="2.4"/><circle class="f-1" cx="141.5" cy="95.5" r="2.4"/><circle class="f-1" cx="113.2" cy="97.5" r="2.4"/><circle class="f-1" cx="84.8" cy="72.1" r="2.4"/><circle class="f-1" cx="89.6" cy="88.8" r="2.4"/><circle class="f-1" cx="47.5" cy="119" r="2.4"/><circle class="f-1" cx="116.2" cy="64" r="2.4"/><circle class="f-1" cx="118.9" cy="87.9" r="2.4"/><circle class="f-1" cx="99.8" cy="84.3" r="2.4"/><circle class="f-1" cx="110.4" cy="91" r="2.4"/><circle class="f-1" cx="130.6" cy="117.6" r="2.4"/><circle class="f-1" cx="87.6" cy="97.1" r="2.4"/><circle class="f-1" cx="150.4" cy="89.6" r="2.4"/><circle class="f-1" cx="97.7" cy="130.6" r="2.4"/><circle class="f-1" cx="134.5" cy="75.3" r="2.4"/><circle class="f-1" cx="96.9" cy="136.4" r="2.4"/><circle class="f-1" cx="85.9" cy="57.1" r="2.4"/><circle class="f-1" cx="62.2" cy="103.3" r="2.4"/><circle class="f-1" cx="82.8" cy="116.8" r="2.4"/><circle class="f-1" cx="84.9" cy="98.1" r="2.4"/><circle class="f-1" cx="85.5" cy="72.9" r="2.4"/><circle class="f-1" cx="95.9" cy="63.4" r="2.4"/><circle class="f-1" cx="82" cy="54.9" r="2.4"/><circle class="f-1" cx="128.3" cy="147.4" r="2.4"/><circle class="f-1" cx="130.2" cy="94.3" r="2.4"/><circle class="f-1" cx="84.4" cy="90.2" r="2.4"/><circle class="f-1" cx="59" cy="95.4" r="2.4"/><circle class="f-1" cx="169.6" cy="91.1" r="2.4"/><circle class="f-1" cx="91.1" cy="120.2" r="2.4"/><circle class="f-1" cx="86.8" cy="109.6" r="2.4"/><circle class="f-1" cx="155.5" cy="95.5" r="2.4"/><circle class="f-1" cx="126.3" cy="79.5" r="2.4"/><circle class="f-1" cx="95" cy="54.7" r="2.4"/><circle class="f-1" cx="71.6" cy="97.5" r="2.4"/><circle class="f-1" cx="133.1" cy="112.3" r="2.4"/><circle class="f-1" cx="117" cy="86.9" r="2.4"/><circle class="f-1" cx="125" cy="82.6" r="2.4"/><circle class="f-1" cx="98" cy="67.2" r="2.4"/><circle class="f-1" cx="118.8" cy="55.3" r="2.4"/><circle class="f-1" cx="76.1" cy="39.6" r="2.4"/><circle class="f-1" cx="176.5" cy="81.8" r="2.4"/><circle class="f-1" cx="142.4" cy="127" r="2.4"/><circle class="f-1" cx="98.3" cy="105.7" r="2.4"/><circle class="f-1" cx="95.1" cy="84.9" r="2.4"/></g><text x="347.5" y="184.4" class="t-i t-mid" data-bi>z</text>
+</svg>
+<p class="en">$z\sim\N(0,I)$, 150 samples.</p>
+<p class="zh">$z\sim\N(0,I)$，150 個樣本。</p></div>
+<div><svg viewBox="0 0 390 319" role="img" aria-label="The same samples mapped to a ring" data-zh-aria-label="同一批樣本被映射成圓環">
+<g transform="scale(1.7727)"><path class="ln-dim" d="M20 90H200M110 8V172"/><circle class="f-3" cx="165.8" cy="61.3" r="2.4"/><circle class="f-3" cx="171.2" cy="113.6" r="2.4"/><circle class="f-3" cx="171.1" cy="84.7" r="2.4"/><circle class="f-3" cx="67.4" cy="141.6" r="2.4"/><circle class="f-3" cx="104.4" cy="155.1" r="2.4"/><circle class="f-3" cx="163.5" cy="116" r="2.4"/><circle class="f-3" cx="47.1" cy="96.1" r="2.4"/><circle class="f-3" cx="71.1" cy="145.3" r="2.4"/><circle class="f-3" cx="129.4" cy="152.2" r="2.4"/><circle class="f-3" cx="114.4" cy="12.1" r="2.4"/><circle class="f-3" cx="158.9" cy="129.6" r="2.4"/><circle class="f-3" cx="52.5" cy="62.4" r="2.4"/><circle class="f-3" cx="152.1" cy="44.1" r="2.4"/><circle class="f-3" cx="170.2" cy="68.7" r="2.4"/><circle class="f-3" cx="91.7" cy="30.1" r="2.4"/><circle class="f-3" cx="140.4" cy="34.7" r="2.4"/><circle class="f-3" cx="61.6" cy="134.7" r="2.4"/><circle class="f-3" cx="48.5" cy="102.2" r="2.4"/><circle class="f-3" cx="111.8" cy="26.7" r="2.4"/><circle class="f-3" cx="111.3" cy="153.8" r="2.4"/><circle class="f-3" cx="171.2" cy="83.8" r="2.4"/><circle class="f-3" cx="44.6" cy="94.4" r="2.4"/><circle class="f-3" cx="159.3" cy="53.5" r="2.4"/><circle class="f-3" cx="62.9" cy="42.2" r="2.4"/><circle class="f-3" cx="65.8" cy="47.5" r="2.4"/><circle class="f-3" cx="148.8" cy="140.9" r="2.4"/><circle class="f-3" cx="106.5" cy="150.1" r="2.4"/><circle class="f-3" cx="120.3" cy="27.1" r="2.4"/><circle class="f-3" cx="169.6" cy="66.8" r="2.4"/><circle class="f-3" cx="177.7" cy="89.1" r="2.4"/><circle class="f-3" cx="60.9" cy="123.5" r="2.4"/><circle class="f-3" cx="47.9" cy="70.8" r="2.4"/><circle class="f-3" cx="134.7" cy="30.9" r="2.4"/><circle class="f-3" cx="51.7" cy="103.2" r="2.4"/><circle class="f-3" cx="172.5" cy="109.4" r="2.4"/><circle class="f-3" cx="108.4" cy="22.3" r="2.4"/><circle class="f-3" cx="126.4" cy="153.8" r="2.4"/><circle class="f-3" cx="170.1" cy="108" r="2.4"/><circle class="f-3" cx="154" cy="133.5" r="2.4"/><circle class="f-3" cx="156.7" cy="129.6" r="2.4"/><circle class="f-3" cx="108.4" cy="29.8" r="2.4"/><circle class="f-3" cx="115.4" cy="17" r="2.4"/><circle class="f-3" cx="88.8" cy="28.8" r="2.4"/><circle class="f-3" cx="59" cy="49.8" r="2.4"/><circle class="f-3" cx="158.5" cy="42.8" r="2.4"/><circle class="f-3" cx="39.3" cy="105.1" r="2.4"/><circle class="f-3" cx="179.1" cy="103.9" r="2.4"/><circle class="f-3" cx="50.3" cy="78.6" r="2.4"/><circle class="f-3" cx="126.3" cy="27.1" r="2.4"/><circle class="f-3" cx="105.3" cy="20.7" r="2.4"/><circle class="f-3" cx="71.4" cy="44.2" r="2.4"/><circle class="f-3" cx="141.9" cy="147.6" r="2.4"/><circle class="f-3" cx="122.9" cy="26.4" r="2.4"/><circle class="f-3" cx="170.3" cy="73.9" r="2.4"/><circle class="f-3" cx="163.6" cy="46.9" r="2.4"/><circle class="f-3" cx="65" cy="43.4" r="2.4"/><circle class="f-3" cx="94.5" cy="149.7" r="2.4"/><circle class="f-3" cx="78.7" cy="36.2" r="2.4"/><circle class="f-3" cx="52.2" cy="57.8" r="2.4"/><circle class="f-3" cx="65.7" cy="38.6" r="2.4"/><circle class="f-3" cx="57.6" cy="121.5" r="2.4"/><circle class="f-3" cx="52.7" cy="70.5" r="2.4"/><circle class="f-3" cx="167.2" cy="56.1" r="2.4"/><circle class="f-3" cx="172.7" cy="104.4" r="2.4"/><circle class="f-3" cx="126.3" cy="30.4" r="2.4"/><circle class="f-3" cx="161.1" cy="132.6" r="2.4"/><circle class="f-3" cx="159.1" cy="132.1" r="2.4"/><circle class="f-3" cx="147.2" cy="43.5" r="2.4"/><circle class="f-3" cx="163.2" cy="60.6" r="2.4"/><circle class="f-3" cx="150.1" cy="39.3" r="2.4"/><circle class="f-3" cx="82.8" cy="150.6" r="2.4"/><circle class="f-3" cx="42.2" cy="88.7" r="2.4"/><circle class="f-3" cx="170.2" cy="89.5" r="2.4"/><circle class="f-3" cx="61.1" cy="45" r="2.4"/><circle class="f-3" cx="112.4" cy="153.5" r="2.4"/><circle class="f-3" cx="157.5" cy="51.9" r="2.4"/><circle class="f-3" cx="59.7" cy="51.8" r="2.4"/><circle class="f-3" cx="167" cy="56.5" r="2.4"/><circle class="f-3" cx="53.8" cy="67.8" r="2.4"/><circle class="f-3" cx="75.4" cy="144.3" r="2.4"/><circle class="f-3" cx="58.1" cy="134.2" r="2.4"/><circle class="f-3" cx="73.5" cy="144.6" r="2.4"/><circle class="f-3" cx="159" cy="127.6" r="2.4"/><circle class="f-3" cx="94.5" cy="155.3" r="2.4"/><circle class="f-3" cx="81.5" cy="32.3" r="2.4"/><circle class="f-3" cx="67.2" cy="47.8" r="2.4"/><circle class="f-3" cx="73.1" cy="41.2" r="2.4"/><circle class="f-3" cx="139.7" cy="146.1" r="2.4"/><circle class="f-3" cx="94.5" cy="152.9" r="2.4"/><circle class="f-3" cx="66.2" cy="33.1" r="2.4"/><circle class="f-3" cx="128.8" cy="150.6" r="2.4"/><circle class="f-3" cx="110.9" cy="21.3" r="2.4"/><circle class="f-3" cx="131.1" cy="35.3" r="2.4"/><circle class="f-3" cx="43.4" cy="86.6" r="2.4"/><circle class="f-3" cx="67.6" cy="46" r="2.4"/><circle class="f-3" cx="44.9" cy="103.5" r="2.4"/><circle class="f-3" cx="42.1" cy="86" r="2.4"/><circle class="f-3" cx="157.3" cy="137" r="2.4"/><circle class="f-3" cx="45.7" cy="82.5" r="2.4"/><circle class="f-3" cx="46.1" cy="96.8" r="2.4"/><circle class="f-3" cx="79.4" cy="151" r="2.4"/><circle class="f-3" cx="156.1" cy="42.7" r="2.4"/><circle class="f-3" cx="119.2" cy="27.6" r="2.4"/><circle class="f-3" cx="154" cy="133.6" r="2.4"/><circle class="f-3" cx="149.6" cy="41.6" r="2.4"/><circle class="f-3" cx="63.8" cy="35.9" r="2.4"/><circle class="f-3" cx="73.2" cy="153.3" r="2.4"/><circle class="f-3" cx="173.7" cy="101.1" r="2.4"/><circle class="f-3" cx="133.2" cy="145" r="2.4"/><circle class="f-3" cx="57.5" cy="52.8" r="2.4"/><circle class="f-3" cx="47.9" cy="86.3" r="2.4"/><circle class="f-3" cx="44.4" cy="120.4" r="2.4"/><circle class="f-3" cx="124.8" cy="28.2" r="2.4"/><circle class="f-3" cx="168.3" cy="76.2" r="2.4"/><circle class="f-3" cx="57.2" cy="60.6" r="2.4"/><circle class="f-3" cx="132.2" cy="143.8" r="2.4"/><circle class="f-3" cx="149" cy="142.2" r="2.4"/><circle class="f-3" cx="50" cy="108.9" r="2.4"/><circle class="f-3" cx="176.4" cy="89.3" r="2.4"/><circle class="f-3" cx="90.6" cy="153.9" r="2.4"/><circle class="f-3" cx="164.8" cy="57.2" r="2.4"/><circle class="f-3" cx="91.6" cy="155.4" r="2.4"/><circle class="f-3" cx="70.8" cy="36.4" r="2.4"/><circle class="f-3" cx="44.2" cy="108.3" r="2.4"/><circle class="f-3" cx="63.1" cy="136.3" r="2.4"/><circle class="f-3" cx="49.6" cy="109.6" r="2.4"/><circle class="f-3" cx="57.4" cy="53.3" r="2.4"/><circle class="f-3" cx="79.8" cy="33.3" r="2.4"/><circle class="f-3" cx="68" cy="37.4" r="2.4"/><circle class="f-3" cx="131.4" cy="157.2" r="2.4"/><circle class="f-3" cx="170.9" cy="103.1" r="2.4"/><circle class="f-3" cx="46.7" cy="90.5" r="2.4"/><circle class="f-3" cx="41.8" cy="97.2" r="2.4"/><circle class="f-3" cx="180.3" cy="91.3" r="2.4"/><circle class="f-3" cx="75.3" cy="145.4" r="2.4"/><circle class="f-3" cx="60.9" cy="131.5" r="2.4"/><circle class="f-3" cx="177" cy="98.2" r="2.4"/><circle class="f-3" cx="162.1" cy="56.4" r="2.4"/><circle class="f-3" cx="84.2" cy="29.3" r="2.4"/><circle class="f-3" cx="45.1" cy="102.7" r="2.4"/><circle class="f-3" cx="156.5" cy="134.9" r="2.4"/><circle class="f-3" cx="164.7" cy="66.3" r="2.4"/><circle class="f-3" cx="165.2" cy="62.9" r="2.4"/><circle class="f-3" cx="80.6" cy="33.9" r="2.4"/><circle class="f-3" cx="126.2" cy="26.6" r="2.4"/><circle class="f-3" cx="70.7" cy="31.4" r="2.4"/><circle class="f-3" cx="181.3" cy="81.2" r="2.4"/><circle class="f-3" cx="154.9" cy="141.3" r="2.4"/><circle class="f-3" cx="73" cy="139.8" r="2.4"/><circle class="f-3" cx="52" cy="70.3" r="2.4"/></g><text x="347.5" y="184.4" class="t-i t-mid" data-bi>x</text>
+</svg>
+<p class="en">The same samples after $g(z)=z/10+z/\lVert z\rVert$.</p>
+<p class="zh">同一批樣本經過 $g(z)=z/10+z/\lVert z\rVert$ 之後。</p></div>
+</div><figcaption><span class="en">A fixed function turns the simplest distribution into a very different one. A VAE learns this function from data. (Example after Doersch, 2016.)</span><span class="zh">一個固定的函數就能把最簡單的分布變成截然不同的分布。VAE 的工作是從資料學出這個函數。（例子取自 Doersch，2016）</span></figcaption></figure>
+<h3><span class="en">Why not simply sample?</span><span class="zh">為什麼不直接取樣？</span></h3>
+<p class="en">To train the decoder, we want to raise $p(x)$ for every training image. The integral is an average over the prior, so the obvious estimate draws $n$ codes and averages:</p>
+<p class="zh">要訓練解碼器，就要提高每張訓練影像的 $p(x)$。這個積分是對先驗取平均，因此最直接的估計方式是抽取 $n$ 個編碼再平均：</p>
+<div class="eq">$$p(x)\approx\frac1n\sum_{i=1}^{n}p_\theta(x\mid z_i),\qquad z_i\sim p(z)$$</div>
+<p class="en">This Monte Carlo estimate is correct on average and useless in practice. For a given image, almost every random $z$ describes some other image, and its $p_\theta(x\mid z)$ is practically zero. The rare $z$ that fits carries the whole sum.</p>
+<p class="zh">這個 Monte Carlo 估計平均而言是正確的，實務上卻派不上用場。對某張特定影像而言，幾乎所有隨機的 $z$ 描述的都是別的影像，$p_\theta(x\mid z)$ 趨近於零。整個總和只靠極少數剛好吻合的 $z$。</p>
+<div class="demo" data-demo="vae-montecarlo">
+<p class="demo-fallback en">Interactive figure: estimates of log p(x) from prior samples and from samples of an approximate posterior. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：分別用先驗的樣本與近似後驗的樣本估計 log p(x)。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Could a more tolerant decoder help? With a larger variance $s^2$, more codes would count as a fit. But squared pixel distance is a poor judge of similarity, so tolerance lets in the wrong images first.</p>
+<p class="zh">讓解碼器寬鬆一點有用嗎？變異數 $s^2$ 較大時，會有更多編碼被視為吻合。但像素的平方距離並不擅長判斷相似程度，放寬標準時，最先放進來的反而是錯誤的影像。</p>
+<figure class="fig" id="fig-pixels"><div class="fig-row" style="--min:9.6rem">
+<div><svg viewBox="0 0 180 168" role="img" aria-label="A digit two" data-zh-aria-label="數字 2">
+<rect class="px-0" x="10" y="4" width="160" height="160"/><path class="px-1" d="M82 20h8v8h-8ZM98 20h8v8h-8ZM122 36h8v8h-8ZM50 44h8v8h-8ZM82 44h8v8h-8ZM90 44h8v8h-8ZM98 44h8v8h-8ZM74 52h8v8h-8ZM130 52h8v8h-8ZM50 60h8v8h-8ZM66 60h8v8h-8ZM130 60h8v8h-8ZM90 76h8v8h-8ZM82 84h8v8h-8ZM114 84h8v8h-8ZM74 92h8v8h-8ZM106 92h8v8h-8ZM66 100h8v8h-8ZM98 100h8v8h-8ZM58 108h8v8h-8ZM90 108h8v8h-8ZM114 116h8v8h-8ZM122 116h8v8h-8ZM130 116h8v8h-8ZM138 124h8v8h-8ZM138 132h8v8h-8ZM50 140h8v8h-8ZM58 140h8v8h-8ZM66 140h8v8h-8ZM74 140h8v8h-8ZM82 140h8v8h-8ZM98 140h8v8h-8ZM106 140h8v8h-8ZM114 140h8v8h-8ZM122 140h8v8h-8ZM130 140h8v8h-8Z"/><path class="px-2" d="M90 20h8v8h-8ZM66 28h8v8h-8ZM114 28h8v8h-8ZM58 36h8v8h-8ZM106 52h8v8h-8ZM98 68h8v8h-8ZM122 68h8v8h-8ZM82 116h8v8h-8ZM90 116h8v8h-8ZM98 116h8v8h-8ZM106 116h8v8h-8ZM50 124h8v8h-8ZM50 132h8v8h-8Z"/><path class="px-3" d="M74 28h8v8h-8ZM82 28h8v8h-8ZM90 28h8v8h-8ZM98 28h8v8h-8ZM106 28h8v8h-8ZM66 36h8v8h-8ZM74 36h8v8h-8ZM82 36h8v8h-8ZM90 36h8v8h-8ZM98 36h8v8h-8ZM106 36h8v8h-8ZM114 36h8v8h-8ZM58 44h8v8h-8ZM66 44h8v8h-8ZM74 44h8v8h-8ZM106 44h8v8h-8ZM114 44h8v8h-8ZM122 44h8v8h-8ZM50 52h8v8h-8ZM58 52h8v8h-8ZM66 52h8v8h-8ZM114 52h8v8h-8ZM122 52h8v8h-8ZM58 60h8v8h-8ZM106 60h8v8h-8ZM114 60h8v8h-8ZM122 60h8v8h-8ZM106 68h8v8h-8ZM114 68h8v8h-8ZM98 76h8v8h-8ZM106 76h8v8h-8ZM114 76h8v8h-8ZM90 84h8v8h-8ZM98 84h8v8h-8ZM106 84h8v8h-8ZM82 92h8v8h-8ZM90 92h8v8h-8ZM98 92h8v8h-8ZM74 100h8v8h-8ZM82 100h8v8h-8ZM90 100h8v8h-8ZM66 108h8v8h-8ZM74 108h8v8h-8ZM82 108h8v8h-8ZM58 116h8v8h-8ZM66 116h8v8h-8ZM74 116h8v8h-8ZM58 124h8v8h-8ZM66 124h8v8h-8ZM74 124h8v8h-8ZM82 124h8v8h-8ZM90 124h8v8h-8ZM98 124h8v8h-8ZM106 124h8v8h-8ZM114 124h8v8h-8ZM122 124h8v8h-8ZM130 124h8v8h-8ZM58 132h8v8h-8ZM66 132h8v8h-8ZM74 132h8v8h-8ZM82 132h8v8h-8ZM90 132h8v8h-8ZM98 132h8v8h-8ZM106 132h8v8h-8ZM114 132h8v8h-8ZM122 132h8v8h-8ZM130 132h8v8h-8Z"/>
+</svg>
+<p class="en"><b>(a)</b> The original $x$.</p>
+<p class="zh"><b>(a)</b> 原圖 $x$。</p></div>
+<div><svg viewBox="0 0 180 168" role="img" aria-label="The digit two with one corner erased" data-zh-aria-label="數字 2，擦掉一角">
+<rect class="px-0" x="10" y="4" width="160" height="160"/><path class="px-1" d="M82 20h8v8h-8ZM98 20h8v8h-8ZM122 36h8v8h-8ZM50 44h8v8h-8ZM82 44h8v8h-8ZM90 44h8v8h-8ZM98 44h8v8h-8ZM74 52h8v8h-8ZM130 52h8v8h-8ZM50 60h8v8h-8ZM66 60h8v8h-8ZM130 60h8v8h-8ZM90 76h8v8h-8ZM82 84h8v8h-8ZM114 84h8v8h-8ZM74 92h8v8h-8ZM106 92h8v8h-8ZM66 100h8v8h-8ZM98 100h8v8h-8ZM90 108h8v8h-8ZM114 116h8v8h-8ZM122 116h8v8h-8ZM130 116h8v8h-8ZM138 124h8v8h-8ZM138 132h8v8h-8ZM74 140h8v8h-8ZM82 140h8v8h-8ZM98 140h8v8h-8ZM106 140h8v8h-8ZM114 140h8v8h-8ZM122 140h8v8h-8ZM130 140h8v8h-8Z"/><path class="px-2" d="M90 20h8v8h-8ZM66 28h8v8h-8ZM114 28h8v8h-8ZM58 36h8v8h-8ZM106 52h8v8h-8ZM98 68h8v8h-8ZM122 68h8v8h-8ZM82 116h8v8h-8ZM90 116h8v8h-8ZM98 116h8v8h-8ZM106 116h8v8h-8Z"/><path class="px-3" d="M74 28h8v8h-8ZM82 28h8v8h-8ZM90 28h8v8h-8ZM98 28h8v8h-8ZM106 28h8v8h-8ZM66 36h8v8h-8ZM74 36h8v8h-8ZM82 36h8v8h-8ZM90 36h8v8h-8ZM98 36h8v8h-8ZM106 36h8v8h-8ZM114 36h8v8h-8ZM58 44h8v8h-8ZM66 44h8v8h-8ZM74 44h8v8h-8ZM106 44h8v8h-8ZM114 44h8v8h-8ZM122 44h8v8h-8ZM50 52h8v8h-8ZM58 52h8v8h-8ZM66 52h8v8h-8ZM114 52h8v8h-8ZM122 52h8v8h-8ZM58 60h8v8h-8ZM106 60h8v8h-8ZM114 60h8v8h-8ZM122 60h8v8h-8ZM106 68h8v8h-8ZM114 68h8v8h-8ZM98 76h8v8h-8ZM106 76h8v8h-8ZM114 76h8v8h-8ZM90 84h8v8h-8ZM98 84h8v8h-8ZM106 84h8v8h-8ZM82 92h8v8h-8ZM90 92h8v8h-8ZM98 92h8v8h-8ZM74 100h8v8h-8ZM82 100h8v8h-8ZM90 100h8v8h-8ZM74 108h8v8h-8ZM82 108h8v8h-8ZM74 116h8v8h-8ZM74 124h8v8h-8ZM82 124h8v8h-8ZM90 124h8v8h-8ZM98 124h8v8h-8ZM106 124h8v8h-8ZM114 124h8v8h-8ZM122 124h8v8h-8ZM130 124h8v8h-8ZM74 132h8v8h-8ZM82 132h8v8h-8ZM90 132h8v8h-8ZM98 132h8v8h-8ZM106 132h8v8h-8ZM114 132h8v8h-8ZM122 132h8v8h-8ZM130 132h8v8h-8Z"/>
+</svg>
+<p class="en"><b>(b)</b> One part erased. Squared distance to (a): 8.3.</p>
+<p class="zh"><b>(b)</b> 擦掉一部分。與 (a) 的平方距離：8.3。</p></div>
+<div><svg viewBox="0 0 180 168" role="img" aria-label="The digit two moved by one pixel" data-zh-aria-label="數字 2，平移一個像素">
+<rect class="px-0" x="10" y="4" width="160" height="160"/><path class="px-1" d="M90 28h8v8h-8ZM106 28h8v8h-8ZM130 44h8v8h-8ZM58 52h8v8h-8ZM90 52h8v8h-8ZM98 52h8v8h-8ZM106 52h8v8h-8ZM82 60h8v8h-8ZM138 60h8v8h-8ZM58 68h8v8h-8ZM74 68h8v8h-8ZM138 68h8v8h-8ZM98 84h8v8h-8ZM90 92h8v8h-8ZM122 92h8v8h-8ZM82 100h8v8h-8ZM114 100h8v8h-8ZM74 108h8v8h-8ZM106 108h8v8h-8ZM66 116h8v8h-8ZM98 116h8v8h-8ZM122 124h8v8h-8ZM130 124h8v8h-8ZM138 124h8v8h-8ZM146 132h8v8h-8ZM146 140h8v8h-8ZM58 148h8v8h-8ZM66 148h8v8h-8ZM74 148h8v8h-8ZM82 148h8v8h-8ZM90 148h8v8h-8ZM106 148h8v8h-8ZM114 148h8v8h-8ZM122 148h8v8h-8ZM130 148h8v8h-8ZM138 148h8v8h-8Z"/><path class="px-2" d="M98 28h8v8h-8ZM74 36h8v8h-8ZM122 36h8v8h-8ZM66 44h8v8h-8ZM114 60h8v8h-8ZM106 76h8v8h-8ZM130 76h8v8h-8ZM90 124h8v8h-8ZM98 124h8v8h-8ZM106 124h8v8h-8ZM114 124h8v8h-8ZM58 132h8v8h-8ZM58 140h8v8h-8Z"/><path class="px-3" d="M82 36h8v8h-8ZM90 36h8v8h-8ZM98 36h8v8h-8ZM106 36h8v8h-8ZM114 36h8v8h-8ZM74 44h8v8h-8ZM82 44h8v8h-8ZM90 44h8v8h-8ZM98 44h8v8h-8ZM106 44h8v8h-8ZM114 44h8v8h-8ZM122 44h8v8h-8ZM66 52h8v8h-8ZM74 52h8v8h-8ZM82 52h8v8h-8ZM114 52h8v8h-8ZM122 52h8v8h-8ZM130 52h8v8h-8ZM58 60h8v8h-8ZM66 60h8v8h-8ZM74 60h8v8h-8ZM122 60h8v8h-8ZM130 60h8v8h-8ZM66 68h8v8h-8ZM114 68h8v8h-8ZM122 68h8v8h-8ZM130 68h8v8h-8ZM114 76h8v8h-8ZM122 76h8v8h-8ZM106 84h8v8h-8ZM114 84h8v8h-8ZM122 84h8v8h-8ZM98 92h8v8h-8ZM106 92h8v8h-8ZM114 92h8v8h-8ZM90 100h8v8h-8ZM98 100h8v8h-8ZM106 100h8v8h-8ZM82 108h8v8h-8ZM90 108h8v8h-8ZM98 108h8v8h-8ZM74 116h8v8h-8ZM82 116h8v8h-8ZM90 116h8v8h-8ZM66 124h8v8h-8ZM74 124h8v8h-8ZM82 124h8v8h-8ZM66 132h8v8h-8ZM74 132h8v8h-8ZM82 132h8v8h-8ZM90 132h8v8h-8ZM98 132h8v8h-8ZM106 132h8v8h-8ZM114 132h8v8h-8ZM122 132h8v8h-8ZM130 132h8v8h-8ZM138 132h8v8h-8ZM66 140h8v8h-8ZM74 140h8v8h-8ZM82 140h8v8h-8ZM90 140h8v8h-8ZM98 140h8v8h-8ZM106 140h8v8h-8ZM114 140h8v8h-8ZM122 140h8v8h-8ZM130 140h8v8h-8ZM138 140h8v8h-8Z"/>
+</svg>
+<p class="en"><b>(c)</b> Moved by one pixel right and down. Squared distance to (a): 48.2.</p>
+<p class="zh"><b>(c)</b> 往右、往下各移一個像素。與 (a) 的平方距離：48.2。</p></div>
+</div><figcaption><span class="en">Pixel distance ranks (b) as the better match, although (c) is still a perfect 2. Grey levels run from 0 to 1.</span><span class="zh">像素距離認為 (b) 比較像，但 (c) 仍是完整的 2。灰階範圍為 0 到 1。</span></figcaption></figure>
+<p class="en">To reject the damaged digit (b), $s$ must be so small that the good digit (c) is rejected as well. With such a strict decoder, only a tiny region of codes explains $x$, and the number of samples needed becomes enormous. The demo shows the way out: draw $z$ from a distribution $q(z\mid x)$ that concentrates on codes likely to have produced this $x$. That is the job of the encoder.</p>
+<p class="zh">要排除損壞的數字 (b)，$s$ 就必須小到連良好的數字 (c) 也被排除。解碼器如此嚴格時，只有極小一塊區域的編碼能解釋 $x$，所需的樣本數便非常龐大。互動圖已經顯示了出路：從集中在「可能產生這個 $x$ 的編碼」的分布 $q(z\mid x)$ 抽取 $z$。這就是編碼器的工作。</p>
+</section>
+
+<section id="elbo" data-slides="59-63">
+<h2><span class="en">Variational inference and the ELBO</span><span class="zh">變分推論與 ELBO</span></h2>
+<p class="en">Which codes are likely to have produced $x$? Bayes’ rule answers with the <b>posterior</b> $p(z\mid x)=p(x\mid z)\,p(z)/p(x)$. But its denominator is the very integral we cannot compute. Variational inference replaces the calculation by a search: choose a family of simple distributions $q_\phi$ and find the member closest to the posterior.</p>
+<p class="zh">哪些編碼可能產生 $x$？Bayes 定理的答案是<b>後驗</b>（posterior）$p(z\mid x)=p(x\mid z)\,p(z)/p(x)$。但它的分母正是我們算不出來的那個積分。變分推論把計算改成搜尋：選定一族簡單的分布 $q_\phi$，從中找出最接近後驗的一個。</p>
+<div class="eq">$$\phi^*=\argmin_\phi\;\KL\bigl(q_\phi(z\mid x)\,\Vert\,p(z\mid x)\bigr)$$</div>
+<p class="en">Inference has become optimisation. The target still contains the unknown posterior, so one more step is needed.</p>
+<p class="zh">推論變成了最佳化。不過目標中仍含有未知的後驗，所以還需要一個步驟。</p>
+<div class="derive">
+<h4><span class="en">Derivation</span><span class="zh">推導</span></h4>
+<p class="en">Start from the definition of the divergence and insert Bayes’ rule. All expectations are over $z\sim q_\phi(z\mid x)$.</p>
+<p class="zh">從散度的定義出發，代入 Bayes 定理。所有期望值都是對 $z\sim q_\phi(z\mid x)$ 計算。</p>
+<div class="eq">$$\begin{aligned}\KL\bigl(q_\phi(z\mid x)\Vert p(z\mid x)\bigr)&amp;=\E_q\bigl[\log q_\phi(z\mid x)-\log p(z\mid x)\bigr]\\&amp;=\E_q\bigl[\log q_\phi(z\mid x)-\log p_\theta(x\mid z)-\log p(z)\bigr]+\log p(x)\end{aligned}$$</div>
+<p class="en">The term $\log p(x)$ leaves the expectation because it does not depend on $z$. The first and third terms form another KL divergence. Rearranging gives</p>
+<p class="zh">$\log p(x)$ 與 $z$ 無關，因此可以移到期望值外面。第一項與第三項合起來是另一個 KL 散度。移項後得到</p>
+<div class="eq">$$\boxed{\begin{aligned}&amp;\log p(x)-\KL\bigl(q_\phi(z\mid x)\Vert p(z\mid x)\bigr)\\&amp;\quad=\E_q\bigl[\log p_\theta(x\mid z)\bigr]-\KL\bigl(q_\phi(z\mid x)\Vert p(z)\bigr)\end{aligned}}$$</div>
+</div>
+<p class="en">Read the result from both sides. On the left stands what we want: a high probability of the data, minus an error for an imperfect $q$. On the right stands what we can compute: every part uses the encoder, the decoder and the prior, and none uses the true posterior.</p>
+<p class="zh">從兩邊來解讀這個結果。左邊是我們想要的：資料的機率要高，再減去 $q$ 不夠完美所造成的誤差。右邊是我們算得出來的：每個部分都只用到編碼器、解碼器與先驗，完全沒有用到真正的後驗。</p>
+<p class="en">The right-hand side is called the <b>evidence lower bound</b>, or ELBO, because a KL divergence is never negative:</p>
+<p class="zh">右邊稱為<b>證據下界</b>（evidence lower bound, ELBO），因為 KL 散度永遠不為負：</p>
+<div class="eq">$$\mathrm{ELBO}(\theta,\phi;x)=\E_q\bigl[\log p(x,z)\bigr]-\E_q\bigl[\log q_\phi(z\mid x)\bigr]\;\le\;\log p(x)$$</div>
+<p class="en">It is exactly the negative of the loss $\ell_i$ from the network view. Maximising the ELBO over $\phi$ closes the gap to $\log p(x)$, and maximising it over $\theta$ pushes the bound up. When the gap is small, the likelihood must rise with it.</p>
+<p class="zh">它正好是網路觀點中損失 $\ell_i$ 的相反數。對 $\phi$ 最大化 ELBO 會縮小與 $\log p(x)$ 的缺口，對 $\theta$ 最大化則會把下界往上推；缺口很小時，概似也必須跟著上升。</p>
+<div class="demo" data-demo="vae-elbo">
+<p class="demo-fallback en">Interactive figure: for a linear Gaussian model, log p(x) is split into the ELBO and the gap between q and the true posterior. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在線性高斯模型中，把 log p(x) 拆成 ELBO，以及 q 與真正後驗之間的缺口。需要啟用 JavaScript。</p>
+</div>
+<div class="note">
+<h4><span class="en">One encoder for all images</span><span class="zh">所有影像共用一個編碼器</span></h4>
+<p class="en">Classical variational inference runs a separate search for each $x$. A VAE trains one network that maps any $x$ to its $q$, so a new image costs a single forward pass. This is called amortised inference. Its approximation is limited in two ways: the network may not find the best $q$, and a Gaussian with independent components may not be able to match the true posterior.</p>
+<p class="zh">傳統的變分推論對每個 $x$ 各做一次搜尋。VAE 則訓練一個網路，把任何 $x$ 對應到它的 $q$，因此新影像只需一次前向計算。這稱為攤銷推論（amortised inference）。它的近似受到兩種限制：網路可能找不到最好的 $q$，而各分量獨立的高斯分布也可能無法符合真正的後驗。</p>
+</div>
+</section>
+
+<section id="gaussian-kl" data-slides="64-66">
+<h2><span class="en">The KL term in closed form</span><span class="zh">KL 項的封閉形式</span></h2>
+<p class="en">The reconstruction term is estimated with a sample. The KL term needs none: between Gaussians it can be calculated exactly. For one latent variable with $q=\N(\mu,\sigma^2)$ and prior $\N(0,1)$,</p>
+<p class="zh">重建項要靠取樣估計，KL 項則不需要：高斯分布之間的 KL 可以精確算出。對一個潛在變數，$q=\N(\mu,\sigma^2)$，先驗為 $\N(0,1)$，則</p>
+<div class="eq">$$\begin{aligned}\KL\bigl(\N(\mu,\sigma^2)\Vert\N(0,1)\bigr)&amp;=\int q(z)\,\log\frac{\frac{1}{\sqrt{2\pi\sigma^2}}e^{-(z-\mu)^2/2\sigma^2}}{\frac{1}{\sqrt{2\pi}}e^{-z^2/2}}\,dz\\&amp;=\int q(z)\,\log\left(\frac1\sigma\exp\Bigl[\frac{z^2}{2}-\frac{(z-\mu)^2}{2\sigma^2}\Bigr]\right)dz\\&amp;=\frac12\,\E_q\left[-\log\sigma^2+z^2-\frac{(z-\mu)^2}{\sigma^2}\right]\end{aligned}$$</div>
+<p class="en">Three averages remain. The first term is constant. The second is $\E_q[z^2]=\mu^2+\sigma^2$, because the mean of a square is the squared mean plus the variance. The third is the variance divided by itself, which is 1.</p>
+<p class="zh">剩下三個平均值。第一項是常數。第二項是 $\E_q[z^2]=\mu^2+\sigma^2$，因為平方的平均等於平均的平方加上變異數。第三項是變異數除以自己，等於 1。</p>
+<div class="eq">$$\boxed{\;\KL\bigl(\N(\mu,\sigma^2)\Vert\N(0,1)\bigr)=\tfrac12\bigl(\mu^2+\sigma^2-\log\sigma^2-1\bigr)\;}$$</div>
+<p class="en">The formula can be read directly. The part $\mu^2$ pulls means to 0. The part $\sigma^2-\log\sigma^2-1$ is zero at $\sigma=1$ and positive elsewhere, so it keeps clouds from shrinking to points. For $J$ independent latent variables, the terms are added.</p>
+<p class="zh">公式的意義一目了然。$\mu^2$ 把平均值拉向 0。$\sigma^2-\log\sigma^2-1$ 在 $\sigma=1$ 時為零，其他地方都是正的，因此能防止雲縮成一點。若有 $J$ 個獨立的潛在變數，把各項相加即可。</p>
+<p class="en">For two general Gaussians in $k$ dimensions, the same calculation gives</p>
+<p class="zh">對 $k$ 維空間中兩個一般的高斯分布，用同樣的方法可得</p>
+<div class="eq">$$\KL\bigl(\N(\mu_0,\Sigma_0)\Vert\N(\mu_1,\Sigma_1)\bigr)=\tfrac12\Bigl(\tr(\Sigma_1^{-1}\Sigma_0)+(\mu_1-\mu_0)\T\Sigma_1^{-1}(\mu_1-\mu_0)-k+\log\frac{\det\Sigma_1}{\det\Sigma_0}\Bigr)$$</div>
+<p class="en">Set $\mu_1=0$, $\Sigma_1=I$ and $\Sigma_0=\operatorname{diag}(\sigma^2)$ to recover the sum over latent variables.</p>
+<p class="zh">令 $\mu_1=0$、$\Sigma_1=I$、$\Sigma_0=\operatorname{diag}(\sigma^2)$，就回到對潛在變數求和的形式。</p>
+</section>
+
+<section id="generate" data-slides="67-69">
+<h2><span class="en">Training, and then sampling</span><span class="zh">訓練，然後取樣</span></h2>
+<p class="en">So far we looked at one example. Training averages over the data set $\mathcal D$:</p>
+<p class="zh">到目前為止只看一筆資料。訓練時則對整個資料集 $\mathcal D$ 取平均：</p>
+<div class="eq">$$\max_{\theta,\phi}\;\E_{x\sim\mathcal D}\Bigl[\E_{\varepsilon\sim\N(0,I)}\bigl[\log p_\theta\bigl(x\mid z=\mu_\phi(x)+\sigma_\phi(x)\odot\varepsilon\bigr)\bigr]-\KL\bigl(q_\phi(z\mid x)\Vert\N(0,I)\bigr)\Bigr]$$</div>
+<p class="en">Thanks to the reparameterisation, neither expectation depends on the parameters, so the gradient can move inside. Each step uses a batch of examples and one draw of $\varepsilon$ for each.</p>
+<p class="zh">經過重參數化，兩個期望值所依據的分布都與參數無關，因此梯度可以移到裡面。每一步使用一批資料，並為每筆資料抽取一次 $\varepsilon$。</p>
+<ol class="algo">
+<li><span class="en"><b>Train.</b> Encode a batch, compute $z=\mu+\sigma\odot\varepsilon$, decode, add both loss terms, update $\theta$ and $\phi$.</span><span class="zh"><b>訓練。</b>將一批資料編碼，計算 $z=\mu+\sigma\odot\varepsilon$ 並解碼，把兩個損失項相加，更新 $\theta$ 與 $\phi$。</span></li>
+<li><span class="en"><b>Generate.</b> Throw the encoder away. Draw $z\sim\N(0,I)$ and decode it.</span><span class="zh"><b>生成。</b>拿掉編碼器。抽取 $z\sim\N(0,I)$ 並解碼。</span></li>
+<li><span class="en"><b>Reconstruct.</b> Encode $x$ and decode the mean $\mu(x)$. This is a different task from generation, and a model can be good at one and poor at the other.</span><span class="zh"><b>重建。</b>將 $x$ 編碼，再對平均值 $\mu(x)$ 解碼。這與生成是不同的任務，模型可能擅長其中一項而不擅長另一項。</span></li>
+</ol>
+<h3><span class="en">May we really sample from the prior?</span><span class="zh">真的可以從先驗取樣嗎？</span></h3>
+<p class="en">During training the decoder sees codes from $q_\phi(z\mid x)$, which is not $\N(0,I)$. Why should it accept codes from the prior? The KL term pulls each single $q_\phi(z\mid x)$ towards the prior, but it must not succeed completely: if every $q_\phi(z\mid x)$ were equal to $\N(0,I)$, the code would tell nothing about $x$. What has to match the prior is the mixture of all clouds, the <b>aggregate posterior</b>:</p>
+<p class="zh">訓練時，解碼器看到的編碼來自 $q_\phi(z\mid x)$，而不是 $\N(0,I)$。它為什麼能接受來自先驗的編碼？KL 項把每一個 $q_\phi(z\mid x)$ 都拉向先驗，但不能完全成功：如果每個 $q_\phi(z\mid x)$ 都等於 $\N(0,I)$，編碼就不含任何關於 $x$ 的資訊。真正必須符合先驗的，是所有雲混合起來的分布，稱為<b>聚合後驗</b>（aggregate posterior）：</p>
+<div class="eq">$$q_\phi(z)=\E_{x\sim\mathcal D}\bigl[q_\phi(z\mid x)\bigr]$$</div>
+<div class="eq">$$\E_x\bigl[\KL(q_\phi(z\mid x)\Vert p(z))\bigr]=\underbrace{I_q(x;z)}_{\ge0}+\KL\bigl(q_\phi(z)\Vert p(z)\bigr)$$</div>
+<p class="en">The average KL term splits into two parts. The second is the mismatch between the mixture and the prior, which we want to be small. The first is the information the code carries about $x$, which the reconstruction term defends.</p>
+<p class="zh">平均的 KL 項可以拆成兩部分。第二部分是混合分布與先驗的差距，我們希望它很小。第一部分是編碼所攜帶關於 $x$ 的資訊，由重建項負責保住。</p>
+<p class="en">The next figure trains a real, very small VAE in your browser: two inputs, 16 hidden units, two latent variables, 198 parameters. It is a toy, but nothing in it is simulated.</p>
+<p class="zh">下面的互動圖會在瀏覽器中實際訓練一個很小的 VAE：兩個輸入、16 個隱藏單元、兩個潛在變數，共 198 個參數。它是玩具模型，但其中沒有任何模擬或造假的部分。</p>
+<div class="demo" data-demo="vae-tiny">
+<p class="demo-fallback en">Interactive figure: a tiny autoencoder and a tiny VAE are trained on points in the plane; random codes are decoded and compared with the data. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在平面上的點訓練小型自編碼器與小型 VAE，並把隨機編碼解碼後與資料比較。需要啟用 JavaScript。</p>
+</div>
+<p class="en">On the ring data, about 56% of the decoded random codes of the plain autoencoder land far from the data (more than 0.2 from every data point), against about 16% for the VAE with $\beta=1$. The factor $\beta$ multiplies the KL term and is discussed in the next section. The percentages belong to one random start of the training. Over 20 different starts, the autoencoder gave between 54% and 82% and the VAE between 14% and 23%, so the exact values change but the order does not. Each cloud of that VAE is narrow, with a standard deviation near 0.2, yet the mean of $z_j^2$ over all clouds together is about 1.1 in each latent dimension, near the value 1 of the prior. The samples that still miss the data show that the match is not perfect. Some must miss: encoder and decoder are continuous, so the ring of data becomes a closed loop of codes, and the codes inside that loop cannot all be decoded onto the ring without a jump. Some of them lead to the empty centre.</p>
+<p class="zh">在圓環資料上，一般自編碼器把隨機編碼解碼後，約有 56% 落在遠離資料的地方（與每個資料點的距離都超過 0.2），$\beta=1$ 的 VAE 則約為 16%。係數 $\beta$ 乘在 KL 項上，下一節再討論。這些百分比只對應訓練的某一個隨機起點。換用 20 個不同的起點時，自編碼器介於 54% 與 82% 之間，VAE 介於 14% 與 23% 之間；確切數值會變，但兩者的高低順序不變。這個 VAE 的每團雲都很窄，標準差約 0.2，但所有雲合起來之後，每個潛在維度的 $z_j^2$ 平均約為 1.1，接近先驗的 1。仍然偏離資料的樣本表示兩者並未完全吻合，而且這無法完全避免：編碼器與解碼器都是連續的，圓環上的資料會變成一圈封閉的編碼，圈內的編碼不可能全都解碼到圓環上而不發生跳躍，因此必定有些會對應到圓環中央的空白處。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"></th><th scope="col"><span class="en">Autoencoder</span><span class="zh">自編碼器</span></th><th scope="col" data-bi>VAE</th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Code of one input</span><span class="zh">一個輸入的編碼</span></th><td><span class="en">A point, $z=f(x)$, the same each time</span><span class="zh">一個點 $z=f(x)$，每次都相同</span></td><td><span class="en">A distribution $q_\phi(z\mid x)$</span><span class="zh">一個分布 $q_\phi(z\mid x)$</span></td></tr>
+<tr><th scope="row"><span class="en">Represents</span><span class="zh">表示的對象</span></th><td><span class="en">Features</span><span class="zh">特徵</span></td><td><span class="en">A distribution over features</span><span class="zh">特徵的分布</span></td></tr>
+<tr><th scope="row"><span class="en">Loss</span><span class="zh">損失</span></th><td><span class="en">Reconstruction</span><span class="zh">重建</span></td><td><span class="en">Reconstruction and KL to the prior</span><span class="zh">重建，以及與先驗的 KL</span></td></tr>
+<tr><th scope="row"><span class="en">New samples</span><span class="zh">產生新樣本</span></th><td><span class="en">No defined way</span><span class="zh">沒有明確的方法</span></td><td><span class="en">Decode $z\sim\N(0,I)$</span><span class="zh">將 $z\sim\N(0,I)$ 解碼</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="limits" data-slides="70">
+<h2><span class="en">Where VAEs struggle</span><span class="zh">VAE 的困難</span></h2>
+<h3><span class="en">Blurred images</span><span class="zh">影像模糊</span></h3>
+<p class="en">Samples and reconstructions of a basic VAE look soft. The cause is the combination of a noisy code with a squared error. Neighbouring clouds overlap, so one $z$ has to serve several images, and the output with the least expected squared error is their average.</p>
+<p class="zh">基本 VAE 的樣本與重建結果看起來都偏柔和。原因在於帶有雜訊的編碼與平方誤差的組合：相鄰的雲互相重疊，同一個 $z$ 必須對應好幾張影像，而期望平方誤差最小的輸出就是它們的平均。</p>
+<figure class="fig" id="fig-blur"><div class="fig-row" style="--min:14rem">
+<div><svg viewBox="0 0 220 164" role="img" aria-label="Seven sharp edges at different positions" data-zh-aria-label="七條位置不同的清晰邊緣">
+<path class="ln-1 thin" d="M20 120H86V40H200"/><path class="ln-1 thin" d="M20 120H96V40H200"/><path class="ln-1 thin" d="M20 120H104V40H200"/><path class="ln-1 thin" d="M20 120H110V40H200"/><path class="ln-1 thin" d="M20 120H116V40H200"/><path class="ln-1 thin" d="M20 120H124V40H200"/><path class="ln-1 thin" d="M20 120H134V40H200"/><rect class="px-0" x="20" y="138" width="4.2" height="18"/><rect class="px-0" x="24" y="138" width="4.2" height="18"/><rect class="px-0" x="28" y="138" width="4.2" height="18"/><rect class="px-0" x="32" y="138" width="4.2" height="18"/><rect class="px-0" x="36" y="138" width="4.2" height="18"/><rect class="px-0" x="40" y="138" width="4.2" height="18"/><rect class="px-0" x="44" y="138" width="4.2" height="18"/><rect class="px-0" x="48" y="138" width="4.2" height="18"/><rect class="px-0" x="52" y="138" width="4.2" height="18"/><rect class="px-0" x="56" y="138" width="4.2" height="18"/><rect class="px-0" x="60" y="138" width="4.2" height="18"/><rect class="px-0" x="64" y="138" width="4.2" height="18"/><rect class="px-0" x="68" y="138" width="4.2" height="18"/><rect class="px-0" x="72" y="138" width="4.2" height="18"/><rect class="px-0" x="76" y="138" width="4.2" height="18"/><rect class="px-0" x="80" y="138" width="4.2" height="18"/><rect class="px-0" x="84" y="138" width="4.2" height="18"/><rect class="px-0" x="88" y="138" width="4.2" height="18"/><rect class="px-0" x="92" y="138" width="4.2" height="18"/><rect class="px-0" x="96" y="138" width="4.2" height="18"/><rect class="px-0" x="100" y="138" width="4.2" height="18"/><rect class="px-0" x="104" y="138" width="4.2" height="18"/><rect class="px-3" x="108" y="138" width="4.2" height="18"/><rect class="px-3" x="112" y="138" width="4.2" height="18"/><rect class="px-3" x="116" y="138" width="4.2" height="18"/><rect class="px-3" x="120" y="138" width="4.2" height="18"/><rect class="px-3" x="124" y="138" width="4.2" height="18"/><rect class="px-3" x="128" y="138" width="4.2" height="18"/><rect class="px-3" x="132" y="138" width="4.2" height="18"/><rect class="px-3" x="136" y="138" width="4.2" height="18"/><rect class="px-3" x="140" y="138" width="4.2" height="18"/><rect class="px-3" x="144" y="138" width="4.2" height="18"/><rect class="px-3" x="148" y="138" width="4.2" height="18"/><rect class="px-3" x="152" y="138" width="4.2" height="18"/><rect class="px-3" x="156" y="138" width="4.2" height="18"/><rect class="px-3" x="160" y="138" width="4.2" height="18"/><rect class="px-3" x="164" y="138" width="4.2" height="18"/><rect class="px-3" x="168" y="138" width="4.2" height="18"/><rect class="px-3" x="172" y="138" width="4.2" height="18"/><rect class="px-3" x="176" y="138" width="4.2" height="18"/><rect class="px-3" x="180" y="138" width="4.2" height="18"/><rect class="px-3" x="184" y="138" width="4.2" height="18"/><rect class="px-3" x="188" y="138" width="4.2" height="18"/><rect class="px-3" x="192" y="138" width="4.2" height="18"/><rect class="px-3" x="196" y="138" width="4.2" height="18"/>
+</svg>
+<p class="en"><b>Seven plausible images.</b> Each has one sharp edge, at slightly different places. The strip shows the middle one.</p>
+<p class="zh"><b>七張合理的影像。</b>每張都有一條清晰的邊緣，位置略有不同。下方灰階條是中間那一張。</p></div>
+<div><svg viewBox="0 0 220 164" role="img" aria-label="Their mean is a slow ramp" data-zh-aria-label="它們的平均是緩慢的斜坡">
+<path class="ln-2 thick" d="M20 120L22 120L24 120L26 120L28 120L30 120L32 120L34 120L36 120L38 120L40 120L42 120L44 120L46 120L48 120L50 120L52 120L54 120L56 120L58 120L60 120L62 120L64 120L66 120L68 120L70 120L72 120L74 120L76 120L78 120L80 120L82 120L84 120L86 108.6L88 108.6L90 108.6L92 108.6L94 108.6L96 97.1L98 97.1L100 97.1L102 97.1L104 85.7L106 85.7L108 85.7L110 74.3L112 74.3L114 74.3L116 62.9L118 62.9L120 62.9L122 62.9L124 51.4L126 51.4L128 51.4L130 51.4L132 51.4L134 40L136 40L138 40L140 40L142 40L144 40L146 40L148 40L150 40L152 40L154 40L156 40L158 40L160 40L162 40L164 40L166 40L168 40L170 40L172 40L174 40L176 40L178 40L180 40L182 40L184 40L186 40L188 40L190 40L192 40L194 40L196 40L198 40L200 40"/><rect class="px-0" x="20" y="138" width="4.2" height="18"/><rect class="px-0" x="24" y="138" width="4.2" height="18"/><rect class="px-0" x="28" y="138" width="4.2" height="18"/><rect class="px-0" x="32" y="138" width="4.2" height="18"/><rect class="px-0" x="36" y="138" width="4.2" height="18"/><rect class="px-0" x="40" y="138" width="4.2" height="18"/><rect class="px-0" x="44" y="138" width="4.2" height="18"/><rect class="px-0" x="48" y="138" width="4.2" height="18"/><rect class="px-0" x="52" y="138" width="4.2" height="18"/><rect class="px-0" x="56" y="138" width="4.2" height="18"/><rect class="px-0" x="60" y="138" width="4.2" height="18"/><rect class="px-0" x="64" y="138" width="4.2" height="18"/><rect class="px-0" x="68" y="138" width="4.2" height="18"/><rect class="px-0" x="72" y="138" width="4.2" height="18"/><rect class="px-0" x="76" y="138" width="4.2" height="18"/><rect class="px-0" x="80" y="138" width="4.2" height="18"/><rect class="px-0" x="84" y="138" width="4.2" height="18"/><rect class="px-0" x="88" y="138" width="4.2" height="18"/><rect class="px-0" x="92" y="138" width="4.2" height="18"/><rect class="px-1" x="96" y="138" width="4.2" height="18"/><rect class="px-1" x="100" y="138" width="4.2" height="18"/><rect class="px-1" x="104" y="138" width="4.2" height="18"/><rect class="px-2" x="108" y="138" width="4.2" height="18"/><rect class="px-2" x="112" y="138" width="4.2" height="18"/><rect class="px-2" x="116" y="138" width="4.2" height="18"/><rect class="px-2" x="120" y="138" width="4.2" height="18"/><rect class="px-3" x="124" y="138" width="4.2" height="18"/><rect class="px-3" x="128" y="138" width="4.2" height="18"/><rect class="px-3" x="132" y="138" width="4.2" height="18"/><rect class="px-3" x="136" y="138" width="4.2" height="18"/><rect class="px-3" x="140" y="138" width="4.2" height="18"/><rect class="px-3" x="144" y="138" width="4.2" height="18"/><rect class="px-3" x="148" y="138" width="4.2" height="18"/><rect class="px-3" x="152" y="138" width="4.2" height="18"/><rect class="px-3" x="156" y="138" width="4.2" height="18"/><rect class="px-3" x="160" y="138" width="4.2" height="18"/><rect class="px-3" x="164" y="138" width="4.2" height="18"/><rect class="px-3" x="168" y="138" width="4.2" height="18"/><rect class="px-3" x="172" y="138" width="4.2" height="18"/><rect class="px-3" x="176" y="138" width="4.2" height="18"/><rect class="px-3" x="180" y="138" width="4.2" height="18"/><rect class="px-3" x="184" y="138" width="4.2" height="18"/><rect class="px-3" x="188" y="138" width="4.2" height="18"/><rect class="px-3" x="192" y="138" width="4.2" height="18"/><rect class="px-3" x="196" y="138" width="4.2" height="18"/>
+</svg>
+<p class="en"><b>Their mean.</b> It has the smallest expected squared error, and it is blurred.</p>
+<p class="zh"><b>它們的平均。</b>期望平方誤差最小，但卻是模糊的。</p></div>
+</div><figcaption><span class="en">Squared error rewards the average of all plausible answers. An average of sharp images is not sharp.</span><span class="zh">平方誤差偏好所有合理答案的平均，而清晰影像的平均並不清晰。</span></figcaption></figure>
+<p class="en">Sharper results need a different judge or a different decoder: a perceptual loss, a discriminator as in <a href="04-gan-principles.html">GANs</a>, or a <a href="06-diffusion-models.html">diffusion model</a> that works in the latent space of an autoencoder. In that last role, autoencoders are part of many current image generators.</p>
+<p class="zh">要得到更清晰的結果，就要換一種評判方式或換一種解碼器：例如感知損失、<a href="04-gan-principles.html">GAN</a> 的判別器，或是在自編碼器的潛在空間中運作的<a href="06-diffusion-models.html">擴散模型</a>。最後這種用法，使自編碼器成為許多現今影像生成系統的一部分。</p>
+<h3><span class="en">Balancing two terms</span><span class="zh">兩個項目的平衡</span></h3>
+<p class="en">The $\beta$-VAE (Higgins and others, 2017) makes the balance explicit:</p>
+<p class="zh">$\beta$-VAE（Higgins 等人，2017）把這種平衡明確寫出來：</p>
+<div class="eq">$$\mathcal L_\beta=-\,\E_q\bigl[\log p_\theta(x\mid z)\bigr]+\beta\,\KL\bigl(q_\phi(z\mid x)\Vert p(z)\bigr)$$</div>
+<p class="en">With $\beta=1$ this is the negative ELBO. With a Gaussian decoder of variance $s^2$, only the product $\beta s^2$ matters for the optimum, so choosing $\beta$ and choosing $s^2$ are the same decision. A small product favours reconstruction and leaves gaps between the codes. A large product gives a smooth latent space with little information in it.</p>
+<p class="zh">$\beta=1$ 時就是 ELBO 的相反數。解碼器是變異數為 $s^2$ 的高斯分布時，最佳解只取決於乘積 $\beta s^2$，因此選擇 $\beta$ 與選擇 $s^2$ 是同一個決定。乘積小時偏重重建，編碼之間會留下空隙；乘積大時潛在空間平滑，但所含的資訊很少。</p>
+<h3><span class="en">Posterior collapse</span><span class="zh">後驗塌縮</span></h3>
+<p class="en">If the KL term wins, the encoder gives up on some latent variables and sets $q_\phi(z_j\mid x)=\N(0,1)$ for every $x$. The decoder learns to ignore these variables. This is called <b>posterior collapse</b>. It can be watched exactly in a linear VAE. Let the data vary independently along several directions with variances $\lambda_j$, and give each direction one latent variable. Minimising $\mathcal L_\beta$ by hand gives</p>
+<p class="zh">如果 KL 項占了上風，編碼器會放棄某些潛在變數，對所有 $x$ 都令 $q_\phi(z_j\mid x)=\N(0,1)$，解碼器也學會忽略這些變數。這稱為<b>後驗塌縮</b>（posterior collapse）。在線性 VAE 中可以精確觀察這個現象。假設資料沿著幾個方向獨立變化，變異數為 $\lambda_j$，並讓每個方向對應一個潛在變數。直接最小化 $\mathcal L_\beta$ 可得</p>
+<div class="eq en">$$\text{squared error}_j=\min(\lambda_j,\beta s^2),\qquad \text{KL}_j=\max\Bigl(0,\tfrac12\ln\frac{\lambda_j}{\beta s^2}\Bigr)$$</div>
+<div class="eq zh">$$\text{平方誤差}_j=\min(\lambda_j,\beta s^2),\qquad \text{KL}_j=\max\Bigl(0,\tfrac12\ln\frac{\lambda_j}{\beta s^2}\Bigr)$$</div>
+<div class="demo" data-demo="vae-beta">
+<p class="demo-fallback en">Interactive figure: in a linear VAE, a level given by beta decides which latent variables stay active. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：在線性 VAE 中，由 β 決定的水位決定哪些潛在變數仍有作用。需要啟用 JavaScript。</p>
+</div>
+<p class="en">A direction whose variance is below the level is not worth its cost. Lucas and others (2019) analyse this linear case, both for a fixed and for a learned decoder variance. In deep models a second cause appears: a very powerful decoder, such as an autoregressive one, can model $x$ without any help from $z$. Common remedies are a smaller $\beta$, or a KL weight that grows from 0 to 1 during training, as Bowman and others (2015) used for text. A warning sign is a KL value near zero.</p>
+<p class="zh">變異數低於水位的方向，不值得花費編碼的代價。Lucas 等人（2019）分析了這種線性情況，包括解碼器變異數固定，以及由學習得出這兩種設定。深層模型還有第二個原因：能力很強的解碼器（例如自迴歸模型）不靠 $z$ 就能描述 $x$。常見的對策是使用較小的 $\beta$，或讓 KL 的權重在訓練過程中從 0 逐漸增加到 1，Bowman 等人（2015）便把後者用在文字上。KL 值接近零是一個警訊。</p>
+<div class="note">
+<h4><span class="en">Not the same as mode collapse</span><span class="zh">與模式崩塌不同</span></h4>
+<p class="en"><b>Mode collapse</b> belongs to <a href="04-gan-principles.html">GANs</a>: the generator produces only a few kinds of output and misses parts of the data. In posterior collapse the latent code is ignored. A VAE rarely drops whole groups of the data, because every training example must be reconstructed; it tends to make the opposite error and puts probability between the groups.</p>
+<p class="zh"><b>模式崩塌</b>（mode collapse）是 <a href="04-gan-principles.html">GAN</a> 的問題：生成器只產生少數幾種輸出，漏掉部分資料。後驗塌縮則是潛在編碼遭到忽略。VAE 很少漏掉整群資料，因為每筆訓練資料都必須重建；它比較容易犯相反的錯，也就是把機率放在群與群之間。</p>
+</div>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: one step of a VAE by hand</span><span class="zh">手算例題：VAE 的一步</span></h2>
+<p class="en">Take one example $x=(1,\,-0.6)$ with two latent variables. The encoder has produced $\mu=(1,\,-0.5)$ and $\sigma=(0.5,\,1)$. The noise draw is $\varepsilon=(0.4,\,-1)$. The decoder is linear with variance $s^2=0.1$:</p>
+<p class="zh">取一筆資料 $x=(1,\,-0.6)$，潛在變數有兩個。編碼器輸出 $\mu=(1,\,-0.5)$ 與 $\sigma=(0.5,\,1)$，抽到的雜訊是 $\varepsilon=(0.4,\,-1)$。解碼器是線性的，變異數 $s^2=0.1$：</p>
+<div class="eq">$$\hat x=Wz+b,\qquad W=\begin{bmatrix}1&amp;0\\0.5&amp;1\end{bmatrix},\qquad b=\begin{bmatrix}0\\0.5\end{bmatrix}$$</div>
+<ol class="algo">
+<li><p class="en">Draw the code with the reparameterisation.</p>
+<p class="zh">用重參數化抽取編碼。</p>
+<div class="eq">$$z=\mu+\sigma\odot\varepsilon=(1+0.5\cdot0.4,\;-0.5+1\cdot(-1))=(1.2,\,-1.5)$$</div>
+</li>
+<li><p class="en">Decode, and compute the reconstruction term without its constant.</p>
+<p class="zh">解碼，並計算重建項（略去常數）。</p>
+<div class="eq">$$\hat x=(1.2,\;0.6-1.5+0.5)=(1.2,\,-0.4),\qquad\frac{\lVert x-\hat x\rVert^2}{2s^2}=\frac{0.2^2+0.2^2}{0.2}=0.4$$</div>
+</li>
+<li><p class="en">Compute the KL term, one latent variable at a time.</p>
+<p class="zh">逐一計算每個潛在變數的 KL 項。</p>
+<div class="eq">$$\begin{aligned}\text{KL}_1&amp;=\tfrac12(1^2+0.25-\ln0.25-1)=0.818\\\text{KL}_2&amp;=\tfrac12(0.5^2+1-\ln1-1)=0.125\end{aligned}$$</div>
+</li>
+<li><p class="en">Add both: $0.4+0.818+0.125=1.343$ nats.</p>
+<p class="zh">兩者相加：$0.4+0.818+0.125=1.343$ nats。</p></li>
+<li><p class="en">Go backwards. The gradient of the reconstruction term with respect to $z$ is</p>
+<p class="zh">接著反向計算。重建項對 $z$ 的梯度是</p>
+<div class="eq">$$\frac{\partial}{\partial z}=\frac{W\T(\hat x-x)}{s^2}=\frac{1}{0.1}\begin{bmatrix}1&amp;0.5\\0&amp;1\end{bmatrix}\begin{bmatrix}0.2\\0.2\end{bmatrix}=\begin{bmatrix}3\\2\end{bmatrix}$$</div>
+<p class="en">It passes through $z=\mu+\sigma\odot\varepsilon$, and the KL term adds $\mu$ and $\sigma-1/\sigma$:</p>
+<p class="zh">梯度穿過 $z=\mu+\sigma\odot\varepsilon$，KL 項再分別加上 $\mu$ 與 $\sigma-1/\sigma$：</p>
+<div class="eq">$$\begin{aligned}\frac{\partial\ell}{\partial\mu}&amp;=(3,\,2)+(1,\,-0.5)=(4,\,1.5)\\\frac{\partial\ell}{\partial\sigma}&amp;=(3\cdot0.4,\;2\cdot(-1))+(0.5-2,\;1-1)=(-0.3,\,-2)\end{aligned}$$</div>
+</li>
+</ol>
+<p class="en">Look at $\sigma_1$. For this draw, reconstruction prefers a smaller value (gradient $+1.2$), while the KL term wants it to grow (gradient $-1.5$). The sum is slightly negative, so gradient descent widens the cloud a little. This tug of war, averaged over many draws and examples, decides how large each cloud becomes.</p>
+<p class="zh">請看 $\sigma_1$。就這次取樣而言，重建項希望它變小（梯度 $+1.2$），KL 項則希望它變大（梯度 $-1.5$）。兩者相加略為負值，因此梯度下降會讓這團雲稍微變寬。對許多次取樣與許多資料取平均後，這種拉鋸就決定了每團雲的大小。</p>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">A linear autoencoder with 10 hidden units is trained with squared error on centred data until it reaches its minimum. What can you say about it?</p>
+<p class="zh">一個有 10 個隱藏單元的線性自編碼器，在平均值為零的資料上以平方誤差訓練到最小值。下列敘述何者正確？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Hidden unit 1 is the first principal component, unit 2 the second, and so on.</span><span class="zh">第 1 個隱藏單元是第一主成分，第 2 個是第二主成分，依此類推。</span></div><div class="why"><span class="en">Any invertible mixture of the units reconstructs equally well, so single units have no fixed meaning.</span><span class="zh">把各單元做任何可逆的線性混合，重建效果都一樣好，因此個別單元沒有固定意義。</span></div></li>
+<li data-correct><div class="opt"><span class="en">It reconstructs as well as PCA with 10 components, but its units need not be the components.</span><span class="zh">它的重建效果與保留 10 個主成分的 PCA 相同，但個別單元不一定是主成分。</span></div><div class="why"><span class="en">Both project onto the same 10-dimensional subspace.</span><span class="zh">兩者都投影到同一個 10 維子空間。</span></div></li>
+<li><div class="opt"><span class="en">It beats PCA, because it was trained by gradient descent.</span><span class="zh">它勝過 PCA，因為它用梯度下降訓練。</span></div><div class="why"><span class="en">PCA is already the best linear reconstruction. Training can reach it but not beat it.</span><span class="zh">PCA 已經是最好的線性重建，訓練只能達到它，無法超越。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">In a denoising autoencoder, with what is the output compared?</p>
+<p class="zh">去噪自編碼器的輸出要與什麼比較？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">With the corrupted input.</span><span class="zh">受破壞的輸入。</span></div><div class="why"><span class="en">Then copying would be a perfect solution again, noise included.</span><span class="zh">這樣一來，連同雜訊一起複製又會成為完美的解。</span></div></li>
+<li><div class="opt"><span class="en">With the noise that was added.</span><span class="zh">所加入的雜訊。</span></div><div class="why"><span class="en">Predicting the noise is a valid variant that diffusion models use, but the denoising autoencoder of this chapter predicts the clean data.</span><span class="zh">預測雜訊是可行的變體，擴散模型就採用這種做法；但本章的去噪自編碼器預測的是乾淨的資料。</span></div></li>
+<li data-correct><div class="opt"><span class="en">With the clean input, before corruption.</span><span class="zh">破壞之前的乾淨輸入。</span></div><div class="why"><span class="en">This is what forces the network to use the relations between the parts of the data.</span><span class="zh">這樣才能迫使網路利用資料各部分之間的關聯。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">A sparse autoencoder uses $\rho=0.05$. For one particular input, unit 7 has the activation 0.98. What follows?</p>
+<p class="zh">某個稀疏自編碼器使用 $\rho=0.05$。對某個特定輸入，第 7 個單元的活化值是 0.98。這代表什麼？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">Nothing is wrong. Only the average of unit 7 over many inputs should be near 0.05.</span><span class="zh">沒有問題。只有第 7 個單元對許多輸入的平均值才需要接近 0.05。</span></div><div class="why"><span class="en">A useful sparse unit is silent for most inputs and strong for the few that contain its pattern.</span><span class="zh">好的稀疏單元對大多數輸入保持安靜，對含有其圖樣的少數輸入則反應強烈。</span></div></li>
+<li><div class="opt"><span class="en">The penalty has failed, because every activation must stay below 0.05.</span><span class="zh">懲罰失效了，因為每個活化值都必須低於 0.05。</span></div><div class="why"><span class="en">The penalty acts on $\hat\rho_j$, the mean over the batch, not on single values.</span><span class="zh">懲罰作用在整批資料的平均 $\hat\rho_j$ 上，而不是單一數值。</span></div></li>
+<li><div class="opt"><span class="en">Exactly 5% of the units must have this value.</span><span class="zh">恰好有 5% 的單元必須是這個數值。</span></div><div class="why"><span class="en">The target concerns one unit over many inputs. It fixes no number of units for a single input.</span><span class="zh">目標針對的是一個單元對許多輸入的平均，並沒有規定單一輸入要活化幾個單元。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q"><p class="en">One sigmoid unit has weights $w=(2,\,0)$ and the output $h=0.5$ at the current input. What is its contribution to $\lVert J_f\rVert_F^2$?</p>
+<p class="zh">某個 sigmoid 單元的權重是 $w=(2,\,0)$，在目前輸入下的輸出為 $h=0.5$。它對 $\lVert J_f\rVert_F^2$ 的貢獻是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">1</span><span class="zh">1</span></div><div class="why"><span class="en">This is $(0.5)^2\cdot4$. The derivative of the sigmoid is $h(1-h)=0.25$, not $h$.</span><span class="zh">這是 $(0.5)^2\cdot4$。sigmoid 的導數是 $h(1-h)=0.25$，而不是 $h$。</span></div></li>
+<li data-correct><div class="opt"><span class="en">0.25</span><span class="zh">0.25</span></div><div class="why"><span class="en">$[h(1-h)]^2\,(2^2+0^2)=0.0625\cdot4=0.25$.</span><span class="zh">計算：$[h(1-h)]^2\,(2^2+0^2)=0.0625\cdot4=0.25$。</span></div></li>
+<li><div class="opt"><span class="en">0.5</span><span class="zh">0.5</span></div><div class="why"><span class="en">This is the derivative $0.25\cdot2$ itself. The norm needs its square.</span><span class="zh">這是導數 $0.25\cdot2$ 本身，範數需要的是它的平方。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">The encoder returns $q=\N(1,\,0.25)$ for one latent variable. What is $\KL(q\Vert\N(0,1))$?</p>
+<p class="zh">編碼器對某個潛在變數輸出 $q=\N(1,\,0.25)$。$\KL(q\Vert\N(0,1))$ 是多少？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">1.418</span><span class="zh">1.418</span></div><div class="why"><span class="en">This uses 0.25 as the standard deviation. The second argument of $\N$ is the variance, so $\sigma=0.5$.</span><span class="zh">這是把 0.25 當成標準差。$\N$ 的第二個引數是變異數，所以 $\sigma=0.5$。</span></div></li>
+<li><div class="opt"><span class="en">0.125</span><span class="zh">0.125</span></div><div class="why"><span class="en">This is $\tfrac12(1+0.25-1)$; the term $-\log\sigma^2=1.386$ is missing.</span><span class="zh">這是 $\tfrac12(1+0.25-1)$，少了 $-\log\sigma^2=1.386$ 這一項。</span></div></li>
+<li data-correct><div class="opt"><span class="en">0.818</span><span class="zh">0.818</span></div><div class="why"><span class="en">$\tfrac12(1+0.25-\ln0.25-1)=\tfrac12(0.25+1.386)=0.818$.</span><span class="zh">計算：$\tfrac12(1+0.25-\ln0.25-1)=\tfrac12(0.25+1.386)=0.818$。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">The decoder is fixed, and only the encoder is improved so that $q_\phi(z\mid x)$ comes closer to the true posterior. What happens?</p>
+<p class="zh">固定解碼器，只改進編碼器，使 $q_\phi(z\mid x)$ 更接近真正的後驗。會發生什麼事？</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">The ELBO rises and $\log p(x)$ stays the same.</span><span class="zh">ELBO 上升，$\log p(x)$ 不變。</span></div><div class="why"><span class="en">$\log p(x)$ depends on the decoder and the prior only. The encoder moves the bound, not the quantity it bounds.</span><span class="zh">$\log p(x)$ 只取決於解碼器與先驗。編碼器改變的是下界，而不是它所界定的量。</span></div></li>
+<li><div class="opt"><span class="en">Both rise by the same amount.</span><span class="zh">兩者上升相同的量。</span></div><div class="why"><span class="en">Their difference is the gap $\KL(q\Vert p(z\mid x))$, and this gap is exactly what shrinks.</span><span class="zh">兩者之差就是缺口 $\KL(q\Vert p(z\mid x))$，而縮小的正是這個缺口。</span></div></li>
+<li><div class="opt"><span class="en">The ELBO can rise above $\log p(x)$.</span><span class="zh">ELBO 可能超過 $\log p(x)$。</span></div><div class="why"><span class="en">It is a lower bound, because a KL divergence is never negative.</span><span class="zh">它是下界，因為 KL 散度永遠不為負。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7">
+<div class="quiz-q"><p class="en">Why does the VAE write $z=\mu+\sigma\odot\varepsilon$ instead of sampling $z$ from $\N(\mu,\sigma^2)$ directly?</p>
+<p class="zh">VAE 為什麼寫成 $z=\mu+\sigma\odot\varepsilon$，而不是直接從 $\N(\mu,\sigma^2)$ 抽取 $z$？</p></div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">It gives a better distribution of $z$.</span><span class="zh">這樣得到的 $z$ 分布比較好。</span></div><div class="why"><span class="en">The distribution is identical. Only the way it is computed differs.</span><span class="zh">分布完全相同，只有計算方式不同。</span></div></li>
+<li><div class="opt"><span class="en">It removes the randomness from training.</span><span class="zh">這樣能消除訓練中的隨機性。</span></div><div class="why"><span class="en">The noise is still there, in $\varepsilon$. It has only been moved off the path of the gradient.</span><span class="zh">雜訊仍在，只是放進 $\varepsilon$，移出了梯度經過的路徑。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The gradient of the loss can then flow through $z$ into $\mu$ and $\sigma$.</span><span class="zh">這樣損失的梯度就能通過 $z$ 傳到 $\mu$ 與 $\sigma$。</span></div><div class="why"><span class="en">With $\varepsilon$ fixed, $z$ is a differentiable function of both.</span><span class="zh">固定 $\varepsilon$ 時，$z$ 是兩者的可微函數。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8" data-multi>
+<div class="quiz-q"><p class="en">After some training, the KL term of a VAE is almost zero and every random $z$ decodes to nearly the same image. Which changes are reasonable to try? (Several answers.)</p>
+<p class="zh">訓練一段時間後，某個 VAE 的 KL 項幾乎為零，而且任何隨機的 $z$ 解碼後都是幾乎相同的影像。下列哪些改變值得嘗試？（多選）</p></div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">Lower the weight $\beta$ of the KL term.</span><span class="zh">降低 KL 項的權重 $\beta$。</span></div><div class="why"><span class="en">This is posterior collapse. A lower weight makes it worthwhile to store information in $z$ again.</span><span class="zh">這是後驗塌縮。降低權重後，把資訊存進 $z$ 又變得划算。</span></div></li>
+<li><div class="opt"><span class="en">Raise $\beta$ so that the codes match the prior better.</span><span class="zh">提高 $\beta$，讓編碼更符合先驗。</span></div><div class="why"><span class="en">The codes already equal the prior, and that is the problem.</span><span class="zh">編碼已經等於先驗，問題正出在這裡。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Start with a KL weight of 0 and raise it slowly during training.</span><span class="zh">讓 KL 的權重從 0 開始，在訓練過程中慢慢提高。</span></div><div class="why"><span class="en">The decoder first learns to rely on $z$, before the KL term makes the code expensive.</span><span class="zh">解碼器先學會依賴 $z$，之後 KL 項才讓編碼變得昂貴。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Check whether the squared error is averaged over pixels while the KL term is summed.</span><span class="zh">檢查平方誤差是否對像素取平均，KL 項卻是求和。</span></div><div class="why"><span class="en">Such a mismatch multiplies the effective KL weight by the number of values in $x$.</span><span class="zh">這種不一致會讓 KL 的實際權重乘上 $x$ 的數值個數。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary" data-slides="71">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">An autoencoder learns a representation without labels, by reconstructing its input through a restricted code. With linear layers it finds the subspace of PCA.</span><span class="zh">自編碼器透過受限的編碼重建輸入，不需要標籤就能學到資料的表示。若使用線性層，它會找到 PCA 的子空間。</span></li>
+<li><span class="en">When the code is wide, something else must prevent copying: a corrupted input (denoising), quiet hidden units (sparse), or an encoder with a small Jacobian (contractive).</span><span class="zh">編碼很寬時，必須用其他方式阻止複製：破壞輸入（去噪）、讓隱藏單元保持安靜（稀疏），或讓編碼器的 Jacobian 很小（收縮）。</span></li>
+<li><span class="en">Stacked autoencoders learn a hierarchy of features layer by layer. The idea survives as pre-training followed by fine-tuning.</span><span class="zh">堆疊自編碼器逐層學習階層式的特徵。這個想法以「先預訓練再微調」的形式延續至今。</span></li>
+<li><span class="en">A plain autoencoder does not define $p(x)$, and nobody knows which codes to decode. A VAE makes every code a distribution and ties the codes to a prior that can be sampled.</span><span class="zh">一般自編碼器沒有定義 $p(x)$，也沒有人知道該解碼哪些編碼。VAE 讓每個編碼成為分布，並把編碼與可以取樣的先驗連結起來。</span></li>
+<li><span class="en">$\log p(x)=\mathrm{ELBO}+\KL(q_\phi(z\mid x)\Vert p(z\mid x))$. Training maximises the ELBO, which is reconstruction minus $\KL(q_\phi(z\mid x)\Vert p(z))$.</span><span class="zh">$\log p(x)=\mathrm{ELBO}+\KL(q_\phi(z\mid x)\Vert p(z\mid x))$。訓練時最大化 ELBO，也就是重建項減去 $\KL(q_\phi(z\mid x)\Vert p(z))$。</span></li>
+<li><span class="en">The reparameterisation $z=\mu+\sigma\odot\varepsilon$ lets gradients reach the encoder. The Gaussian KL term is $\tfrac12(\mu^2+\sigma^2-\log\sigma^2-1)$ for each latent variable.</span><span class="zh">重參數化 $z=\mu+\sigma\odot\varepsilon$ 讓梯度能傳到編碼器。每個潛在變數的高斯 KL 項為 $\tfrac12(\mu^2+\sigma^2-\log\sigma^2-1)$。</span></li>
+<li><span class="en">Basic VAEs blur, need a careful balance of the two terms, and can lose latent variables through posterior collapse.</span><span class="zh">基本的 VAE 會產生模糊的影像，需要小心平衡兩個損失項，並可能因後驗塌縮而失去部分潛在變數。</span></li>
+</ul>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Autoencoder (AE)</th><td data-bi lang="zh-Hant">自編碼器</td><td><span class="en">Network trained to reproduce its input through a code.</span><span class="zh">透過編碼重現輸入的網路。</span></td></tr>
+<tr><th scope="row" data-bi>Encoder / decoder</th><td data-bi lang="zh-Hant">編碼器／解碼器</td><td><span class="en">The parts that map data to code and code to data.</span><span class="zh">把資料變成編碼，以及把編碼變回資料的部分。</span></td></tr>
+<tr><th scope="row" data-bi>Bottleneck</th><td data-bi lang="zh-Hant">瓶頸層</td><td><span class="en">The narrow layer that holds the code.</span><span class="zh">存放編碼的狹窄層。</span></td></tr>
+<tr><th scope="row" data-bi>Latent code / latent variable</th><td data-bi lang="zh-Hant">潛在編碼／潛在變數</td><td><span class="en">The hidden description $z$ of an example.</span><span class="zh">一筆資料的隱藏描述 $z$。</span></td></tr>
+<tr><th scope="row" data-bi>Overcomplete</th><td data-bi lang="zh-Hant">過完備</td><td><span class="en">Having more hidden units than inputs.</span><span class="zh">隱藏單元比輸入還多。</span></td></tr>
+<tr><th scope="row" data-bi>Tied weights</th><td data-bi lang="zh-Hant">共用權重</td><td><span class="en">Using the transposed encoder matrix as the decoder.</span><span class="zh">以編碼器矩陣的轉置作為解碼器。</span></td></tr>
+<tr><th scope="row" data-bi>Denoising autoencoder (DAE)</th><td data-bi lang="zh-Hant">去噪自編碼器</td><td><span class="en">Reconstructs clean data from a corrupted input.</span><span class="zh">由受破壞的輸入重建乾淨的資料。</span></td></tr>
+<tr><th scope="row" data-bi>Sparse autoencoder</th><td data-bi lang="zh-Hant">稀疏自編碼器</td><td><span class="en">Keeps most hidden units inactive for each input.</span><span class="zh">對每個輸入都讓大多數隱藏單元不活躍。</span></td></tr>
+<tr><th scope="row" data-bi>Contractive autoencoder (CAE)</th><td data-bi lang="zh-Hant">收縮自編碼器</td><td><span class="en">Penalises the Jacobian of the encoder.</span><span class="zh">對編碼器的 Jacobian 加以懲罰。</span></td></tr>
+<tr><th scope="row" data-bi>Data manifold</th><td data-bi lang="zh-Hant">資料流形</td><td><span class="en">The thin curved region in which real data lies.</span><span class="zh">真實資料所在的狹窄彎曲區域。</span></td></tr>
+<tr><th scope="row" data-bi>KL divergence</th><td data-bi lang="zh-Hant">KL 散度</td><td><span class="en">Asymmetric measure of how far one distribution is from another.</span><span class="zh">衡量兩個分布相差多遠的不對稱量。</span></td></tr>
+<tr><th scope="row" data-bi>Prior / posterior</th><td data-bi lang="zh-Hant">先驗／後驗</td><td><span class="en">Distribution of $z$ before and after seeing $x$.</span><span class="zh">看到 $x$ 之前與之後的 $z$ 分布。</span></td></tr>
+<tr><th scope="row" data-bi>Likelihood / evidence</th><td data-bi lang="zh-Hant">概似／證據</td><td><span class="en">$p(x\mid z)$, and its average $p(x)$ over the prior.</span><span class="zh">$p(x\mid z)$，以及它對先驗的平均 $p(x)$。</span></td></tr>
+<tr><th scope="row" data-bi>Variational inference</th><td data-bi lang="zh-Hant">變分推論</td><td><span class="en">Finding a posterior by optimising over a family of distributions.</span><span class="zh">在一族分布中以最佳化求取後驗。</span></td></tr>
+<tr><th scope="row" data-bi>Evidence lower bound (ELBO)</th><td data-bi lang="zh-Hant">證據下界（ELBO）</td><td><span class="en">Computable lower bound of $\log p(x)$, maximised in training.</span><span class="zh">$\log p(x)$ 可計算的下界，訓練時將它最大化。</span></td></tr>
+<tr><th scope="row" data-bi>Reparameterisation trick</th><td data-bi lang="zh-Hant">重參數化技巧</td><td><span class="en">Writing a random draw as a differentiable function of parameters and fixed noise.</span><span class="zh">把隨機抽取寫成參數與固定雜訊的可微函數。</span></td></tr>
+<tr><th scope="row" data-bi>Aggregate posterior</th><td data-bi lang="zh-Hant">聚合後驗</td><td><span class="en">Mixture of $q_\phi(z\mid x)$ over all data.</span><span class="zh">所有資料的 $q_\phi(z\mid x)$ 混合而成的分布。</span></td></tr>
+<tr><th scope="row" data-bi>Posterior collapse</th><td data-bi lang="zh-Hant">後驗塌縮</td><td><span class="en">Latent variables that equal the prior for every input and carry no information.</span><span class="zh">潛在變數對所有輸入都等於先驗，不帶任何資訊。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>P. Baldi and K. Hornik. Neural networks and principal component analysis: Learning from examples without local minima. Neural Networks 2(1):53–58, 1989. <a href="https://doi.org/10.1016/0893-6080(89)90014-2">doi:10.1016/0893-6080(89)90014-2</a></li>
+<li>G. E. Hinton and R. R. Salakhutdinov. Reducing the Dimensionality of Data with Neural Networks. Science 313(5786):504–507, 2006. <a href="https://doi.org/10.1126/science.1127647">doi:10.1126/science.1127647</a></li>
+<li>Y. Bengio, P. Lamblin, D. Popovici and H. Larochelle. Greedy Layer-Wise Training of Deep Networks. NIPS, 2006. <a href="https://proceedings.neurips.cc/paper/2006/hash/5da713a690c067105aeb2fae32403405-Abstract.html">Proceedings</a></li>
+<li>P. Vincent, H. Larochelle, Y. Bengio and P.-A. Manzagol. Extracting and composing robust features with denoising autoencoders. ICML, 2008. <a href="https://doi.org/10.1145/1390156.1390294">doi:10.1145/1390156.1390294</a></li>
+<li>P. Vincent, H. Larochelle, I. Lajoie, Y. Bengio and P.-A. Manzagol. Stacked Denoising Autoencoders: Learning Useful Representations in a Deep Network with a Local Denoising Criterion. Journal of Machine Learning Research 11:3371–3408, 2010. <a href="https://www.jmlr.org/papers/v11/vincent10a.html">JMLR</a></li>
+<li>A. Ng. Sparse autoencoder. CS294A lecture notes, Stanford University. <a href="https://web.stanford.edu/class/cs294a/sparseAutoencoder.pdf">PDF</a></li>
+<li>S. Rifai, P. Vincent, X. Muller, X. Glorot and Y. Bengio. Contractive Auto-Encoders: Explicit Invariance During Feature Extraction. ICML, 2011. <a href="https://icml.cc/2011/papers/455_icmlpaper.pdf">PDF</a></li>
+<li>G. E. Hinton, N. Srivastava, A. Krizhevsky, I. Sutskever and R. R. Salakhutdinov. Improving neural networks by preventing co-adaptation of feature detectors. 2012. <a href="https://arxiv.org/abs/1207.0580">arXiv:1207.0580</a></li>
+<li>G. Alain and Y. Bengio. What Regularized Auto-Encoders Learn from the Data Generating Distribution. 2012. <a href="https://arxiv.org/abs/1211.4246">arXiv:1211.4246</a></li>
+<li>D. P. Kingma and M. Welling. Auto-Encoding Variational Bayes. ICLR, 2014 (preprint 2013). <a href="https://arxiv.org/abs/1312.6114">arXiv:1312.6114</a></li>
+<li>S. R. Bowman, L. Vilnis, O. Vinyals, A. M. Dai, R. Jozefowicz and S. Bengio. Generating Sentences from a Continuous Space. 2015. <a href="https://arxiv.org/abs/1511.06349">arXiv:1511.06349</a></li>
+<li>C. Doersch. Tutorial on Variational Autoencoders. 2016. <a href="https://arxiv.org/abs/1606.05908">arXiv:1606.05908</a></li>
+<li>D. M. Blei, A. Kucukelbir and J. D. McAuliffe. Variational Inference: A Review for Statisticians. 2016. <a href="https://arxiv.org/abs/1601.00670">arXiv:1601.00670</a></li>
+<li>I. Higgins, L. Matthey, A. Pal, C. Burgess, X. Glorot, M. Botvinick, S. Mohamed and A. Lerchner. beta-VAE: Learning Basic Visual Concepts with a Constrained Variational Framework. ICLR, 2017. <a href="https://mlanthology.org/iclr/2017/higgins2017iclr-beta">ML Anthology</a></li>
+<li>J. Lucas, G. Tucker, R. Grosse and M. Norouzi. Don’t Blame the ELBO! A Linear VAE Perspective on Posterior Collapse. NeurIPS, 2019. <a href="https://arxiv.org/abs/1911.02469">arXiv:1911.02469</a></li>
+<li>D. P. Kingma and M. Welling. An Introduction to Variational Autoencoders. Foundations and Trends in Machine Learning 12(4):307–392, 2019. <a href="https://doi.org/10.1561/2200000056">doi:10.1561/2200000056</a></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

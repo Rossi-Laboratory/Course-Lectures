@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-zh="GAN 的應用｜生成式人工智慧">GANs: Applications | Generative AI</title>
+<meta name="description" content="Conditional generation, image translation with and without pairs, and further extensions." data-zh-content="條件式生成、有配對與無配對的影像轉換，以及其他延伸。">
+<script>(function(d){var q=new URLSearchParams(location.search),l,t;try{l=localStorage.getItem('genai-iiai30018.lang');t=localStorage.getItem('genai-iiai30018.theme')}catch(e){}l=q.get('lang')||l;t=q.get('theme')||t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');d.setAttribute('data-lang',l==='zh'?'zh':'en');d.setAttribute('data-theme',t==='dark'?'dark':'light')})(document.documentElement)</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="../assets/css/site.css">
+<script defer src="../assets/vendor/katex/katex.min.js"></script>
+<script defer src="../assets/vendor/katex/auto-render.min.js"></script>
+<script defer src="../assets/js/course.js"></script>
+<script defer src="../assets/js/site.js"></script>
+<script defer src="../assets/js/cv.js"></script>
+<script defer src="../assets/js/demo.js"></script>
+<script defer src="../assets/js/demos/05-gan-applications.js"></script>
+</head>
+<body data-page="05-gan-applications">
+<main id="main" style="--ch:5">
+
+<header class="chapter-head">
+<p class="no"><span class="en">Chapter 5</span><span class="zh">第 5 章</span></p>
+<h1><span class="en">GANs: Applications</span><span class="zh">GAN 的應用</span></h1>
+<p class="en lead">Chapter 4 explained how a generator learns to imitate a data set. Here we tell it what to make: a photograph for this sketch, a zebra for this horse, a face for this age. That requires a condition, a loss that punishes the right things and, when no matching examples exist, a clever substitute for them.</p>
+<p class="zh lead">第 4 章說明了生成器如何學會模仿資料集。本章則要告訴它該產生什麼：這張草圖對應的照片、這匹馬對應的斑馬、這個年齡的臉。這需要條件，需要罰得對地方的損失；沒有對應範例時，還需要一個巧妙的替代方法。</p>
+</header>
+
+<section id="objectives">
+<h2><span class="en">What you will learn</span><span class="zh">學習目標</span></h2>
+<ul class="objectives">
+<li><span class="en">Wire a condition into a GAN, and explain why the discriminator must see it too.</span><span class="zh">把條件接入 GAN，並說明為什麼判別器也必須看到條件。</span></li>
+<li><span class="en">Predict which answer the L2, L1 and adversarial losses choose when several outputs are plausible.</span><span class="zh">當有多種合理輸出時，預測 L2、L1 與對抗損失各會選擇哪個答案。</span></li>
+<li><span class="en">State the Pix2Pix objective, and say what each term and the skip connections are for.</span><span class="zh">寫出 Pix2Pix 的目標函數，並說明各項與跳接的作用。</span></li>
+<li><span class="en">Compute the receptive field of a PatchGAN and say which faults it can and cannot see.</span><span class="zh">計算 PatchGAN 的感受野，並說明它看得到與看不到哪些瑕疵。</span></li>
+<li><span class="en">Explain how CycleGAN learns from unpaired data, and what cycle consistency does not guarantee.</span><span class="zh">說明 CycleGAN 如何從無配對資料學習，以及循環一致性不能保證什麼。</span></li>
+<li><span class="en">Name the one new idea in each of the other models: Pix2PixHD, text-to-image GAN, Age-cGAN, video prediction, CoGAN, LAPGAN and ALI.</span><span class="zh">說出其他模型各自的新想法：Pix2PixHD、文字生成影像 GAN、Age-cGAN、影片預測、CoGAN、LAPGAN 與 ALI。</span></li>
+</ul>
+<div class="meta">
+<div><p class="en"><b>Before you start</b>The two-player game, the best discriminator and mode collapse: <a href="04-gan-principles.html">Chapter 4</a>. Encoder and decoder: <a href="03-autoencoder.html">Chapter 3</a>.</p>
+<p class="zh"><b>先備知識</b>雙人賽局、最佳判別器與模式崩塌：<a href="04-gan-principles.html">第 4 章</a>。編碼器與解碼器：<a href="03-autoencoder.html">第 3 章</a>。</p>
+</div>
+<div><p class="en"><b>Related assignment</b><a href="../assignments/hw2.html">HW2, Pix2Pix</a></p>
+<p class="zh"><b>相關作業</b><a href="../assignments/hw2.html">HW2，Pix2Pix</a></p>
+</div>
+</div>
+</section>
+
+<section id="conditioning" data-slides="3-5">
+<h2><span class="en">Telling a GAN what to draw</span><span class="zh">告訴 GAN 要畫什麼</span></h2>
+<p class="en">A GAN trained on cat pictures produces some cat. Usually we want a particular one: the cat that fits this sketch, this sentence or this label. A <b>conditional GAN</b> (cGAN) receives such a condition $x$. Mirza and Osindero (2014) introduced it with class labels; in most of this chapter $x$ is an image.</p>
+<p class="zh">用貓的照片訓練出來的 GAN 會產生「某一隻」貓。但我們通常想要特定的結果：符合這張草圖、這句話或這個標籤的貓。<b>條件式 GAN</b>（conditional GAN, cGAN）就能接收這樣的條件 $x$。Mirza 與 Osindero（2014）提出時使用類別標籤；本章大部分的 $x$ 則是影像。</p>
+<div class="note">
+<h4><span class="en">Recap in three lines</span><span class="zh">三行複習</span></h4>
+<p class="en">The generator $G$ makes samples, and the discriminator $D$ outputs the probability that a sample is <b>real</b>. $D$ raises $\log D(\text{real})+\log(1-D(\text{fake}))$ and $G$ works against it. In practice $G$ raises $\log D(\text{fake})$, because this gives stronger gradients early in training. <a href="04-gan-principles.html">Chapter 4</a> has the derivations.</p>
+<p class="zh">生成器 $G$ 產生樣本，判別器 $D$ 輸出樣本為<b>真</b>的機率。$D$ 提高 $\log D(\text{real})+\log(1-D(\text{fake}))$，$G$ 則與之對抗。實作時 $G$ 改為提高 $\log D(\text{fake})$，因為這在訓練初期的梯度較強。推導見<a href="04-gan-principles.html">第 4 章</a>。</p>
+</div>
+<h3><span class="en">Paired and unpaired data</span><span class="zh">成對與無配對的資料</span></h3>
+<p class="en">What can be learned depends on the training data. With paired data every input $x_i$ comes with its answer $y_i$. With unpaired data there are only two piles of images, one from domain $X$ and one from domain $Y$. The first half of this chapter uses pairs, the second half does without them.</p>
+<p class="zh">能學到什麼，取決於訓練資料。成對資料中，每個輸入 $x_i$ 都附有答案 $y_i$；無配對資料則只有兩堆影像，一堆來自領域 $X$，一堆來自領域 $Y$。本章前半使用成對資料，後半則不需要配對。</p>
+<figure class="fig" id="fig-data"><div class="fig-row" style="--min:18rem">
+<div><svg viewBox="0 0 384 176" role="img" aria-label="Three pairs, each joined by a line" data-zh-aria-label="三組配對，各以線段相連">
+<text x="110" y="18" class="en t-mid t-i">x</text><text x="110" y="18" class="zh t-mid t-i">x</text><text x="270" y="18" class="en t-mid t-i">y</text><text x="270" y="18" class="zh t-mid t-i">y</text><circle class="ln" cx="110" cy="50" r="11"/><path class="ln-dim dash" d="M130 50H250"/><circle class="f-2" cx="270" cy="50" r="11"/><rect class="ln" x="100" y="86" width="20" height="20"/><path class="ln-dim dash" d="M130 96H250"/><rect class="f-2" x="260" y="86" width="20" height="20"/><path class="ln" d="M110 130L122 151H98Z"/><path class="ln-dim dash" d="M130 142H250"/><path class="f-2" d="M270 130L282 151H258Z"/>
+</svg>
+<p class="en"><b>Paired.</b> Every input comes with its own answer: this outline, this filled shape.</p>
+<p class="zh"><b>成對。</b>每個輸入都附有自己的答案：這個輪廓對應這個填色圖形。</p></div>
+<div><svg viewBox="0 0 384 176" role="img" aria-label="Two separate collections without lines between them" data-zh-aria-label="兩個各自獨立的集合，彼此沒有連線">
+<rect class="f-panel box" x="54" y="28" width="112" height="140" rx="3"/><rect class="f-panel box" x="214" y="28" width="112" height="140" rx="3"/><text x="110" y="18" class="en t-mid t-i">X</text><text x="110" y="18" class="zh t-mid t-i">X</text><text x="270" y="18" class="en t-mid t-i">Y</text><text x="270" y="18" class="zh t-mid t-i">Y</text><circle class="ln" cx="88" cy="58" r="11"/><rect class="ln" x="122" y="88" width="20" height="20"/><path class="ln" d="M100 126L112 147H88Z"/><path class="f-2" d="M292 47L305 60L292 73L279 60Z"/><path class="f-2" d="M240 85H252L259 96L252 107H240L233 96Z"/><path class="f-2" d="M284 128L296 137L291 151H277L272 137Z"/>
+</svg>
+<p class="en"><b>Unpaired.</b> Two collections, one for each domain. Nobody knows which item belongs to which.</p>
+<p class="zh"><b>無配對。</b>兩個領域各有一個集合，但沒有人知道哪一個對應哪一個。</p></div>
+</div><figcaption><span class="en">The two kinds of training data in this chapter.</span><span class="zh">本章的兩種訓練資料。</span></figcaption></figure><h3><span class="en">Who gets to see the condition?</span><span class="zh">誰該看到條件？</span></h3>
+<p class="en">The generator needs $x$, that much is clear. Does the discriminator need it? Suppose it does not. Then its only question is “does this output look like a real $y$?”. A generator that draws a perfect brown shoe for the sketch of a handbag passes this test.</p>
+<p class="zh">生成器當然需要 $x$。判別器也需要嗎？假設它看不到 $x$，它唯一能問的就是「這個輸出像不像真實的 $y$？」。生成器若對著手提包的草圖畫出一隻完美的棕色鞋子，一樣能通過測試。</p>
+<figure class="fig" id="fig-wiring"><div class="fig-row" style="--min:14rem">
+<div><svg viewBox="0 0 272 162" role="img" aria-label="Unconditional GAN: noise to G to D" data-zh-aria-label="無條件的 GAN：雜訊經 G 到 D">
+<text x="30" y="75" class="en t-mid t-i">z</text><text x="30" y="75" class="zh t-mid t-i">z</text><path class="ln" d="M42 70L66 70"/><path class="ln" d="M59.6 67.1L66 70L59.6 72.9"/><rect class="s-3 box" x="70" y="50" width="44" height="40" rx="3"/><text x="92" y="75" class="t-mid t-b" data-bi>G</text><path class="ln" d="M116 70L140 70"/><path class="ln" d="M133.6 67.1L140 70L133.6 72.9"/><text x="166" y="75" class="en t-mid t-i">G(z)</text><text x="166" y="75" class="zh t-mid t-i">G(z)</text><path class="ln" d="M190 70L208 70"/><path class="ln" d="M201.6 67.1L208 70L201.6 72.9"/><rect class="s-2 box" x="212" y="50" width="44" height="40" rx="3"/><text x="234" y="75" class="t-mid t-b" data-bi>D</text><path class="ln" d="M234 94L234 130"/><path class="ln" d="M236.9 123.6L234 130L231.1 123.6"/><text x="234" y="150" class="en t-mid ">real?</text><text x="234" y="150" class="zh t-mid ">為真？</text><text x="166" y="38" class="en t-mid t-dim">or y</text><text x="166" y="38" class="zh t-mid t-dim">或 y</text>
+</svg>
+<p class="en"><b>GAN.</b> G turns noise into an output. D sees one output at a time.</p>
+<p class="zh"><b>GAN。</b>G 把雜訊變成輸出，D 一次看一個輸出。</p></div>
+<div><svg viewBox="0 0 272 162" role="img" aria-label="Input goes to G only" data-zh-aria-label="輸入只提供給 G">
+<text x="30" y="75" class="en t-mid t-i">x</text><text x="30" y="75" class="zh t-mid t-i">x</text><path class="ln" d="M42 70L66 70"/><path class="ln" d="M59.6 67.1L66 70L59.6 72.9"/><rect class="s-3 box" x="70" y="50" width="44" height="40" rx="3"/><text x="92" y="75" class="t-mid t-b" data-bi>G</text><path class="ln" d="M116 70L140 70"/><path class="ln" d="M133.6 67.1L140 70L133.6 72.9"/><text x="166" y="75" class="en t-mid t-i">G(x)</text><text x="166" y="75" class="zh t-mid t-i">G(x)</text><path class="ln" d="M190 70L208 70"/><path class="ln" d="M201.6 67.1L208 70L201.6 72.9"/><rect class="s-2 box" x="212" y="50" width="44" height="40" rx="3"/><text x="234" y="75" class="t-mid t-b" data-bi>D</text><path class="ln" d="M234 94L234 130"/><path class="ln" d="M236.9 123.6L234 130L231.1 123.6"/><text x="234" y="150" class="en t-mid ">real?</text><text x="234" y="150" class="zh t-mid ">為真？</text><text x="166" y="38" class="en t-mid t-dim">or y</text><text x="166" y="38" class="zh t-mid t-dim">或 y</text>
+</svg>
+<p class="en"><b>Condition for G only.</b> D asks whether the output looks real. It cannot ask whether it fits $x$.</p>
+<p class="zh"><b>只有 G 拿到條件。</b>D 判斷輸出是否像真的，卻無法判斷它是否符合 $x$。</p></div>
+<div><svg viewBox="0 0 272 162" role="img" aria-label="Input goes to both G and D" data-zh-aria-label="輸入同時提供給 G 與 D">
+<text x="30" y="75" class="en t-mid t-i">x</text><text x="30" y="75" class="zh t-mid t-i">x</text><path class="ln" d="M42 70L66 70"/><path class="ln" d="M59.6 67.1L66 70L59.6 72.9"/><rect class="s-3 box" x="70" y="50" width="44" height="40" rx="3"/><text x="92" y="75" class="t-mid t-b" data-bi>G</text><path class="ln" d="M116 70L140 70"/><path class="ln" d="M133.6 67.1L140 70L133.6 72.9"/><text x="166" y="75" class="en t-mid t-i">G(x)</text><text x="166" y="75" class="zh t-mid t-i">G(x)</text><path class="ln" d="M190 70L208 70"/><path class="ln" d="M201.6 67.1L208 70L201.6 72.9"/><rect class="s-2 box" x="212" y="50" width="44" height="40" rx="3"/><text x="234" y="75" class="t-mid t-b" data-bi>D</text><path class="ln" d="M234 94L234 130"/><path class="ln" d="M236.9 123.6L234 130L231.1 123.6"/><text x="234" y="150" class="en t-mid ">real pair?</text><text x="234" y="150" class="zh t-mid ">真的一對？</text><text x="166" y="38" class="en t-mid t-dim">or y</text><text x="166" y="38" class="zh t-mid t-dim">或 y</text><path class="ln-1" d="M30 58L30 16L234 16L234 46"/><path class="ln-1" d="M236.9 39.6L234 46L231.1 39.6"/><text x="130" y="30" class="en t-mid t-i t-1">x</text><text x="130" y="30" class="zh t-mid t-i t-1">x</text>
+</svg>
+<p class="en"><b>Condition for both.</b> D receives the input as well and judges the pair.</p>
+<p class="zh"><b>兩者都拿到條件。</b>D 也收到輸入，判斷的是整個配對。</p></div>
+</div><figcaption><span class="en">Three ways to wire the two networks. Only the third one penalises an output that is realistic but belongs to another input.</span><span class="zh">兩個網路的三種接法。只有第三種會懲罰「看起來真實，卻屬於別的輸入」的輸出。</span></figcaption></figure><p class="en">The remedy is to show $D$ the pair. Real pairs $(x,y)$ come from the training set, fake pairs are $(x,G(x))$:</p>
+<p class="zh">解決方法是讓 $D$ 看到整個配對。真實配對 $(x,y)$ 來自訓練集，生成配對則是 $(x,G(x))$：</p>
+<div class="eq">$$\min_G\max_D\;\mathcal L_{\mathrm{cGAN}}(G,D)=\E_{x,y}\bigl[\log D(x,y)\bigr]+\E_{x}\bigl[\log\bigl(1-D(x,G(x))\bigr)\bigr]$$</div>
+<p class="en">At the optimum the two joint distributions agree: the pairs $(x,G(x))$ are distributed like the pairs $(x,y)$. Without $x$ in the discriminator, only the outputs $G(x)$ and $y$ have to agree as collections. The next figure shows how much that leaves open. The data follows the line $y=0.8\,x$ with some noise. The generator has the same noise, but a slope that you choose.</p>
+<p class="zh">在最佳解處，兩個聯合分布一致：$(x,G(x))$ 的分布與 $(x,y)$ 相同。如果判別器看不到 $x$，就只要求 $G(x)$ 與 $y$ 整體的分布一致。下圖顯示這留下了多大的漏洞。資料沿著直線 $y=0.8\,x$ 分布，並帶有雜訊；生成器的雜訊相同，斜率則由你決定。</p>
+<div class="demo" data-demo="gan5-pair">
+<p class="demo-fallback en">Interactive figure: a generator with adjustable slope is judged by its outputs alone or by input-output pairs. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以可調斜率的生成器，比較「只看輸出」與「看配對」兩種判別器。需要啟用 JavaScript。</p>
+</div>
+<p class="en">This is not only a toy effect. When Isola et al. (2017) removed the condition from the discriminator of Pix2Pix and used no other loss, the generator collapsed to nearly the same output for every input.</p>
+<p class="zh">這不只是玩具模型的現象。Isola 等人（2017）把 Pix2Pix 判別器的條件拿掉，並且不使用其他損失時，生成器便崩塌，對所有輸入幾乎都給出相同的輸出。</p>
+</section>
+
+<section id="translation" data-slides="7-9">
+<h2><span class="en">One task with many names</span><span class="zh">名稱很多，任務只有一個</span></h2>
+<p class="en">Turning a photograph into a segmentation, a photograph into its edges, summer into winter, a photograph into a painting, a grey picture into a coloured one: each of these has its own literature. All of them take an image and return an image of the same scene in another form. This common task is called <b>image-to-image translation</b>.</p>
+<p class="zh">把照片變成分割圖、把照片變成邊緣圖、把夏天變成冬天、把照片變成畫作、把灰階影像變成彩色影像：每一項都有各自的研究文獻。但它們都是輸入一張影像，輸出同一場景的另一種樣貌。這個共同的任務稱為<b>影像轉換</b>（image-to-image translation）。</p>
+<p class="en">With paired data, the standard recipe is to choose a network $\mathcal F$ and a loss $L$, and to minimise the average loss over the training pairs:</p>
+<p class="zh">有成對資料時，標準做法是選擇網路 $\mathcal F$ 與損失 $L$，再讓訓練配對的平均損失最小：</p>
+<div class="eq">$$\argmin_{\mathcal F}\;\E_{x,y}\bigl[L(\mathcal F(x),\,y)\bigr]$$</div>
+<p class="en">The two choices answer two different questions. The loss says <b>what</b> the network should do. The network says <b>how</b> it can do it. A powerful network with the wrong loss reaches the wrong goal very accurately, so we begin with the loss.</p>
+<p class="zh">這兩個選擇回答不同的問題。損失決定網路<b>該做什麼</b>，網路決定<b>如何做到</b>。強大的網路配上錯誤的損失，只會非常精確地達成錯誤的目標，因此我們先談損失。</p>
+</section>
+
+<section id="average" data-slides="10-12">
+<h2><span class="en">Why the obvious loss gives grey birds</span><span class="zh">為什麼最直覺的損失會得到灰色的鳥</span></h2>
+<p class="en">Take colouring as the example. The input is a grey picture of a bird, the target is the colour photograph. The obvious loss compares the two pixel by pixel:</p>
+<p class="zh">以上色為例。輸入是一隻鳥的灰階影像，目標是彩色照片。最直覺的損失是逐像素比較兩者：</p>
+<div class="eq">$$L_2(\hat Y,Y)=\tfrac12\sum_{h,w}\bigl\lVert Y_{h,w}-\hat Y_{h,w}\bigr\rVert_2^2,\qquad \hat Y=\mathcal F(x)$$</div>
+<p class="en">Trained with this loss, networks tend to produce brownish, washed-out birds. The reason is not a weak network. The grey picture does not determine the colour: the same grey bird could be blue or orange. The network must give one answer to an input that has several.</p>
+<p class="zh">用這種損失訓練出來的網路，往往把鳥塗成黯淡的灰褐色。原因不在網路太弱，而在於灰階影像無法決定顏色：同一隻灰色的鳥可能是藍的，也可能是橘的。輸入有好幾個合理答案，網路卻只能給一個。</p>
+<div class="derive">
+<h4><span class="en">Which single answer minimises each loss?</span><span class="zh">哪個單一答案能讓損失最小？</span></h4>
+<p class="en">Fix the input $x$ and let $\hat y$ be the answer for one pixel. For the squared error, set the derivative of the expected loss to zero:</p>
+<p class="zh">固定輸入 $x$，令 $\hat y$ 為某個像素的答案。對平方誤差，令期望損失的導數為零：</p>
+<div class="eq">$$\frac{\partial}{\partial\hat y}\,\tfrac12\E\bigl[(y-\hat y)^2\mid x\bigr]=\hat y-\E[y\mid x]=0\quad\Rightarrow\quad \hat y=\E[y\mid x]$$</div>
+<p class="en">This is the <b>mean</b> of all plausible colours. For the absolute error the derivative is</p>
+<p class="zh">這是所有合理顏色的<b>平均值</b>。對絕對誤差，導數是</p>
+<div class="eq">$$\frac{\partial}{\partial\hat y}\,\E\bigl[|y-\hat y|\mid x\bigr]=P(y&lt;\hat y\mid x)-P(y&gt;\hat y\mid x)=0$$</div>
+<p class="en">so as many values lie below $\hat y$ as above it: the <b>median</b>. Neither of them has to be a colour that ever occurs.</p>
+<p class="zh">也就是小於與大於 $\hat y$ 的機率相等：<b>中位數</b>。兩者都不一定是實際出現過的顏色。</p>
+</div>
+<p class="en">The average of blue and orange is a greyish brown. In the same way, the average of many house fronts with windows in slightly different places is a blurred house front. Blur is what averaging looks like when the uncertainty concerns positions.</p>
+<p class="zh">藍色與橘色的平均是灰褐色。同樣地，許多窗戶位置略有不同的房屋立面，平均起來就是一片模糊的立面。當不確定的是位置時，平均的結果就是模糊。</p>
+<div class="demo" data-demo="gan5-average">
+<p class="demo-fallback en">Interactive figure: the best single colour under L2, L1 and an adversarial loss when blue and orange are both plausible. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：當藍色與橘色都合理時，L2、L1 與對抗損失各自的最佳單一顏色。需要啟用 JavaScript。</p>
+</div>
+<p class="en">The green curve is $-\log D(y)$ for the best discriminator against fakes spread evenly over the axis. This is a simplification: in real training $D$ keeps changing together with $G$. The principle remains. An average is something $D$ never sees among real images, so it earns a low score.</p>
+<p class="zh">綠色曲線是 $-\log D(y)$，其中 $D$ 是面對均勻散布的假樣本時的最佳判別器。這是簡化的情形，實際訓練時 $D$ 會隨 $G$ 不斷改變，但原理相同：平均後的結果從未出現在真實影像中，因此只能得到低分。</p>
+</section>
+
+<section id="handmade" data-slides="13-15">
+<h2><span class="en">Losses made by hand, one task at a time</span><span class="zh">為每個任務手工設計損失</span></h2>
+<p class="en">Before Pix2Pix, the usual cure was to design a better loss for each task. Two examples show how much thought this takes.</p>
+<p class="zh">在 Pix2Pix 之前，常見的解法是為每個任務設計更好的損失。以下兩個例子說明這需要花多少心思。</p>
+<h3><span class="en">Colouring as classification</span><span class="zh">把上色當成分類</span></h3>
+<p class="en">Zhang, Isola and Efros (2016) let the network return a probability for each of 313 colour bins instead of one colour, and train it with cross-entropy:</p>
+<p class="zh">Zhang、Isola 與 Efros（2016）讓網路不再輸出單一顏色，而是對 313 個顏色區間各給一個機率，並以交叉熵訓練：</p>
+<div class="eq">$$L_{\mathrm{color}}(Y,\hat Y)=-\sum_{h,w}\sum_{c}Y_{h,w,c}\,\log\hat Y_{h,w,c}$$</div>
+<p class="en">Here $Y_{h,w,c}$ is the share of bin $c$ in the encoding of the true colour of pixel $(h,w)$, and $\hat Y_{h,w,c}$ is the predicted probability. The minimum is reached when the predicted histogram equals the true one, so “blue or orange, but not grey” can be expressed. The authors also give rare, vivid colours more weight.</p>
+<p class="zh">其中 $Y_{h,w,c}$ 是像素 $(h,w)$ 的真實顏色編碼後，在區間 $c$ 所占的份量，$\hat Y_{h,w,c}$ 則是預測的機率。預測的直方圖與真實直方圖相同時損失最小，因此能表達「藍色或橘色，但不會是灰色」。作者還提高了少見的鮮豔顏色的權重。</p>
+<figure class="fig" id="fig-bins"><div class="fig-row" style="--min:18rem">
+<div><svg viewBox="0 0 384 170" role="img" aria-label="Two groups of colours and their mean in the empty middle" data-zh-aria-label="兩群顏色，平均值落在中間的空白處">
+<rect class="f-rule" x="40" y="112" width="27" height="18"/><rect class="f-rule" x="71" y="40" width="27" height="90"/><rect class="f-rule" x="102" y="76" width="27" height="54"/><rect class="f-rule" x="133" y="119.2" width="27" height="10.8"/><rect class="f-rule" x="164" y="126.4" width="27" height="3.6"/><rect class="f-rule" x="195" y="122.8" width="27" height="7.2"/><rect class="f-rule" x="226" y="97.6" width="27" height="32.4"/><rect class="f-rule" x="257" y="40" width="27" height="90"/><rect class="f-rule" x="288" y="86.8" width="27" height="43.2"/><rect class="f-rule" x="319" y="119.2" width="27" height="10.8"/><path class="ln" d="M34 130H356"/><path class="ln-2 thick" d="M188.8 130V26"/><text x="188.8" y="18" class="en t-mid t-2">one number: the mean</text><text x="188.8" y="18" class="zh t-mid t-2">一個數字：平均值</text><text x="195" y="156" class="en t-mid t-dim">colour bins</text><text x="195" y="156" class="zh t-mid t-dim">顏色區間</text>
+</svg>
+<p class="en"><b>Regression.</b> The network returns one colour. With squared error it is the mean, here in a bin that holds 1% of the data.</p>
+<p class="zh"><b>迴歸。</b>網路輸出一個顏色。使用平方誤差時就是平均值，此處落在只占資料 1% 的區間。</p></div>
+<div><svg viewBox="0 0 384 170" role="img" aria-label="A probability for every colour bin" data-zh-aria-label="每個顏色區間各有一個機率">
+<rect class="f-1" x="40" y="112" width="27" height="18"/><rect class="f-1" x="71" y="40" width="27" height="90"/><rect class="f-1" x="102" y="76" width="27" height="54"/><rect class="f-1" x="133" y="119.2" width="27" height="10.8"/><rect class="f-1" x="164" y="126.4" width="27" height="3.6"/><rect class="f-1" x="195" y="122.8" width="27" height="7.2"/><rect class="f-1" x="226" y="97.6" width="27" height="32.4"/><rect class="f-1" x="257" y="40" width="27" height="90"/><rect class="f-1" x="288" y="86.8" width="27" height="43.2"/><rect class="f-1" x="319" y="119.2" width="27" height="10.8"/><path class="ln" d="M34 130H356"/><text x="195" y="18" class="en t-mid t-1">one probability per bin</text><text x="195" y="18" class="zh t-mid t-1">每個區間一個機率</text><text x="195" y="156" class="en t-mid t-dim">colour bins</text><text x="195" y="156" class="zh t-mid t-dim">顏色區間</text>
+</svg>
+<p class="en"><b>Classification.</b> The network returns the whole histogram. Both groups survive, and one can choose afterwards.</p>
+<p class="zh"><b>分類。</b>網路輸出整個直方圖。兩群顏色都保留下來，之後再作選擇。</p></div>
+</div><figcaption><span class="en">Ten made-up colour bins for one pixel. The same data, two kinds of output.</span><span class="zh">某個像素的十個虛構顏色區間。資料相同，輸出形式不同。</span></figcaption></figure><h3><span class="en">Comparing features instead of pixels</span><span class="zh">比較特徵而非像素</span></h3>
+<p class="en">For tasks such as super-resolution and style transfer, one can compare images through a trained recognition network $\phi$ rather than pixel by pixel. Johnson, Alahi and Fei-Fei (2016) use such <b>perceptual losses</b>. One kind compares the features themselves. Another compares only their second-order statistics, that is, which features tend to occur together:</p>
+<p class="zh">在超解析度、風格轉換等任務中，可以不逐像素比較，而是透過訓練好的辨識網路 $\phi$ 來比較影像。Johnson、Alahi 與 Fei-Fei（2016）就使用這種<b>感知損失</b>（perceptual loss）。其中一種比較特徵本身，另一種只比較特徵的二階統計量，也就是哪些特徵常一起出現：</p>
+<div class="eq">$$L_{\mathrm{cov}}=\bigl\lVert\Sigma(\phi(\hat y))-\Sigma(\phi(y))\bigr\rVert_F^2$$</div>
+<p class="en">Here $\Sigma$ is the covariance matrix of the features over all positions. Because positions are averaged out, this loss describes texture and not layout. In the paper, a close relative of it (the Gram matrix) serves style transfer, while super-resolution uses the feature comparison.</p>
+<p class="zh">其中 $\Sigma$ 是特徵對所有位置計算的共變異數矩陣。由於位置已被平均掉，這種損失描述的是紋理而非布局。在該論文中，與它相近的 Gram 矩陣用於風格轉換，超解析度則採用特徵本身的比較。</p>
+<p class="en">Both losses work, and both had to be invented by experts for their task. Is there a loss that adapts itself to the task? A discriminator is one: it <b>learns</b> what distinguishes the outputs from real images, whatever the task is, and that becomes the loss of the generator.</p>
+<p class="zh">兩種損失都有效，但都得由專家針對任務設計。有沒有能自行適應任務的損失？判別器就是：不論任務為何，它都會<b>學習</b>輸出與真實影像的差別，而這個差別就成為生成器的損失。</p>
+</section>
+
+<section id="pix2pix" data-slides="16-17,26-27">
+<h2><span class="en">Pix2Pix: a learned loss plus L1</span><span class="zh">Pix2Pix：學來的損失加上 L1</span></h2>
+<p class="en">Pix2Pix (Isola et al., 2017) uses one method for all paired tasks: labels to street scenes, labels to house fronts, grey to colour, aerial photographs to maps, day to night, edges to photographs. Only the training pairs change. It combines the conditional adversarial loss with an L1 term:</p>
+<p class="zh">Pix2Pix（Isola 等人，2017）用同一套方法處理所有成對的任務：標籤圖轉街景、標籤圖轉房屋立面、灰階轉彩色、空照圖轉地圖、白天轉夜晚、邊緣圖轉照片。需要更換的只有訓練配對。它把條件式對抗損失與 L1 項結合：</p>
+<div class="eq">$$\boxed{\;G^*=\arg\min_G\max_D\;\mathcal L_{\mathrm{cGAN}}(G,D)+\lambda\,\E_{x,y}\bigl[\norm{y-G(x)}_1\bigr]\;}$$</div>
+<p class="en">Why two terms? They divide the work by scale.</p>
+<p class="zh">為什麼要兩項？它們依尺度分工。</p>
+<ul>
+<li><span class="en"><b>L1 takes care of the low frequencies</b>: the layout, the average brightness, the large areas of colour. It ties the output to the one correct target. Where the target is uncertain it blurs, but a blurred picture is still right on a coarse scale.</span><span class="zh"><b>L1 負責低頻</b>：整體布局、平均亮度、大片的顏色。它把輸出綁在唯一的正確目標上。目標不確定時它會造成模糊，但模糊的影像在粗略尺度上仍然正確。</span></li>
+<li><span class="en"><b>The adversarial term takes care of the high frequencies</b>: sharp edges and texture. It does not ask for the texture of this very target, only for one that a real image could have.</span><span class="zh"><b>對抗項負責高頻</b>：銳利的邊緣與紋理。它不要求與這個目標的紋理完全相同，只要求是真實影像可能出現的紋理。</span></li>
+</ul>
+<p class="en">L2 would also fix the low frequencies. The authors chose L1 because it blurs less. They used $\lambda=100$, which sounds as if L1 dominated. But the two terms have different units: with pixel values around 1 in size, a mean error of 0.01 already contributes 1 to the sum.</p>
+<p class="zh">L2 同樣能處理低頻，作者選擇 L1 是因為它比較不模糊。他們使用 $\lambda=100$，看起來像是 L1 主導一切。但兩項的單位不同：像素值的大小約為 1 時，平均誤差只要 0.01，就已經為總和貢獻 1。</p>
+<p class="en">How do we know that both are needed? The authors generated street scenes from label maps and asked a separate segmentation network to recognise the classes again. The better it succeeds, the more realistic and correct the picture:</p>
+<p class="zh">怎麼知道兩項都需要？作者由標籤圖生成街景，再用另一個分割網路辨識其中的類別。辨識得越好，代表影像越真實、越正確：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Loss of the generator</span><span class="zh">生成器的損失</span></th><th scope="col"><span class="en">Pixels recognised correctly</span><span class="zh">正確辨識的像素比例</span></th><th scope="col"><span class="en">Class IoU</span><span class="zh">類別 IoU</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>L1</th><td data-bi>0.42</td><td data-bi>0.11</td></tr>
+<tr><th scope="row"><span class="en">GAN, D sees the output only</span><span class="zh">GAN，D 只看輸出</span></th><td data-bi>0.22</td><td data-bi>0.01</td></tr>
+<tr><th scope="row"><span class="en">cGAN, D sees the pair</span><span class="zh">cGAN，D 看配對</span></th><td data-bi>0.57</td><td data-bi>0.16</td></tr>
+<tr><th scope="row" data-bi>L1 + GAN</th><td data-bi>0.64</td><td data-bi>0.15</td></tr>
+<tr><th scope="row" data-bi>L1 + cGAN</th><td data-bi>0.66</td><td data-bi>0.17</td></tr>
+<tr><th scope="row"><span class="en">Real photographs</span><span class="zh">真實照片</span></th><td data-bi>0.80</td><td data-bi>0.21</td></tr>
+</tbody></table></div>
+<p class="en">Source: Isola et al. (2017), Table 1, Cityscapes. IoU is the overlap between predicted and true area, divided by their union.</p>
+<p class="zh">資料來源：Isola 等人（2017）表 1，Cityscapes 資料集。IoU 是預測區域與真實區域的交集除以聯集。</p>
+<p class="en">Without L1, the discriminator has to see the pair: 0.57 against 0.22. With L1 the difference is small, because L1 ties the output to the input as well.</p>
+<p class="zh">沒有 L1 時，判別器必須看到配對：0.57 對 0.22。加上 L1 之後差別就很小，因為 L1 同樣會把輸出與輸入綁在一起。</p>
+<h3><span class="en">Where did the noise go?</span><span class="zh">雜訊到哪裡去了？</span></h3>
+<p class="en">A GAN normally starts from noise $z$. In a conditional GAN, $G(x,z)$ could return a different plausible picture for every $z$. The authors tried this and found that the generator learned to ignore $z$. Part of the reason is easy to see: the L1 term punishes variation, because only one target is given for each $x$. They finally supplied noise only through <b>dropout</b> in several layers of the generator, at training and also at test time, and even then the outputs varied little.</p>
+<p class="zh">一般 GAN 從雜訊 $z$ 出發。條件式 GAN 的 $G(x,z)$ 原本可以對每個 $z$ 給出不同的合理影像。作者試過這種做法，發現生成器學會忽略 $z$。部分原因不難理解：每個 $x$ 只有一個目標，因此 L1 項會懲罰變化。最後他們只透過生成器數層中的 <b>dropout</b> 提供雜訊，訓練與測試時都使用，但輸出的變化仍然很小。</p>
+<p class="en">So Pix2Pix gives one good answer, not a sample from all good answers. If the task really has several, a model has to be made to use its noise. BicycleGAN (Zhu et al., 2017) does so by requiring that the latent code can be recovered from the output.</p>
+<p class="zh">所以 Pix2Pix 給出的是一個好答案，而不是從所有好答案中取樣。如果任務確實有多種答案，就必須設法讓模型使用雜訊。BicycleGAN（Zhu 等人，2017）的做法是要求能從輸出還原潛在編碼。</p>
+</section>
+
+<section id="unet" data-slides="26">
+<h2><span class="en">Skip connections: do not squeeze what you can pass on</span><span class="zh">跳接：能直接傳遞的，就不要硬擠過瓶頸</span></h2>
+<p class="en">In image translation, input and output differ on the surface but share their structure: the edges of the sketch are the edges of the photograph. An ordinary encoder–decoder has to press this information through a bottleneck of very low resolution and rebuild it afterwards. That is wasteful, since the information was already available at full resolution.</p>
+<p class="zh">在影像轉換中，輸入與輸出外觀不同，結構卻相同：草圖的邊緣就是照片的邊緣。一般的編碼器－解碼器必須把這些資訊擠過解析度極低的瓶頸層，之後再重建。這很浪費，因為原本就有完整解析度的資訊。</p>
+<figure class="fig" id="fig-unet"><div class="fig-row" style="--min:18rem">
+<div><svg viewBox="0 0 384 200" role="img" aria-label="Encoder-decoder without skip connections" data-zh-aria-label="沒有跳接的編碼器與解碼器">
+<rect class="s-1 box" x="34" y="52" width="22" height="104" rx="3"/><rect class="s-1 box" x="84" y="66" width="22" height="76" rx="3"/><rect class="s-1 box" x="134" y="79" width="22" height="50" rx="3"/><rect class="s-2 box" x="184" y="90" width="22" height="28" rx="3"/><rect class="s-3 box" x="316" y="52" width="22" height="104" rx="3"/><rect class="s-3 box" x="266" y="66" width="22" height="76" rx="3"/><rect class="s-3 box" x="216" y="79" width="22" height="50" rx="3"/><path class="ln-dim" d="M59 104L81 104"/><path class="ln-dim" d="M74.6 101.1L81 104L74.6 106.9"/><path class="ln-dim" d="M109 104L131 104"/><path class="ln-dim" d="M124.6 101.1L131 104L124.6 106.9"/><path class="ln-dim" d="M159 104L181 104"/><path class="ln-dim" d="M174.6 101.1L181 104L174.6 106.9"/><path class="ln-dim" d="M209 104L213 104"/><path class="ln-dim" d="M206.6 101.1L213 104L206.6 106.9"/><path class="ln-dim" d="M241 104L263 104"/><path class="ln-dim" d="M256.6 101.1L263 104L256.6 106.9"/><path class="ln-dim" d="M291 104L313 104"/><path class="ln-dim" d="M306.6 101.1L313 104L306.6 106.9"/><text x="100" y="190" class="en t-mid ">encoder</text><text x="100" y="190" class="zh t-mid ">編碼器</text><text x="272" y="190" class="en t-mid ">decoder</text><text x="272" y="190" class="zh t-mid ">解碼器</text>
+</svg>
+<p class="en"><b>Encoder–decoder.</b> Everything has to pass the narrow middle, including the exact position of each edge.</p>
+<p class="zh"><b>編碼器－解碼器。</b>所有資訊都必須通過狹窄的中段，連每條邊緣的確切位置也不例外。</p></div>
+<div><svg viewBox="0 0 384 200" role="img" aria-label="The same network with three skip connections" data-zh-aria-label="相同的網路加上三條跳接">
+<rect class="s-1 box" x="34" y="52" width="22" height="104" rx="3"/><rect class="s-1 box" x="84" y="66" width="22" height="76" rx="3"/><rect class="s-1 box" x="134" y="79" width="22" height="50" rx="3"/><rect class="s-2 box" x="184" y="90" width="22" height="28" rx="3"/><rect class="s-3 box" x="316" y="52" width="22" height="104" rx="3"/><rect class="s-3 box" x="266" y="66" width="22" height="76" rx="3"/><rect class="s-3 box" x="216" y="79" width="22" height="50" rx="3"/><path class="ln-dim" d="M59 104L81 104"/><path class="ln-dim" d="M74.6 101.1L81 104L74.6 106.9"/><path class="ln-dim" d="M109 104L131 104"/><path class="ln-dim" d="M124.6 101.1L131 104L124.6 106.9"/><path class="ln-dim" d="M159 104L181 104"/><path class="ln-dim" d="M174.6 101.1L181 104L174.6 106.9"/><path class="ln-dim" d="M209 104L213 104"/><path class="ln-dim" d="M206.6 101.1L213 104L206.6 106.9"/><path class="ln-dim" d="M241 104L263 104"/><path class="ln-dim" d="M256.6 101.1L263 104L256.6 106.9"/><path class="ln-dim" d="M291 104L313 104"/><path class="ln-dim" d="M306.6 101.1L313 104L306.6 106.9"/><path class="ln-2" d="M45 50L45 42L327 42L327 50"/><path class="ln-2" d="M329.9 43.6L327 50L324.1 43.6"/><path class="ln-2" d="M95 64L95 56L277 56L277 64"/><path class="ln-2" d="M279.9 57.6L277 64L274.1 57.6"/><path class="ln-2" d="M145 77L145 69L227 69L227 77"/><path class="ln-2" d="M229.9 70.6L227 77L224.1 70.6"/><text x="100" y="190" class="en t-mid ">encoder</text><text x="100" y="190" class="zh t-mid ">編碼器</text><text x="272" y="190" class="en t-mid ">decoder</text><text x="272" y="190" class="zh t-mid ">解碼器</text>
+</svg>
+<p class="en"><b>U-Net.</b> Orange: each decoder stage also receives the encoder features of the same resolution.</p>
+<p class="zh"><b>U-Net。</b>橘線：解碼器的每一階段也會收到相同解析度的編碼器特徵。</p></div>
+</div><figcaption><span class="en">Height stands for resolution. A sketch of the principle, not of a particular network.</span><span class="zh">高度代表解析度。此圖只表示原理，並非特定的網路。</span></figcaption></figure><p class="en">The <b>U-Net</b> (Ronneberger et al., 2015, for segmenting medical images) adds <b>skip connections</b> between encoder and decoder stages of equal resolution. The features are joined along the channel axis. The decoder thus receives two things: from below, what the scene contains; from the side, where exactly the edges are.</p>
+<p class="zh"><b>U-Net</b>（Ronneberger 等人，2015，原本用於醫學影像分割）在解析度相同的編碼器與解碼器階段之間加入<b>跳接</b>（skip connection），並沿通道方向串接特徵。解碼器因此得到兩種資訊：由下方得知場景中有什麼，由側面得知邊緣的確切位置。</p>
+<p class="en">The U-Net does not depend on the adversarial loss. In the experiments of the paper it also beat the plain encoder–decoder when both were trained with L1 alone. The same shape of network returns in <a href="06-diffusion-models.html">diffusion models</a>. In <a href="../assignments/hw2.html">HW2</a> you design one yourself.</p>
+<p class="zh">U-Net 的好處與對抗損失無關。論文的實驗中，即使只用 L1 訓練，它也勝過一般的編碼器－解碼器。同樣形狀的網路還會出現在<a href="06-diffusion-models.html">擴散模型</a>中。在 <a href="../assignments/hw2.html">HW2</a> 裡，你會自己設計一個。</p>
+</section>
+
+<section id="patchgan" data-slides="18-25">
+<h2><span class="en">PatchGAN: many small verdicts</span><span class="zh">PatchGAN：許多個小判決</span></h2>
+<p class="en">L1 already secures the coarse picture. The discriminator can therefore concentrate on details, and for details it does not need to see the whole image. A <b>PatchGAN</b> gives no single verdict. It returns a map of scores, and each score judges one $N\times N$ patch of the image. The patches overlap. The loss is averaged over all scores.</p>
+<p class="zh">L1 已經確保了粗略的畫面，判別器便可以專注於細節，而判斷細節不需要看到整張影像。<b>PatchGAN</b> 不給單一判決，而是輸出一張分數圖，每個分數判斷影像中一個 $N\times N$ 的區塊。區塊彼此重疊，損失則對所有分數取平均。</p>
+<h3><span class="en">A patch is a receptive field</span><span class="zh">區塊就是感受野</span></h3>
+<p class="en">Nobody cuts the image into patches. A stack of convolutions does it by itself: one value in the last layer depends only on a limited window of the input, its <b>receptive field</b>.</p>
+<p class="zh">並沒有人真的把影像切成區塊。一疊卷積層自然就有這種效果：最後一層的一個數值，只取決於輸入中有限的視窗，稱為<b>感受野</b>（receptive field）。</p>
+<figure class="fig" id="fig-field"><div class="fig-scroll" style="--min:46rem">
+<svg viewBox="0 0 840 204" role="img" aria-label="One score depends on ten input pixels after two layers" data-zh-aria-label="經過兩層之後，一個分數取決於十個輸入像素">
+<path class="ln-dim thin" d="M70 151L139 105"/><path class="ln-dim thin" d="M116 151L139 105"/><path class="ln-dim thin" d="M162 151L139 105"/><path class="ln-dim thin" d="M208 151L139 105"/><path class="ln-2" d="M162 151L231 105"/><path class="ln-2" d="M208 151L231 105"/><path class="ln-2" d="M254 151L231 105"/><path class="ln-2" d="M300 151L231 105"/><path class="ln-2" d="M254 151L323 105"/><path class="ln-2" d="M300 151L323 105"/><path class="ln-2" d="M346 151L323 105"/><path class="ln-2" d="M392 151L323 105"/><path class="ln-2" d="M346 151L415 105"/><path class="ln-2" d="M392 151L415 105"/><path class="ln-2" d="M438 151L415 105"/><path class="ln-2" d="M484 151L415 105"/><path class="ln-2" d="M438 151L507 105"/><path class="ln-2" d="M484 151L507 105"/><path class="ln-2" d="M530 151L507 105"/><path class="ln-2" d="M576 151L507 105"/><path class="ln-dim thin" d="M530 151L599 105"/><path class="ln-dim thin" d="M576 151L599 105"/><path class="ln-dim thin" d="M622 151L599 105"/><path class="ln-dim thin" d="M668 151L599 105"/><path class="ln-dim thin" d="M622 151L691 105"/><path class="ln-dim thin" d="M668 151L691 105"/><path class="ln-dim thin" d="M714 151L691 105"/><path class="ln-dim thin" d="M760 151L691 105"/><path class="ln-dim thin" d="M139 87L277 41"/><path class="ln-dim thin" d="M231 87L277 41"/><path class="ln-dim thin" d="M323 87L277 41"/><path class="ln-dim thin" d="M415 87L277 41"/><path class="ln-2" d="M231 87L369 41"/><path class="ln-2" d="M323 87L369 41"/><path class="ln-2" d="M415 87L369 41"/><path class="ln-2" d="M507 87L369 41"/><path class="ln-dim thin" d="M323 87L461 41"/><path class="ln-dim thin" d="M415 87L461 41"/><path class="ln-dim thin" d="M507 87L461 41"/><path class="ln-dim thin" d="M599 87L461 41"/><path class="ln-dim thin" d="M415 87L553 41"/><path class="ln-dim thin" d="M507 87L553 41"/><path class="ln-dim thin" d="M599 87L553 41"/><path class="ln-dim thin" d="M691 87L553 41"/><rect class="s-1 box" x="61" y="151" width="18" height="18"/><rect class="s-1 box" x="107" y="151" width="18" height="18"/><rect class="f-2 box" x="153" y="151" width="18" height="18"/><rect class="f-2 box" x="199" y="151" width="18" height="18"/><rect class="f-2 box" x="245" y="151" width="18" height="18"/><rect class="f-2 box" x="291" y="151" width="18" height="18"/><rect class="f-2 box" x="337" y="151" width="18" height="18"/><rect class="f-2 box" x="383" y="151" width="18" height="18"/><rect class="f-2 box" x="429" y="151" width="18" height="18"/><rect class="f-2 box" x="475" y="151" width="18" height="18"/><rect class="f-2 box" x="521" y="151" width="18" height="18"/><rect class="f-2 box" x="567" y="151" width="18" height="18"/><rect class="s-1 box" x="613" y="151" width="18" height="18"/><rect class="s-1 box" x="659" y="151" width="18" height="18"/><rect class="s-1 box" x="705" y="151" width="18" height="18"/><rect class="s-1 box" x="751" y="151" width="18" height="18"/><rect class="s-1 box" x="130" y="87" width="18" height="18"/><rect class="f-2 box" x="222" y="87" width="18" height="18"/><rect class="f-2 box" x="314" y="87" width="18" height="18"/><rect class="f-2 box" x="406" y="87" width="18" height="18"/><rect class="f-2 box" x="498" y="87" width="18" height="18"/><rect class="s-1 box" x="590" y="87" width="18" height="18"/><rect class="s-1 box" x="682" y="87" width="18" height="18"/><rect class="s-1 box" x="268" y="23" width="18" height="18"/><rect class="f-2 box" x="360" y="23" width="18" height="18"/><rect class="s-1 box" x="452" y="23" width="18" height="18"/><rect class="s-1 box" x="544" y="23" width="18" height="18"/><text x="700" y="37" class="en t-mid ">scores</text><text x="700" y="37" class="zh t-mid ">分數</text><text x="752" y="101" class="en t-mid ">after layer 1</text><text x="752" y="101" class="zh t-mid ">第 1 層之後</text><text x="369" y="194" class="en t-mid t-2">10 input pixels decide this one score</text><text x="369" y="194" class="zh t-mid t-2">這一個分數由 10 個輸入像素決定</text>
+</svg>
+</div><figcaption><span class="en">Receptive field along one axis. Layer 1 has kernel 4 and stride 2, layer 2 has kernel 4 and stride 1. The neighbouring score sees the same number of pixels, two further on.</span><span class="zh">單一方向上的感受野。第 1 層的核為 4、步幅 2，第 2 層的核為 4、步幅 1。相鄰的分數看到同樣數量的像素，只是移動了兩格。</span></figcaption></figure><p class="en">Let layer $i$ have kernel size $k_i$ and stride $s_i$. Start with $r_0=1$ and add, for every layer, the kernel size minus one, measured in input pixels:</p>
+<p class="zh">設第 $i$ 層的核大小為 $k_i$、步幅為 $s_i$。從 $r_0=1$ 開始，每一層加上「核大小減一」，並換算成輸入像素：</p>
+<div class="eq">$$r_i=r_{i-1}+(k_i-1)\prod_{j&lt;i}s_j$$</div>
+<p class="en">For the figure: $1+3\cdot1+3\cdot2=10$. For five layers with kernel 4 and strides 2, 2, 2, 1, 1:</p>
+<p class="zh">以上圖為例：$1+3\cdot1+3\cdot2=10$。若有五層，核皆為 4，步幅依序為 2、2、2、1、1：</p>
+<div class="eq">$$1+3(1+2+4+8+8)=70$$</div>
+<p class="en">This is the well-known 70 × 70 PatchGAN. Strides make the receptive field grow quickly, since every later layer counts in larger steps. The <a href="../assignments/hw2.html#patches">guide to HW2</a> has a figure in which you can change the number of layers.</p>
+<p class="zh">這就是著名的 70 × 70 PatchGAN。步幅會讓感受野快速變大，因為之後每一層都以更大的步伐計算。<a href="../assignments/hw2.html#patches">HW2 指引</a>中有一張可以改變層數的互動圖。</p>
+<h3><span class="en">How large should a patch be?</span><span class="zh">區塊應該多大？</span></h3>
+<p class="en">Isola et al. compared four sizes on images of 256 × 256 pixels, with otherwise equal training. The numbers are the same test as before.</p>
+<p class="zh">Isola 等人在 256 × 256 的影像上比較四種大小，其他訓練條件相同。數值採用與前面相同的測試。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Receptive field</span><span class="zh">感受野</span></th><th scope="col"><span class="en">Pixels recognised</span><span class="zh">正確像素比例</span></th><th scope="col"><span class="en">Class IoU</span><span class="zh">類別 IoU</span></th><th scope="col"><span class="en">What the outputs look like</span><span class="zh">輸出的樣子</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>1 × 1</th><td data-bi>0.39</td><td data-bi>0.10</td><td><span class="en">More colourful than L1 alone, but still blurred.</span><span class="zh">比只用 L1 更有色彩，但仍然模糊。</span></td></tr>
+<tr><th scope="row" data-bi>16 × 16</th><td data-bi>0.65</td><td data-bi>0.17</td><td><span class="en">Sharp, with repeating tile patterns.</span><span class="zh">銳利，但出現重複的磚狀紋路。</span></td></tr>
+<tr><th scope="row" data-bi>70 × 70</th><td data-bi>0.66</td><td data-bi>0.17</td><td><span class="en">Sharp, with fewer such patterns.</span><span class="zh">銳利，這類紋路較少。</span></td></tr>
+<tr><th scope="row" data-bi>286 × 286</th><td data-bi>0.42</td><td data-bi>0.11</td><td><span class="en">Sees the whole image. Not visibly better, and a clearly lower score.</span><span class="zh">看到整張影像，外觀並未更好，分數明顯較低。</span></td></tr>
+</tbody></table></div>
+<p class="en">Source: Isola et al. (2017), Table 3 and Section 4.4. The authors suspect that the largest discriminator is harder to train, as it is deeper and has many more parameters.</p>
+<p class="zh">資料來源：Isola 等人（2017）表 3 與第 4.4 節。作者推測，最大的判別器更深、參數也多得多，因此可能較難訓練。</p>
+<p class="en">What can a small judge miss? The toy below replaces the network with an ideal judge: a patch is accepted if it occurs in any real picture of a tiny world. All real houses in it have one wall colour, regular windows and a drainpipe.</p>
+<p class="zh">小區塊的判別器會漏掉什麼？下面的玩具模型以理想的判別器取代網路：只要某個區塊曾出現在這個小世界的任何真實影像中，就接受它。其中所有真實的房子都只有一種牆色、整齊的窗戶與一根水管。</p>
+<div class="demo" data-demo="gan5-patch">
+<p class="demo-fallback en">Interactive figure: an ideal judge of N by N patches examines four small pictures of houses. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：以理想的 N × N 區塊判別器檢查四張小型房屋影像。需要啟用 JavaScript。</p>
+</div>
+<p class="en">Two consequences follow. A patch discriminator treats distant parts of the image as independent, so long-range mistakes must be prevented by other means: in Pix2Pix, by the L1 term. And within its patch it reports <b>where</b> the fault lies, which one verdict for the whole image cannot do.</p>
+<p class="zh">由此可得兩個結論。區塊判別器把相距較遠的部分視為彼此獨立，因此遠距離的錯誤必須靠其他方式防止，在 Pix2Pix 中就是 L1 項。另一方面，它能指出瑕疵<b>在哪裡</b>，整張影像只給一個判決時則做不到。</p>
+<p class="en">There are practical benefits as well. A small discriminator has fewer parameters and runs faster. Each training image supplies many judged patches instead of one. And since it is fully convolutional, it can be applied to images of any size.</p>
+<p class="zh">它也有實務上的好處。較小的判別器參數較少、速度較快；每張訓練影像提供許多個受評的區塊，而不只是一個；而且它是全卷積網路，可以用於任意大小的影像。</p>
+</section>
+
+<section id="pix2pixhd" data-slides="28-31">
+<h2><span class="en">Pix2PixHD: several scales at once</span><span class="zh">Pix2PixHD：同時處理多種尺度</span></h2>
+<p class="en">At 2048 × 1024 pixels a patch of 70 × 70 is tiny. It sees asphalt, but not a car. A larger receptive field would need a deeper network or larger kernels, and thus more memory. Pix2PixHD (Wang et al., 2018) shrinks the picture instead of enlarging the network.</p>
+<p class="zh">在 2048 × 1024 的影像中，70 × 70 的區塊非常小，看得到柏油路面，卻看不到一輛車。要擴大感受野，就需要更深的網路或更大的核，也就需要更多記憶體。Pix2PixHD（Wang 等人，2018）不放大網路，而是縮小影像。</p>
+<figure class="fig" id="fig-hd"><div class="fig-row" style="--min:18rem">
+<div><svg viewBox="0 0 384 236" role="img" aria-label="Coarse network G1 inside the fine network G2" data-zh-aria-label="粗略網路 G1 位於精細網路 G2 之中">
+<rect class="s-1 box" x="10" y="60" width="62" height="40" rx="3"/><text x="41" y="85" class="en t-mid ">labels</text><text x="41" y="85" class="zh t-mid ">標籤圖</text><path class="ln" d="M74 80L96 80"/><path class="ln" d="M89.6 77.1L96 80L89.6 82.9"/><rect class="s-3 box" x="100" y="56" width="68" height="48" rx="3"/><text x="134" y="85" class="en t-mid t-b">G₂ front</text><text x="134" y="85" class="zh t-mid t-b">G₂ 前段</text><path class="ln" d="M170 80L192 80"/><path class="ln" d="M185.6 77.1L192 80L185.6 82.9"/><circle class="f-paper box" cx="205" cy="80" r="11"/><text x="205" y="85" class="t-mid " data-bi>+</text><path class="ln" d="M218 80L240 80"/><path class="ln" d="M233.6 77.1L240 80L233.6 82.9"/><rect class="s-3 box" x="244" y="56" width="68" height="48" rx="3"/><text x="278" y="85" class="en t-mid t-b">G₂ back</text><text x="278" y="85" class="zh t-mid t-b">G₂ 後段</text><path class="ln" d="M314 80L330 80"/><path class="ln" d="M323.6 77.1L330 80L323.6 82.9"/><text x="354" y="76" class="en t-mid ">full</text><text x="354" y="76" class="zh t-mid ">完整</text><text x="354" y="92" class="en t-mid ">size</text><text x="354" y="92" class="zh t-mid ">尺寸</text><path class="ln-dim" d="M41 104L41 176L96 176"/><path class="ln-dim" d="M89.6 173.1L96 176L89.6 178.9"/><text x="60" y="168" class="en t-mid ">½</text><text x="60" y="168" class="zh t-mid ">½</text><rect class="s-4 box" x="100" y="150" width="68" height="52" rx="3"/><text x="134" y="181" class="t-mid t-b" data-bi>G₁</text><path class="ln" d="M170 176L205 176L205 95"/><path class="ln" d="M202.1 101.4L205 95L207.9 101.4"/><text x="258" y="164" class="en t-mid ">last feature</text><text x="258" y="164" class="zh t-mid ">最後的</text><text x="258" y="180" class="en t-mid ">map of G₁</text><text x="258" y="180" class="zh t-mid ">G₁ 特徵圖</text>
+</svg>
+<p class="en"><b>Generator.</b> G₁ works on the image at half size. G₂ adds its features to those of G₁ and finishes at full size.</p>
+<p class="zh"><b>生成器。</b>G₁ 處理一半大小的影像。G₂ 把自己的特徵與 G₁ 的特徵相加，再完成完整尺寸的輸出。</p></div>
+<div><svg viewBox="0 0 384 236" role="img" aria-label="The same patch size on three scales of one picture" data-zh-aria-label="同樣的區塊大小用於同一影像的三種尺度">
+<rect class="s-1 box" x="14" y="30" width="150" height="150" rx="3"/><rect class="ln-2 thick" x="18" y="34" width="20" height="20"/><text x="89" y="204" class="t-mid " data-bi>D₁</text><text x="89" y="224" class="en t-mid t-dim">full size</text><text x="89" y="224" class="zh t-mid t-dim">原尺寸</text><rect class="s-1 box" x="182" y="30" width="75" height="75" rx="3"/><rect class="ln-2 thick" x="186" y="34" width="20" height="20"/><text x="219.5" y="129" class="t-mid " data-bi>D₂</text><text x="219.5" y="149" class="en t-mid t-dim">½</text><text x="219.5" y="149" class="zh t-mid t-dim">½</text><rect class="s-1 box" x="290" y="30" width="37.5" height="37.5" rx="3"/><rect class="ln-2 thick" x="294" y="34" width="20" height="20"/><text x="308.8" y="91.5" class="t-mid " data-bi>D₃</text><text x="308.8" y="111.5" class="en t-mid t-dim">¼</text><text x="308.8" y="111.5" class="zh t-mid t-dim">¼</text>
+</svg>
+<p class="en"><b>Discriminators.</b> Three networks of the same design. The same patch covers more of the scene on a smaller picture.</p>
+<p class="zh"><b>判別器。</b>三個設計相同的網路。影像越小，同樣大小的區塊涵蓋的場景越多。</p></div>
+</div><figcaption><span class="en">Pix2PixHD works on several scales at once. Patch size and picture size are not to scale with the real model.</span><span class="zh">Pix2PixHD 同時處理多種尺度。圖中區塊與影像的比例並非實際模型的比例。</span></figcaption></figure><p class="en">Three discriminators with identical architecture, but separate weights, judge real and generated images at full, half and quarter size. A window of 70 pixels on the quarter-size image covers about $4\cdot70=280$ pixels of the original. The coarsest discriminator watches over the overall arrangement, the finest over details. Their losses are added:</p>
+<p class="zh">三個架構相同但權重各自獨立的判別器，分別在原尺寸、二分之一與四分之一尺寸上判斷真實與生成影像。在四分之一尺寸的影像上，70 像素的視窗約涵蓋原圖的 $4\cdot70=280$ 像素。最粗略的判別器監督整體配置，最精細的監督細節。它們的損失相加：</p>
+<div class="eq">$$\min_G\max_{D_1,D_2,D_3}\sum_{k=1}^{3}\mathcal L_{\mathrm{GAN}}(G,D_k)$$</div>
+<p class="en">The generator is built from coarse to fine. The global network $G_1$ is trained first at 1024 × 512. Then the enhancer $G_2$ is wrapped around it, and both are trained together at full size. $G_1$ and $G_2$ are different networks; only the discriminators share one design.</p>
+<p class="zh">生成器則由粗到細建構。先以 1024 × 512 訓練全域網路 $G_1$，再把增強網路 $G_2$ 包在外層，兩者一起以完整尺寸訓練。$G_1$ 與 $G_2$ 是不同的網路，只有三個判別器採用相同的設計。</p>
+<p class="en">There are other ways to combine scales. One generator can be judged on several reduced copies of its output, as here. Or the resolution grows during training: ProGAN (Karras et al., 2018) begins with tiny images and adds layers to both networks step by step, each time comparing with real images of the current size. On street scenes from Cityscapes, Pix2PixHD turns a label map into a detailed picture of 2048 × 1024 pixels.</p>
+<p class="zh">尺度還有其他組合方式。可以像這裡一樣，把單一生成器的輸出縮小成幾種尺寸來評判；也可以在訓練中逐步提高解析度：ProGAN（Karras 等人，2018）從極小的影像開始，逐步為兩個網路加上新的層，每次都與當下尺寸的真實影像比較。在 Cityscapes 的街景上，Pix2PixHD 能把標籤圖轉成 2048 × 1024 的細緻影像。</p>
+</section>
+
+<section id="unpaired" data-slides="33-37">
+<h2><span class="en">When there are no pairs</span><span class="zh">沒有配對的時候</span></h2>
+<p class="en">Pairs of labels and photographs are expensive: someone has to mark every pixel. For other tasks they cannot exist. Nobody has a photograph of this horse, in this pose, as a zebra. What we can collect easily is many horses and many zebras.</p>
+<p class="zh">標籤圖與照片的配對很昂貴，因為必須有人標記每個像素。有些任務則根本不可能有配對：沒有人拍得到「這匹馬以同樣姿勢變成斑馬」的照片。能輕易蒐集的，是很多馬與很多斑馬。</p>
+<p class="en">Without pairs we lose both safeguards of Pix2Pix. There is no target for the L1 term, and there are no real pairs $(x,y)$ to show to the discriminator. What remains is a discriminator $D_Y$ that sees outputs only: does $G(x)$ look like a zebra picture? We know from <a href="#conditioning">the beginning of this chapter</a> what such a judge overlooks.</p>
+<p class="zh">沒有配對，Pix2Pix 的兩道保障就都消失了：L1 項沒有目標可以比較，也沒有真實配對 $(x,y)$ 可以給判別器看。剩下的只有判斷輸出的判別器 $D_Y$：$G(x)$ 像不像斑馬的照片？從<a href="#conditioning">本章開頭</a>可知，這種判別器會忽略什麼。</p>
+<figure class="fig" id="fig-maps"><div class="fig-row" style="--min:14rem">
+<div><svg viewBox="0 0 272 190" role="img" aria-label="Each input goes to its own partner" data-zh-aria-label="每個輸入對應到自己的對象">
+<text x="70" y="18" class="en t-mid t-i">x</text><text x="70" y="18" class="zh t-mid t-i">x</text><text x="200" y="18" class="en t-mid t-i">G(x)</text><text x="200" y="18" class="zh t-mid t-i">G(x)</text><path class="ln-dim" d="M86 48L184 48"/><path class="ln-dim" d="M177.6 45.1L184 48L177.6 50.9"/><path class="ln-dim" d="M86 98L184 98"/><path class="ln-dim" d="M177.6 95.1L184 98L177.6 100.9"/><path class="ln-dim" d="M86 148L184 148"/><path class="ln-dim" d="M177.6 145.1L184 148L177.6 150.9"/><circle class="ln" cx="70" cy="48" r="11"/><circle class="f-2" cx="200" cy="48" r="11"/><rect class="ln" x="60" y="88" width="20" height="20"/><rect class="f-2" x="190" y="88" width="20" height="20"/><path class="ln" d="M70 136L82 157H58Z"/><path class="f-2" d="M200 136L212 157H188Z"/>
+</svg>
+<p class="en"><b>What we want.</b> The outputs look like $Y$, and each one keeps the content of its input.</p>
+<p class="zh"><b>我們想要的。</b>輸出像 $Y$ 的影像，而且各自保留輸入的內容。</p></div>
+<div><svg viewBox="0 0 272 190" role="img" aria-label="Each input goes to the partner of another input" data-zh-aria-label="每個輸入都對應到別人的對象">
+<text x="70" y="18" class="en t-mid t-i">x</text><text x="70" y="18" class="zh t-mid t-i">x</text><text x="200" y="18" class="en t-mid t-i">G(x)</text><text x="200" y="18" class="zh t-mid t-i">G(x)</text><path class="ln-dim" d="M86 48L184 98"/><path class="ln-dim" d="M179.6 92.6L184 98L177 97.6"/><path class="ln-dim" d="M86 98L184 148"/><path class="ln-dim" d="M179.6 142.6L184 148L177 147.6"/><path class="ln-dim" d="M86 148L184 48"/><path class="ln-dim" d="M177.5 50.6L184 48L181.6 54.6"/><circle class="ln" cx="70" cy="48" r="11"/><circle class="f-2" cx="200" cy="48" r="11"/><rect class="ln" x="60" y="88" width="20" height="20"/><rect class="f-2" x="190" y="88" width="20" height="20"/><path class="ln" d="M70 136L82 157H58Z"/><path class="f-2" d="M200 136L212 157H188Z"/>
+</svg>
+<p class="en"><b>Swapped.</b> The outputs are the same collection, so $D_Y$ is just as satisfied.</p>
+<p class="zh"><b>對調。</b>輸出的集合完全相同，因此 $D_Y$ 一樣滿意。</p></div>
+<div><svg viewBox="0 0 272 190" role="img" aria-label="All inputs go to one output" data-zh-aria-label="所有輸入都對應到同一個輸出">
+<text x="70" y="18" class="en t-mid t-i">x</text><text x="70" y="18" class="zh t-mid t-i">x</text><text x="200" y="18" class="en t-mid t-i">G(x)</text><text x="200" y="18" class="zh t-mid t-i">G(x)</text><path class="ln-dim" d="M86 48L184 98"/><path class="ln-dim" d="M179.6 92.6L184 98L177 97.6"/><path class="ln-dim" d="M86 98L184 98"/><path class="ln-dim" d="M177.6 95.1L184 98L177.6 100.9"/><path class="ln-dim" d="M86 148L184 98"/><path class="ln-dim" d="M177 98.4L184 98L179.6 103.4"/><circle class="ln" cx="70" cy="48" r="11"/><circle class="ln-dim dash" cx="200" cy="48" r="11"/><rect class="ln" x="60" y="88" width="20" height="20"/><rect class="f-2" x="190" y="88" width="20" height="20"/><path class="ln" d="M70 136L82 157H58Z"/><path class="ln-dim dash" d="M200 136L212 157H188Z"/>
+</svg>
+<p class="en"><b>Collapsed.</b> Every output is realistic on its own, but the input no longer matters.</p>
+<p class="zh"><b>崩塌。</b>每個輸出單獨看都很真實，但輸入已經無關緊要。</p></div>
+</div><figcaption><span class="en">Three generators for unpaired data. Shapes stand for content, filling for style.</span><span class="zh">無配對資料的三種生成器。形狀代表內容，填色代表風格。</span></figcaption></figure><p class="en">Any zebra satisfies $D_Y$, whether or not it stands where the horse stood. In practice, training often ends in the third case, where all inputs lead to one output: mode collapse. In principle $D_Y$ can notice that one, because a single repeated zebra is not the distribution of all zebras. The swapped assignment it can never notice.</p>
+<p class="zh">任何斑馬都能讓 $D_Y$ 滿意，不論牠是否站在原來那匹馬的位置。實務上，訓練常以第三種情況收場，也就是所有輸入都通往同一個輸出：模式崩塌（mode collapse）。原則上 $D_Y$ 能察覺這種情況，因為重複的同一隻斑馬並不等於所有斑馬的分布。至於對調的情況，它永遠無法察覺。</p>
+</section>
+
+<section id="cyclegan" data-slides="38-43">
+<h2><span class="en">CycleGAN: translate back and compare</span><span class="zh">CycleGAN：翻譯回去再比較</span></h2>
+<p class="en">How would you check a translation into a language you do not speak? Have someone else translate it back, and compare the result with the original. CycleGAN (Zhu et al., 2017) applies this old translator’s trick to images. It trains a second generator $F$ in the opposite direction, from $Y$ to $X$, and demands that the round trip ends where it began.</p>
+<p class="zh">如果譯文是你不懂的語言，要如何檢查？可以請另一個人把它翻譯回來，再與原文比較。CycleGAN（Zhu 等人，2017）把譯者的這個老方法用在影像上：訓練第二個方向相反的生成器 $F$，由 $Y$ 到 $X$，並要求往返一趟之後回到起點。</p>
+<figure class="fig" id="fig-cycle"><div class="fig-scroll" style="--min:46rem">
+<svg viewBox="0 0 840 290" role="img" aria-label="Forward cycle from x and backward cycle from y" data-zh-aria-label="由 x 出發的前向循環與由 y 出發的反向循環">
+<text x="70" y="40" class="en t-mid ">forward</text><text x="70" y="40" class="zh t-mid ">前向</text><text x="70" y="190" class="en t-mid ">backward</text><text x="70" y="190" class="zh t-mid ">反向</text><rect class="s-1 box" x="150" y="14" width="60" height="42" rx="3"/><text x="180" y="40" class="en t-mid t-i">x</text><text x="180" y="40" class="zh t-mid t-i">x</text><path class="ln-3" d="M214 35L386 35"/><path class="ln-3" d="M379.6 32.1L386 35L379.6 37.9"/><text x="300" y="27" class="en t-mid t-i t-3">G</text><text x="300" y="27" class="zh t-mid t-i t-3">G</text><rect class="s-2 box" x="390" y="14" width="60" height="42" rx="3"/><text x="420" y="40" class="en t-mid t-i">G(x)</text><text x="420" y="40" class="zh t-mid t-i">G(x)</text><path class="ln-4" d="M454 35L626 35"/><path class="ln-4" d="M619.6 32.1L626 35L619.6 37.9"/><text x="540" y="27" class="en t-mid t-i t-4">F</text><text x="540" y="27" class="zh t-mid t-i t-4">F</text><rect class="s-1 box" x="630" y="14" width="60" height="42" rx="3"/><text x="660" y="40" class="en t-mid t-i">F(G(x))</text><text x="660" y="40" class="zh t-mid t-i">F(G(x))</text><path class="ln" d="M420 58L420 80"/><path class="ln" d="M422.9 73.6L420 80L417.1 73.6"/><text x="420" y="96" class="en t-mid t-i">D<tspan dy="4" font-size="11">Y</tspan></text><text x="420" y="96" class="zh t-mid t-i">D<tspan dy="4" font-size="11">Y</tspan></text><path class="ln-2 dash" d="M180 60V112H660V60"/><text x="420" y="130" class="en t-mid t-2">cycle loss compares the two ends</text><text x="420" y="130" class="zh t-mid t-2">循環損失比較兩端</text><rect class="s-1 box" x="150" y="162" width="60" height="42" rx="3"/><text x="180" y="188" class="en t-mid t-i">y</text><text x="180" y="188" class="zh t-mid t-i">y</text><path class="ln-4" d="M214 183L386 183"/><path class="ln-4" d="M379.6 180.1L386 183L379.6 185.9"/><text x="300" y="175" class="en t-mid t-i t-4">F</text><text x="300" y="175" class="zh t-mid t-i t-4">F</text><rect class="s-2 box" x="390" y="162" width="60" height="42" rx="3"/><text x="420" y="188" class="en t-mid t-i">F(y)</text><text x="420" y="188" class="zh t-mid t-i">F(y)</text><path class="ln-3" d="M454 183L626 183"/><path class="ln-3" d="M619.6 180.1L626 183L619.6 185.9"/><text x="540" y="175" class="en t-mid t-i t-3">G</text><text x="540" y="175" class="zh t-mid t-i t-3">G</text><rect class="s-1 box" x="630" y="162" width="60" height="42" rx="3"/><text x="660" y="188" class="en t-mid t-i">G(F(y))</text><text x="660" y="188" class="zh t-mid t-i">G(F(y))</text><path class="ln" d="M420 206L420 228"/><path class="ln" d="M422.9 221.6L420 228L417.1 221.6"/><text x="420" y="244" class="en t-mid t-i">D<tspan dy="4" font-size="11">X</tspan></text><text x="420" y="244" class="zh t-mid t-i">D<tspan dy="4" font-size="11">X</tspan></text><path class="ln-2 dash" d="M180 208V260H660V208"/><text x="420" y="278" class="en t-mid t-2">cycle loss compares the two ends</text><text x="420" y="278" class="zh t-mid t-2">循環損失比較兩端</text>
+</svg>
+</div><figcaption><span class="en">CycleGAN has two generators and two discriminators. The output in the middle must convince the discriminator of its domain; the output on the right must return to the start.</span><span class="zh">CycleGAN 有兩個生成器與兩個判別器。中間的輸出必須說服該領域的判別器，右側的輸出則必須回到起點。</span></figcaption></figure><h3><span class="en">The objective</span><span class="zh">目標函數</span></h3>
+<p class="en">Each direction has an ordinary adversarial loss with the discriminator of its target domain. For $G$:</p>
+<p class="zh">每個方向都有一般的對抗損失，使用目標領域的判別器。以 $G$ 為例：</p>
+<div class="eq">$$\mathcal L_{\mathrm{GAN}}(G,D_Y)=\E_{y}\bigl[\log D_Y(y)\bigr]+\E_{x}\bigl[\log\bigl(1-D_Y(G(x))\bigr)\bigr]$$</div>
+<p class="en">and the same for $F$ with $D_X$, which compares real $x$ with $F(y)$. The <b>cycle consistency loss</b> measures both round trips:</p>
+<p class="zh">$F$ 與 $D_X$ 也是如此，$D_X$ 比較的是真實的 $x$ 與 $F(y)$。<b>循環一致性損失</b>（cycle consistency loss）則衡量兩個方向的往返：</p>
+<div class="eq">$$\mathcal L_{\mathrm{cyc}}(G,F)=\E_{x}\bigl[\norm{F(G(x))-x}_1\bigr]+\E_{y}\bigl[\norm{G(F(y))-y}_1\bigr]$$</div>
+<div class="eq">$$\boxed{\;\min_{G,F}\max_{D_X,D_Y}\;\mathcal L_{\mathrm{GAN}}(G,D_Y)+\mathcal L_{\mathrm{GAN}}(F,D_X)+\lambda\,\mathcal L_{\mathrm{cyc}}(G,F)\;}$$</div>
+<p class="en">The paper uses $\lambda=10$. If three different horses become the same zebra, $F$ cannot know which horse to return. It is right for at most one of them and pays for the others. So $G$ is pushed to keep the pose and the background of $x$ in its output, because $F$ needs them.</p>
+<p class="zh">論文使用 $\lambda=10$。如果三匹不同的馬都變成同一隻斑馬，$F$ 就無法得知該還原成哪一匹，最多只能答對其中一匹，其餘都要付出代價。因此 $G$ 被迫在輸出中保留 $x$ 的姿勢與背景，因為 $F$ 需要這些資訊。</p>
+<div class="demo" data-demo="gan5-cycle">
+<p class="demo-fallback en">Interactive figure: eight inputs are mapped to a chosen number of outputs and back, with the cycle loss for each case. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：八個輸入對應到指定數量的輸出再轉換回來，並顯示各情況的循環損失。需要啟用 JavaScript。</p>
+</div>
+<div class="warn">
+<h4><span class="en">A closed cycle does not prove a correct translation</span><span class="zh">循環能回到起點，不代表轉換正確</span></h4>
+<p class="en">Cycle consistency asks for a mapping that can be undone. If $G$ mirrored every picture, so that a horse facing left became a zebra facing right, $F$ could mirror it back and the loss would be 0. So the loss alone does not explain why CycleGAN often finds sensible mappings. The design of its networks probably helps: the authors suspect that their generator is suited to changing appearance rather than geometry. A generator can also cheat: Chu et al. (2017) found that it may hide details of the input in a faint high-frequency pattern, from which $F$ restores them.</p>
+<p class="zh">循環一致性要求的是可以還原的映射。如果 $G$ 把每張影像左右翻轉，讓朝左的馬變成朝右的斑馬，$F$ 只要再翻轉回來，損失就是 0。因此，單靠這個損失無法解釋 CycleGAN 為何常能找到合理的映射。網路的設計可能也有幫助：作者推測，他們的生成器適合改變外觀，而不適合改變幾何形狀。生成器也可能作弊：Chu 等人（2017）發現，它可能把輸入的細節藏在微弱的高頻圖樣中，讓 $F$ 藉此還原。</p>
+</div>
+<h3><span class="en">Using it</span><span class="zh">實際使用</span></h3>
+<p class="en">After training, translation needs only one network: $G$ for horse to zebra, or $F$ for the way back. The other generator and both discriminators were needed for training only. The method also turns Monet paintings into photograph-like pictures, and summer into winter, each in both directions.</p>
+<p class="zh">訓練完成後，轉換只需要一個網路：馬變斑馬用 $G$，反方向則用 $F$。另一個生成器與兩個判別器都只在訓練時使用。這種方法也能把莫內的畫轉成類似照片的影像、把夏天轉成冬天，而且兩個方向都可以。</p>
+<p class="en">Some details that made it work in the paper:</p>
+<p class="zh">論文中幾個讓它奏效的細節：</p>
+<ul>
+<li><span class="en">A least-squares adversarial loss replaces the logarithms; training was more stable.</span><span class="zh">以最小平方的對抗損失取代對數形式，訓練更穩定。</span></li>
+<li><span class="en">The discriminators are 70 × 70 PatchGANs. They are trained on a pool of the 50 most recently generated images, not only on the newest ones, which reduces oscillation.</span><span class="zh">判別器是 70 × 70 的 PatchGAN。訓練時使用由最近 50 張生成影像組成的緩衝區，而不只是最新的影像，以減少震盪。</span></li>
+<li><span class="en">For paintings to photographs, an <b>identity loss</b> is added: a generator that is given an image already in its target domain should leave it unchanged. Otherwise the colours may drift, for instance from midday to sunset.</span><span class="zh">在畫作轉照片的任務中加入<b>恆等損失</b>（identity loss）：輸入若已屬於目標領域，生成器應維持不變。否則色調可能飄移，例如由正午變成黃昏。</span></li>
+</ul>
+<p class="en">It has limits too. Changes of colour and texture work well, changes of shape rarely do: dogs translated to cats came out almost unchanged. And content missing from the training set causes failures. A rider on the horse also receives stripes, since the training pictures had no riders.</p>
+<p class="zh">它也有侷限。改變顏色與紋理的效果很好，改變形狀則很少成功：把狗轉成貓時，結果幾乎沒有變化。訓練集中沒有的內容也會導致失敗：馬背上的騎士也會被畫上條紋，因為訓練影像裡沒有騎士。</p>
+</section>
+
+<section id="text-to-image" data-slides="45-46">
+<h2><span class="en">Text as the condition</span><span class="zh">以文字作為條件</span></h2>
+<p class="en">The condition need not be an image. Reed et al. (2016) generate pictures of birds and flowers, 64 × 64 pixels in size, from sentences. A sentence $t$ cannot be fed to a convolution directly, so a text encoder $\varphi$, trained beforehand to bring matching texts and images together, first turns it into a dense vector $\varphi(t)$.</p>
+<p class="zh">條件不一定是影像。Reed 等人（2016）由句子生成 64 × 64 的鳥類與花卉影像。句子 $t$ 無法直接送進卷積層，因此先由文字編碼器 $\varphi$ 把它變成稠密向量 $\varphi(t)$；這個編碼器事先訓練過，會讓相符的文字與影像彼此接近。</p>
+<figure class="fig" id="fig-text"><div class="fig-scroll" style="--min:46rem">
+<svg viewBox="0 0 840 200" role="img" aria-label="Text embedding used by generator and discriminator" data-zh-aria-label="文字嵌入同時供生成器與判別器使用">
+<rect class="f-panel box" x="20" y="20" width="170" height="40" rx="3"/><text x="105" y="45" class="en t-mid ">“a purple flower …”</text><text x="105" y="45" class="zh t-mid ">「一朵紫色的花……」</text><path class="ln" d="M194 40L226 40"/><path class="ln" d="M219.6 37.1L226 40L219.6 42.9"/><rect class="s-4 box" x="230" y="20" width="100" height="40" rx="3"/><text x="280" y="45" class="en t-mid ">text encoder</text><text x="280" y="45" class="zh t-mid ">文字編碼器</text><path class="ln" d="M334 40L364 40"/><path class="ln" d="M357.6 37.1L364 40L357.6 42.9"/><text x="392" y="45" class="en t-mid t-i">φ(t)</text><text x="392" y="45" class="zh t-mid t-i">φ(t)</text><path class="ln-4" d="M392 54L392 84L300 84L300 112"/><path class="ln-4" d="M302.9 105.6L300 112L297.1 105.6"/><path class="ln-4" d="M392 54L392 84L640 84L640 112"/><path class="ln-4" d="M642.9 105.6L640 112L637.1 105.6"/><text x="180" y="143" class="en t-mid t-i">z</text><text x="180" y="143" class="zh t-mid t-i">z</text><path class="ln" d="M192 138L236 138"/><path class="ln" d="M229.6 135.1L236 138L229.6 140.9"/><rect class="s-3 box" x="240" y="116" width="120" height="44" rx="3"/><text x="300" y="143" class="t-mid t-b" data-bi>G</text><path class="ln" d="M364 138L436 138"/><path class="ln" d="M429.6 135.1L436 138L429.6 140.9"/><rect class="s-1 box" x="440" y="116" width="64" height="44" rx="3"/><text x="472" y="143" class="en t-mid t-i">x̂</text><text x="472" y="143" class="zh t-mid t-i">x̂</text><path class="ln" d="M508 138L576 138"/><path class="ln" d="M569.6 135.1L576 138L569.6 140.9"/><rect class="s-2 box" x="580" y="116" width="120" height="44" rx="3"/><text x="640" y="143" class="t-mid t-b" data-bi>D</text><path class="ln" d="M704 138L742 138"/><path class="ln" d="M735.6 135.1L742 138L735.6 140.9"/><text x="788" y="134" class="en t-mid ">real, and</text><text x="788" y="134" class="zh t-mid ">真實，且</text><text x="788" y="150" class="en t-mid ">fits the text?</text><text x="788" y="150" class="zh t-mid ">符合文字？</text><text x="300" y="184" class="en t-mid t-dim">joined to z</text><text x="300" y="184" class="zh t-mid t-dim">與 z 串接</text><text x="640" y="184" class="en t-mid t-dim">joined to the features of the image</text><text x="640" y="184" class="zh t-mid t-dim">與影像特徵串接</text>
+</svg>
+</div><figcaption><span class="en">Text-to-image GAN of Reed et al. (2016). The same embedding of the sentence enters both networks.</span><span class="zh">Reed 等人（2016）的文字生成影像 GAN。同一個句子嵌入同時送入兩個網路。</span></figcaption></figure><p class="en">The generator receives noise and text, $\hat x=G(z,\varphi(t))$. Here $z$ is useful: it carries what the sentence leaves open, such as pose and background. The discriminator joins the text vector to its image features and returns $D(\hat x,\varphi(t))$. As in the first section, both networks see the condition.</p>
+<p class="zh">生成器接收雜訊與文字，$\hat x=G(z,\varphi(t))$。此處的 $z$ 確實有用：它承載句子沒有說明的部分，例如姿勢與背景。判別器把文字向量與影像特徵串接，輸出 $D(\hat x,\varphi(t))$。和第一節一樣，兩個網路都看得到條件。</p>
+<h3><span class="en">Teaching the discriminator to read</span><span class="zh">教判別器讀懂文字</span></h3>
+<p class="en">A fake pair can be wrong in two ways: the picture is unrealistic, or it is realistic but does not fit the text. With ordinary training, $D$ sees the second fault only when $G$ happens to produce it. The authors therefore add a third kind of pair:</p>
+<p class="zh">生成配對的錯誤有兩種：影像不真實，或影像真實卻與文字不符。一般訓練中，只有在 $G$ 碰巧產生第二種錯誤時，$D$ 才看得到。因此作者加入第三種配對：</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Image</span><span class="zh">影像</span></th><th scope="col"><span class="en">Text</span><span class="zh">文字</span></th><th scope="col"><span class="en">D should answer</span><span class="zh">D 應回答</span></th><th scope="col"><span class="en">What D learns</span><span class="zh">D 學到什麼</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">real</span><span class="zh">真實</span></th><td><span class="en">matching</span><span class="zh">相符</span></td><td><span class="en">real</span><span class="zh">真</span></td><td><span class="en">What a correct pair looks like.</span><span class="zh">正確的配對是什麼樣子。</span></td></tr>
+<tr><th scope="row"><span class="en">real</span><span class="zh">真實</span></th><td><span class="en">of another image</span><span class="zh">屬於別的影像</span></td><td><span class="en">fake</span><span class="zh">假</span></td><td><span class="en">The text matters.</span><span class="zh">文字很重要。</span></td></tr>
+<tr><th scope="row"><span class="en">generated</span><span class="zh">生成</span></th><td><span class="en">matching</span><span class="zh">相符</span></td><td><span class="en">fake</span><span class="zh">假</span></td><td><span class="en">What generated images look like.</span><span class="zh">生成的影像有什麼特徵。</span></td></tr>
+</tbody></table></div>
+<p class="en">Since then, <a href="06-diffusion-models.html">diffusion models</a> have become the leading method for this task (survey by Zhang et al., 2023). The question stays the same: how does the text reach every part of the network?</p>
+<p class="zh">此後，<a href="06-diffusion-models.html">擴散模型</a>已成為這項任務的主流方法（見 Zhang 等人 2023 年的綜述），但問題依舊：文字如何影響網路的每個部分？</p>
+</section>
+
+<section id="face-aging" data-slides="48-49">
+<h2><span class="en">Changing the age, keeping the person</span><span class="zh">改變年齡，但仍是同一個人</span></h2>
+<p class="en">Age-cGAN (Antipov et al., 2017) is a conditional GAN whose condition is one of six age groups, from 0–18 to 60+, written as a one-hot vector $y$. It can draw a new face of any group: $G(z,y)$. To age a <em>given</em> face, we need the code $z$ of that face. A GAN has no encoder, so where does $z$ come from?</p>
+<p class="zh">Age-cGAN（Antipov 等人，2017）是一種條件式 GAN，條件是六個年齡層之一，由 0–18 到 60+，以 one-hot 向量 $y$ 表示。它能畫出任一年齡層的新臉孔：$G(z,y)$。但要讓<em>指定的</em>臉變老，就需要那張臉的編碼 $z$。GAN 沒有編碼器，$z$ 從哪裡來？</p>
+<figure class="fig" id="fig-age"><div class="fig-scroll" style="--min:46rem">
+<svg viewBox="0 0 840 232" role="img" aria-label="Finding a latent code, then changing the age" data-zh-aria-label="先找出潛在編碼，再改變年齡">
+<rect class="f-panel box" x="8" y="28" width="560" height="196" rx="3"/><rect class="f-panel box" x="584" y="28" width="248" height="196" rx="3"/><text x="288" y="20" class="en t-mid t-b">1. find the code of this face</text><text x="288" y="20" class="zh t-mid t-b">1. 找出這張臉的編碼</text><text x="708" y="20" class="en t-mid t-b">2. change the age</text><text x="708" y="20" class="zh t-mid t-b">2. 改變年齡</text><rect class="s-1 box" x="24" y="66" width="70" height="44" rx="3"/><text x="59" y="93" class="en t-mid ">face x</text><text x="59" y="93" class="zh t-mid ">臉 x</text><path class="ln" d="M98 88L122 88"/><path class="ln" d="M115.6 85.1L122 88L115.6 90.9"/><rect class="s-4 box" x="126" y="66" width="60" height="44" rx="3"/><text x="156" y="93" class="t-mid t-b" data-bi>E</text><path class="ln" d="M190 88L214 88"/><path class="ln" d="M207.6 85.1L214 88L207.6 90.9"/><text x="232" y="93" class="en t-mid t-i">z₀</text><text x="232" y="93" class="zh t-mid t-i">z₀</text><path class="ln" d="M248 88L272 88"/><path class="ln" d="M265.6 85.1L272 88L265.6 90.9"/><rect class="s-2 box" x="276" y="56" width="150" height="64" rx="3"/><text x="351" y="93" class="t-mid t-b" data-bi></text><text x="351" y="84" class="en t-mid ">optimise z for</text><text x="351" y="84" class="zh t-mid ">最佳化 z，使</text><text x="351" y="102" class="en t-mid ">the same identity</text><text x="351" y="102" class="zh t-mid ">身分保持不變</text><path class="ln" d="M430 88L486 88"/><path class="ln" d="M479.6 85.1L486 88L479.6 90.9"/><text x="508" y="93" class="en t-mid t-i">z*</text><text x="508" y="93" class="zh t-mid t-i">z*</text><rect class="s-3 box" x="276" y="162" width="150" height="40" rx="3"/><text x="351" y="187" class="en t-mid t-i">G(z, y₀)</text><text x="351" y="187" class="zh t-mid t-i">G(z, y₀)</text><path class="ln" d="M326 124L326 158"/><path class="ln" d="M328.9 151.6L326 158L323.1 151.6"/><path class="ln" d="M376 158L376 124"/><path class="ln" d="M373.1 130.4L376 124L378.9 130.4"/><path class="ln-1" d="M59 114L59 144L262 144L262 106L272 106"/><path class="ln-1" d="M265.6 103.1L272 106L265.6 108.9"/><text x="150" y="164" class="en t-mid t-1">compare identity features</text><text x="150" y="164" class="zh t-mid t-1">比較身分特徵</text><path class="ln" d="M528 88L610 88"/><path class="ln" d="M603.6 85.1L610 88L603.6 90.9"/><rect class="s-3 box" x="614" y="66" width="90" height="44" rx="3"/><text x="659" y="93" class="t-mid t-b" data-bi>G</text><path class="ln-2" d="M659 150L659 114"/><path class="ln-2" d="M656.1 120.4L659 114L661.9 120.4"/><text x="659" y="168" class="en t-mid t-2">age “60+”</text><text x="659" y="168" class="zh t-mid t-2">年齡「60+」</text><path class="ln" d="M708 88L736 88"/><path class="ln" d="M729.6 85.1L736 88L729.6 90.9"/><rect class="s-1 box" x="740" y="66" width="78" height="44" rx="3"/><text x="779" y="93" class="en t-mid ">older face</text><text x="779" y="93" class="zh t-mid ">變老的臉</text>
+</svg>
+</div><figcaption><span class="en">Age-cGAN of Antipov et al. (2017). Step 1 keeps the original age y₀ and searches for the code. Step 2 keeps the code and exchanges the age.</span><span class="zh">Antipov 等人（2017）的 Age-cGAN。第 1 步固定原本的年齡 y₀，尋找編碼；第 2 步固定編碼，換掉年齡。</span></figcaption></figure><ol class="algo">
+<li><span class="en">Train an encoder $E$ on generated faces, for which the true $z$ is known. It gives a first guess $z_0=E(x)$.</span><span class="zh">用生成的臉孔訓練編碼器 $E$，因為這些臉的真正 $z$ 是已知的。由它得到初步猜測 $z_0=E(x)$。</span></li>
+<li><p class="en">Improve the guess by optimisation. With the age group $y_0$ of the photograph and a face recognition network $FR$, search for the code whose picture shows the same person:</p>
+<p class="zh">以最佳化改進這個猜測。利用照片的年齡層 $y_0$ 與人臉辨識網路 $FR$，尋找能生成同一個人的編碼：</p>
+<div class="eq">$$z^*=\argmin_z\;\bigl\lVert FR(x)-FR\bigl(G(z,y_0)\bigr)\bigr\rVert_2$$</div>
+</li>
+<li><span class="en">Keep $z^*$ and exchange the condition: $x_{\text{target}}=G(z^*,y_{\text{target}})$.</span><span class="zh">保留 $z^*$，換掉條件：$x_{\text{target}}=G(z^*,y_{\text{target}})$。</span></li>
+</ol>
+<p class="en">Why compare identity features and not pixels? Pixels are dominated by background, hair and glasses, and pixel errors lead to blur. The authors tested with a separate face recognition program how often the reconstruction was still accepted as the same person: 53.2% for the first guess, 59.8% after optimising pixels, 82.9% after optimising identity.</p>
+<p class="zh">為什麼比較身分特徵，而不是像素？像素誤差主要受背景、頭髮與眼鏡影響，而且會導致模糊。作者用另一套人臉辨識程式測試，重建後仍被認定為同一人的比例：初步猜測為 53.2%，以像素最佳化後為 59.8%，以身分最佳化後為 82.9%。</p>
+<p class="en">The scheme rests on an assumption: $z$ should describe the person and $y$ only the age. The training encourages this but does not enforce it.</p>
+<p class="zh">這套做法有一個前提：$z$ 描述的是人，$y$ 只描述年齡。訓練過程有助於形成這種分工，但並不強制。</p>
+</section>
+
+<section id="video" data-slides="51">
+<h2><span class="en">Video: predicting the next frame</span><span class="zh">影片：預測下一格</span></h2>
+<p class="en">Given the last few frames of a video, what comes next? This is image translation again, with several input images. And it has the same difficulty: the future is uncertain. A person may step left or right. A network trained with squared error shows a faint ghost of both, and the blur grows when its own predictions are fed back in.</p>
+<p class="zh">給定影片的前幾格，下一格是什麼？這同樣是影像轉換，只是輸入有好幾張，也面臨同樣的困難：未來並不確定。一個人可能往左走，也可能往右走。以平方誤差訓練的網路會畫出兩者重疊的淡影；若再把自己的預測當成輸入，模糊會越來越嚴重。</p>
+<figure class="fig" id="fig-video"><div class="fig-scroll" style="--min:46rem">
+<svg viewBox="0 0 840 216" role="img" aria-label="Generator predicts the next frame, discriminator sees the sequence" data-zh-aria-label="生成器預測下一格，判別器看到整段序列">
+<rect class="s-1 box" x="14" y="34" width="38" height="46" rx="3"/><text x="33" y="62" class="en t-mid t-sm">t−4</text><text x="33" y="62" class="zh t-mid t-sm">t−4</text><rect class="s-1 box" x="58" y="34" width="38" height="46" rx="3"/><text x="77" y="62" class="en t-mid t-sm">t−3</text><text x="77" y="62" class="zh t-mid t-sm">t−3</text><rect class="s-1 box" x="102" y="34" width="38" height="46" rx="3"/><text x="121" y="62" class="en t-mid t-sm">t−2</text><text x="121" y="62" class="zh t-mid t-sm">t−2</text><rect class="s-1 box" x="146" y="34" width="38" height="46" rx="3"/><text x="165" y="62" class="en t-mid t-sm">t−1</text><text x="165" y="62" class="zh t-mid t-sm">t−1</text><text x="100" y="20" class="en t-mid ">past frames</text><text x="100" y="20" class="zh t-mid ">過去的影格</text><path class="ln" d="M194 57L236 57"/><path class="ln" d="M229.6 54.1L236 57L229.6 59.9"/><rect class="s-3 box" x="240" y="35" width="110" height="44" rx="3"/><text x="295" y="62" class="t-mid t-b" data-bi>G</text><path class="ln" d="M354 57L392 57"/><path class="ln" d="M385.6 54.1L392 57L385.6 59.9"/><rect class="s-2 box" x="396" y="34" width="38" height="46" rx="3"/><text x="415" y="62" class="en t-mid t-sm">t</text><text x="415" y="62" class="zh t-mid t-sm">t</text><text x="415" y="20" class="en t-mid t-2">predicted</text><text x="415" y="20" class="zh t-mid t-2">預測</text><path class="ln-dim dash" d="M440 57H540"/><text x="490" y="48" class="en t-mid ">distance</text><text x="490" y="48" class="zh t-mid ">距離</text><rect class="s-1 box" x="546" y="34" width="38" height="46" rx="3"/><text x="565" y="62" class="en t-mid t-sm">t</text><text x="565" y="62" class="zh t-mid t-sm">t</text><text x="565" y="20" class="en t-mid ">true next frame</text><text x="565" y="20" class="zh t-mid ">真正的下一格</text><rect class="s-1 box" x="240" y="144" width="38" height="46" rx="3"/><text x="259" y="172" class="en t-mid t-sm">t−4</text><text x="259" y="172" class="zh t-mid t-sm">t−4</text><rect class="s-1 box" x="284" y="144" width="38" height="46" rx="3"/><text x="303" y="172" class="en t-mid t-sm">t−3</text><text x="303" y="172" class="zh t-mid t-sm">t−3</text><rect class="s-1 box" x="328" y="144" width="38" height="46" rx="3"/><text x="347" y="172" class="en t-mid t-sm">t−2</text><text x="347" y="172" class="zh t-mid t-sm">t−2</text><rect class="s-1 box" x="372" y="144" width="38" height="46" rx="3"/><text x="391" y="172" class="en t-mid t-sm">t−1</text><text x="391" y="172" class="zh t-mid t-sm">t−1</text><rect class="s-2 box" x="416" y="144" width="38" height="46" rx="3"/><text x="435" y="172" class="en t-mid t-sm">t</text><text x="435" y="172" class="zh t-mid t-sm">t</text><path class="ln-2" d="M415 82L430 140"/><path class="ln-2" d="M431.2 133.1L430 140L425.6 134.5"/><path class="ln-1" d="M100 84L100 167L234 167"/><path class="ln-1" d="M227.6 164.1L234 167L227.6 169.9"/><path class="ln" d="M460 167L516 167"/><path class="ln" d="M509.6 164.1L516 167L509.6 169.9"/><rect class="s-2 box" x="520" y="145" width="110" height="44" rx="3"/><text x="575" y="172" class="t-mid t-b" data-bi>D</text><path class="ln" d="M634 167L666 167"/><path class="ln" d="M659.6 164.1L666 167L659.6 169.9"/><text x="752" y="163" class="en t-mid ">is the last frame real,</text><text x="752" y="163" class="zh t-mid ">在前面影格之後，</text><text x="752" y="180" class="en t-mid ">given the ones before?</text><text x="752" y="180" class="zh t-mid ">最後一格是真的嗎？</text>
+</svg>
+</div><figcaption><span class="en">Predicting the next frame. The generator is trained by a distance and by a discriminator that sees the past frames together with the last one.</span><span class="zh">預測下一格影像。訓練生成器的有兩者：與真實影格的距離，以及同時看到過去影格與最後一格的判別器。</span></figcaption></figure><p class="en">The remedy is familiar as well: a distance to the true frame, plus a discriminator. The discriminator receives the past frames together with the last one and decides whether that <b>last</b> frame is real. The past frames are its condition. It can therefore reject a sharp frame that does not continue the motion. Mathieu, Couprie and LeCun (2016) trained in this way, with networks at several scales and an additional loss on image gradients.</p>
+<p class="zh">解法也很眼熟：與真實影格的距離，加上一個判別器。判別器同時收到過去的影格與最後一格，判斷<b>最後</b>一格是否為真。過去的影格就是它的條件，因此它能否決「畫面銳利、動作卻不連貫」的影格。Mathieu、Couprie 與 LeCun（2016）就採用這種訓練方式，並使用多種尺度的網路以及針對影像梯度的額外損失。</p>
+</section>
+
+<section id="cogan" data-slides="53-55">
+<h2><span class="en">Coupled GANs: pairs without paired data</span><span class="zh">耦合式 GAN：沒有配對資料也能產生配對</span></h2>
+<p class="en">CycleGAN translates an image that exists. Coupled GANs (CoGAN; Liu and Tuzel, 2016) invent both sides: from one noise vector $z$ they draw a <em>pair</em> of matching images, such as the same face with blond and with dark hair, or a digit and its outline. Again the training set has no pairs, only samples from each domain.</p>
+<p class="zh">CycleGAN 轉換的是既有的影像。耦合式 GAN（Coupled GAN, CoGAN；Liu 與 Tuzel，2016）則兩邊都自行產生：由同一個雜訊向量 $z$ 畫出<em>一對</em>相符的影像，例如同一張臉的金髮版與深髮版，或一個數字與它的輪廓。訓練集同樣沒有配對，只有各領域各自的樣本。</p>
+<p class="en">In probability terms: we have samples of the marginals $p(x_1)$ and $p(x_2)$ and want the joint distribution $p(x_1,x_2)$. The marginals alone never determine the joint. Two GANs trained independently would give the product $p(x_1)\,p(x_2)$, that is, unrelated pictures. An additional assumption is necessary.</p>
+<p class="zh">用機率的語言來說：手上有邊際分布 $p(x_1)$ 與 $p(x_2)$ 的樣本，想要的是聯合分布 $p(x_1,x_2)$。只靠邊際分布，永遠無法決定聯合分布。兩個各自訓練的 GAN 只會得到乘積 $p(x_1)\,p(x_2)$，也就是毫不相關的影像。因此必須加上額外的假設。</p>
+<figure class="fig" id="fig-cogan"><div class="fig-scroll" style="--min:46rem">
+<svg viewBox="0 0 840 214" role="img" aria-label="Two GANs whose abstract layers share weights" data-zh-aria-label="兩個 GAN 的抽象層共用權重">
+<text x="34" y="59" class="en t-mid ">GAN₁</text><text x="34" y="59" class="zh t-mid ">GAN₁</text><rect class="s-3 box" x="150" y="34" width="40" height="40" rx="3"/><rect class="s-3 box" x="212" y="34" width="40" height="40" rx="3"/><rect class="s-3 box" x="274" y="34" width="40" height="40" rx="3"/><rect class="s-1 box" x="336" y="34" width="40" height="40" rx="3"/><path class="ln-dim" d="M192 54L208 54"/><path class="ln-dim" d="M201.6 51.1L208 54L201.6 56.9"/><path class="ln-dim" d="M254 54L270 54"/><path class="ln-dim" d="M263.6 51.1L270 54L263.6 56.9"/><path class="ln-dim" d="M316 54L332 54"/><path class="ln-dim" d="M325.6 51.1L332 54L325.6 56.9"/><path class="ln" d="M380 54L402 54"/><path class="ln" d="M395.6 51.1L402 54L395.6 56.9"/><text x="432" y="59" class="en t-mid t-i">G₁(z)</text><text x="432" y="59" class="zh t-mid t-i">G₁(z)</text><path class="ln" d="M462 54L486 54"/><path class="ln" d="M479.6 51.1L486 54L479.6 56.9"/><rect class="s-1 box" x="490" y="34" width="40" height="40" rx="3"/><rect class="s-2 box" x="552" y="34" width="40" height="40" rx="3"/><rect class="s-2 box" x="614" y="34" width="40" height="40" rx="3"/><rect class="s-2 box" x="676" y="34" width="40" height="40" rx="3"/><path class="ln-dim" d="M532 54L548 54"/><path class="ln-dim" d="M541.6 51.1L548 54L541.6 56.9"/><path class="ln-dim" d="M594 54L610 54"/><path class="ln-dim" d="M603.6 51.1L610 54L603.6 56.9"/><path class="ln-dim" d="M656 54L672 54"/><path class="ln-dim" d="M665.6 51.1L672 54L665.6 56.9"/><path class="ln" d="M720 54L748 54"/><path class="ln" d="M741.6 51.1L748 54L741.6 56.9"/><text x="784" y="59" class="en t-mid ">real?</text><text x="784" y="59" class="zh t-mid ">為真？</text><text x="34" y="155" class="en t-mid ">GAN₂</text><text x="34" y="155" class="zh t-mid ">GAN₂</text><rect class="s-3 box" x="150" y="130" width="40" height="40" rx="3"/><rect class="s-3 box" x="212" y="130" width="40" height="40" rx="3"/><rect class="s-3 box" x="274" y="130" width="40" height="40" rx="3"/><rect class="s-4 box" x="336" y="130" width="40" height="40" rx="3"/><path class="ln-dim" d="M192 150L208 150"/><path class="ln-dim" d="M201.6 147.1L208 150L201.6 152.9"/><path class="ln-dim" d="M254 150L270 150"/><path class="ln-dim" d="M263.6 147.1L270 150L263.6 152.9"/><path class="ln-dim" d="M316 150L332 150"/><path class="ln-dim" d="M325.6 147.1L332 150L325.6 152.9"/><path class="ln" d="M380 150L402 150"/><path class="ln" d="M395.6 147.1L402 150L395.6 152.9"/><text x="432" y="155" class="en t-mid t-i">G₂(z)</text><text x="432" y="155" class="zh t-mid t-i">G₂(z)</text><path class="ln" d="M462 150L486 150"/><path class="ln" d="M479.6 147.1L486 150L479.6 152.9"/><rect class="s-4 box" x="490" y="130" width="40" height="40" rx="3"/><rect class="s-2 box" x="552" y="130" width="40" height="40" rx="3"/><rect class="s-2 box" x="614" y="130" width="40" height="40" rx="3"/><rect class="s-2 box" x="676" y="130" width="40" height="40" rx="3"/><path class="ln-dim" d="M532 150L548 150"/><path class="ln-dim" d="M541.6 147.1L548 150L541.6 152.9"/><path class="ln-dim" d="M594 150L610 150"/><path class="ln-dim" d="M603.6 147.1L610 150L603.6 152.9"/><path class="ln-dim" d="M656 150L672 150"/><path class="ln-dim" d="M665.6 147.1L672 150L665.6 152.9"/><path class="ln" d="M720 150L748 150"/><path class="ln" d="M741.6 147.1L748 150L741.6 152.9"/><text x="784" y="155" class="en t-mid ">real?</text><text x="784" y="155" class="zh t-mid ">為真？</text><path class="ln-3 thick" d="M170 78V126"/><path class="ln-3 thick" d="M232 78V126"/><path class="ln-3 thick" d="M294 78V126"/><path class="ln-2 thick" d="M572 78V126"/><path class="ln-2 thick" d="M634 78V126"/><path class="ln-2 thick" d="M696 78V126"/><text x="94" y="107" class="en t-mid t-i">z</text><text x="94" y="107" class="zh t-mid t-i">z</text><path class="ln" d="M102 96L146 58"/><path class="ln" d="M139.3 60L146 58L143 64.3"/><path class="ln" d="M102 108L146 146"/><path class="ln" d="M143 139.7L146 146L139.3 144"/><text x="232" y="20" class="en t-mid t-3">first layers shared</text><text x="232" y="20" class="zh t-mid t-3">前段層共用</text><text x="634" y="20" class="en t-mid t-2">last layers shared</text><text x="634" y="20" class="zh t-mid t-2">後段層共用</text><text x="356" y="198" class="en t-mid t-dim">own last layer</text><text x="356" y="198" class="zh t-mid t-dim">各自的最後一層</text><text x="510" y="198" class="en t-mid t-dim">own first layer</text><text x="510" y="198" class="zh t-mid t-dim">各自的第一層</text>
+</svg>
+</div><figcaption><span class="en">Coupled GAN. Thick vertical bars join layers with identical weights. Each GAN is trained on images of its own domain only.</span><span class="zh">耦合式 GAN。粗直線連接權重相同的層。每個 GAN 都只用自己領域的影像訓練。</span></figcaption></figure><p class="en">The assumption is <b>weight sharing</b>. The first layers of a generator decide what is shown, the last ones how it is rendered. CoGAN forces the first layers of both generators to be identical, so the same $z$ leads to the same content; only the last layers may differ. In the discriminators the order is reversed: the last layers, which hold the abstract features, are shared.</p>
+<p class="zh">這個假設就是<b>權重共用</b>（weight sharing）。生成器的前幾層決定要畫什麼，最後幾層決定如何呈現。CoGAN 強制兩個生成器的前幾層完全相同，因此同一個 $z$ 會得到同樣的內容，只有最後幾層可以不同。判別器的順序相反：共用的是後段、存放抽象特徵的層。</p>
+<p class="en">In the experiments, sharing more generator layers gave better matching pairs, while the amount of sharing in the discriminators made no clear difference. The approach fails when the two domains have no common high-level content. It has been used for translating images and for domain adaptation, where a classifier trained on one domain is carried over to another without labels there.</p>
+<p class="zh">實驗顯示，生成器共用的層越多，配對越相符；判別器共用多少則沒有明顯影響。如果兩個領域沒有共同的高階內容，這種方法就會失敗。它的應用包括影像轉換與領域適應（domain adaptation），也就是把在某個領域訓練的分類器，移轉到沒有標籤的另一個領域。</p>
+</section>
+
+<section id="lapgan" data-slides="57-59">
+<h2><span class="en">LAPGAN: from coarse to fine</span><span class="zh">LAPGAN：由粗到細</span></h2>
+<p class="en">Generating a large image in one step is difficult. LAPGAN (Denton et al., 2015) splits the task by means of an old tool from image compression, the <b>Laplacian pyramid</b> of Burt and Adelson (1983). Let $d(\cdot)$ blur and halve an image, and let $u(\cdot)$ enlarge it to twice the size. Starting from $I_0=I$:</p>
+<p class="zh">一步就生成大尺寸影像很困難。LAPGAN（Denton 等人，2015）借用影像壓縮的老工具來拆解任務，也就是 Burt 與 Adelson（1983）的<b>拉普拉斯金字塔</b>（Laplacian pyramid）。令 $d(\cdot)$ 表示模糊後縮小一半，$u(\cdot)$ 表示放大為兩倍。從 $I_0=I$ 開始：</p>
+<div class="eq">$$I_{k+1}=d(I_k),\qquad h_k=I_k-u(I_{k+1})$$</div>
+<p class="en">The difference image $h_k$ holds the detail that is lost by going down one level. Adding it back restores the image exactly, whatever $d$ and $u$ are, because it was defined as the missing part:</p>
+<p class="zh">差異影像 $h_k$ 記錄縮小一層所失去的細節。把它加回去就能完全還原，無論 $d$ 與 $u$ 是什麼，因為它的定義正是缺少的部分：</p>
+<div class="eq">$$I_k=u(I_{k+1})+h_k$$</div>
+<div class="demo" data-demo="gan5-pyramid">
+<p class="demo-fallback en">Interactive figure: a picture is split into a small base image and three difference images and put together again. It needs JavaScript.</p>
+<p class="demo-fallback zh">互動圖：把影像分解成一張小圖與三張差異影像，再重新組合。需要啟用 JavaScript。</p>
+</div>
+<h3><span class="en">Sampling</span><span class="zh">取樣</span></h3>
+<p class="en">LAPGAN replaces every part of the pyramid with a generator. $G_3$ draws a tiny image from noise. Then three conditional generators each add one layer of detail:</p>
+<p class="zh">LAPGAN 用生成器取代金字塔的每個部分。$G_3$ 由雜訊畫出極小的影像，接著三個條件式生成器各補上一層細節：</p>
+<div class="eq">$$\tilde I_3=G_3(z_3),\qquad \tilde I_k=l_k+G_k(z_k,\,l_k),\quad l_k=u(\tilde I_{k+1}),\quad k=2,1,0$$</div>
+<figure class="fig" id="fig-lap"><div class="fig-scroll" style="--min:46rem">
+<svg viewBox="0 0 840 250" role="img" aria-label="Sampling from coarse to fine with four generators" data-zh-aria-label="以四個生成器由粗到細取樣">
+<rect class="s-1 box" x="10" y="87" width="26" height="26" rx="3"/><text x="23" y="78" class="en t-mid t-i">Ĩ₃</text><text x="23" y="78" class="zh t-mid t-i">Ĩ₃</text><rect class="s-1 box" x="108" y="78" width="44" height="44" rx="3"/><text x="130" y="69" class="en t-mid t-i">l₂</text><text x="130" y="69" class="zh t-mid t-i">l₂</text><rect class="s-1 box" x="250" y="78" width="44" height="44" rx="3"/><text x="272" y="69" class="en t-mid t-i">Ĩ₂</text><text x="272" y="69" class="zh t-mid t-i">Ĩ₂</text><rect class="s-1 box" x="356" y="67" width="66" height="66" rx="3"/><text x="389" y="58" class="en t-mid t-i">l₁</text><text x="389" y="58" class="zh t-mid t-i">l₁</text><rect class="s-1 box" x="520" y="67" width="66" height="66" rx="3"/><text x="553" y="58" class="en t-mid t-i">Ĩ₁</text><text x="553" y="58" class="zh t-mid t-i">Ĩ₁</text><rect class="s-1 box" x="646" y="57" width="86" height="86" rx="3"/><text x="689" y="48" class="en t-mid t-i">l₀</text><text x="689" y="48" class="zh t-mid t-i">l₀</text><path class="ln-3" d="M39 100L104 100"/><path class="ln-3" d="M97.6 97.1L104 100L97.6 102.9"/><text x="71" y="92" class="en t-mid t-3">×2</text><text x="71" y="92" class="zh t-mid t-3">×2</text><path class="ln-3" d="M297 100L352 100"/><path class="ln-3" d="M345.6 97.1L352 100L345.6 102.9"/><text x="324" y="92" class="en t-mid t-3">×2</text><text x="324" y="92" class="zh t-mid t-3">×2</text><path class="ln-3" d="M589 100L642 100"/><path class="ln-3" d="M635.6 97.1L642 100L635.6 102.9"/><text x="615" y="92" class="en t-mid t-3">×2</text><text x="615" y="92" class="zh t-mid t-3">×2</text><path class="ln" d="M155 100L188 100"/><path class="ln" d="M181.6 97.1L188 100L181.6 102.9"/><circle class="f-paper box" cx="200" cy="100" r="10"/><text x="200" y="105" class="t-mid " data-bi>+</text><path class="ln" d="M212 100L246 100"/><path class="ln" d="M239.6 97.1L246 100L239.6 102.9"/><path class="ln" d="M425 100L458 100"/><path class="ln" d="M451.6 97.1L458 100L451.6 102.9"/><circle class="f-paper box" cx="470" cy="100" r="10"/><text x="470" y="105" class="t-mid " data-bi>+</text><path class="ln" d="M482 100L516 100"/><path class="ln" d="M509.6 97.1L516 100L509.6 102.9"/><path class="ln" d="M735 100L768 100"/><path class="ln" d="M761.6 97.1L768 100L761.6 102.9"/><circle class="f-paper box" cx="780" cy="100" r="10"/><text x="780" y="105" class="t-mid " data-bi>+</text><path class="ln" d="M792 100L830 100"/><path class="ln" d="M823.6 97.1L830 100L823.6 102.9"/><path class="ln-2" d="M130 125L130 182L162 182"/><path class="ln-2" d="M155.6 179.1L162 182L155.6 184.9"/><rect class="s-3 box" x="166" y="162" width="68" height="40" rx="3"/><text x="200" y="187" class="t-mid t-b" data-bi>G₂</text><path class="ln" d="M200 158L200 113"/><path class="ln" d="M197.1 119.4L200 113L202.9 119.4"/><text x="216" y="142" class="en t-mid t-i">h̃₂</text><text x="216" y="142" class="zh t-mid t-i">h̃₂</text><path class="ln-dim" d="M200 226L200 206"/><path class="ln-dim" d="M197.1 212.4L200 206L202.9 212.4"/><text x="200" y="242" class="en t-mid t-i">z₂</text><text x="200" y="242" class="zh t-mid t-i">z₂</text><path class="ln-2" d="M389 136L389 182L432 182"/><path class="ln-2" d="M425.6 179.1L432 182L425.6 184.9"/><rect class="s-3 box" x="436" y="162" width="68" height="40" rx="3"/><text x="470" y="187" class="t-mid t-b" data-bi>G₁</text><path class="ln" d="M470 158L470 113"/><path class="ln" d="M467.1 119.4L470 113L472.9 119.4"/><text x="486" y="142" class="en t-mid t-i">h̃₁</text><text x="486" y="142" class="zh t-mid t-i">h̃₁</text><path class="ln-dim" d="M470 226L470 206"/><path class="ln-dim" d="M467.1 212.4L470 206L472.9 212.4"/><text x="470" y="242" class="en t-mid t-i">z₁</text><text x="470" y="242" class="zh t-mid t-i">z₁</text><path class="ln-2" d="M689 146L689 182L742 182"/><path class="ln-2" d="M735.6 179.1L742 182L735.6 184.9"/><rect class="s-3 box" x="746" y="162" width="68" height="40" rx="3"/><text x="780" y="187" class="t-mid t-b" data-bi>G₀</text><path class="ln" d="M780 158L780 113"/><path class="ln" d="M777.1 119.4L780 113L782.9 119.4"/><text x="796" y="142" class="en t-mid t-i">h̃₀</text><text x="796" y="142" class="zh t-mid t-i">h̃₀</text><path class="ln-dim" d="M780 226L780 206"/><path class="ln-dim" d="M777.1 212.4L780 206L782.9 212.4"/><text x="780" y="242" class="en t-mid t-i">z₀</text><text x="780" y="242" class="zh t-mid t-i">z₀</text><rect class="s-3 box" x="2" y="162" width="48" height="40" rx="3"/><text x="26" y="187" class="t-mid t-b" data-bi>G₃</text><path class="ln" d="M23 158L23 117"/><path class="ln" d="M20.1 123.4L23 117L25.9 123.4"/><path class="ln-dim" d="M26 226L26 206"/><path class="ln-dim" d="M23.1 212.4L26 206L28.9 212.4"/><text x="26" y="242" class="en t-mid t-i">z₃</text><text x="26" y="242" class="zh t-mid t-i">z₃</text>
+</svg>
+</div><figcaption><span class="en">Sampling with a LAPGAN. Green: enlarge. Orange: the enlarged image is the condition of the next generator, which adds a difference image. The final sum on the right is the output Ĩ₀.</span><span class="zh">LAPGAN 的取樣過程。綠色：放大。橘色：放大後的影像是下一個生成器的條件，由它補上差異影像。最右側相加的結果就是輸出 Ĩ₀。</span></figcaption></figure><h3><span class="en">Training</span><span class="zh">訓練</span></h3>
+<p class="en">Each level is a separate conditional GAN. From a training image one computes $l_k$ and the true $h_k$. The discriminator $D_k$ sees $l_k$ with either $h_k$ or $G_k(z_k,l_k)$. In training the condition always comes from a <b>real</b> image, so all levels can be trained independently, even in parallel. The price: no network ever judges the complete result. If $\tilde I_2$ contains a mistake, $G_1$ has never seen anything like it.</p>
+<p class="zh">每一層都是獨立的條件式 GAN。由訓練影像計算 $l_k$ 與真實的 $h_k$，判別器 $D_k$ 看到的是 $l_k$ 加上 $h_k$ 或 $G_k(z_k,l_k)$。訓練時的條件一律來自<b>真實</b>影像，因此各層可以獨立訓練，甚至同時進行。代價是沒有任何網路評判完整的結果：如果 $\tilde I_2$ 有錯，$G_1$ 從來沒見過這種情況。</p>
+<p class="en">In the human test of the paper, about 40% of the class-conditional samples for CIFAR-10 were taken for real images, compared with at most 10% for the original GAN.</p>
+<p class="zh">在論文的人眼測試中，類別條件式 LAPGAN 在 CIFAR-10 上的樣本約有 40% 被當成真實影像，原始 GAN 則不超過 10%。</p>
+</section>
+
+<section id="ali" data-slides="61-63">
+<h2><span class="en">ALI: learning to encode as well</span><span class="zh">ALI：同時學會編碼</span></h2>
+<p class="en">For face ageing, an encoder had to be added after the training of the GAN. <b>Adversarially learned inference</b> (ALI; Dumoulin et al., 2017) trains encoder and generator together. BiGAN (Donahue et al., 2017) is the same idea, found independently; it appears in <a href="04-gan-principles.html">Chapter 4</a>. Each of the two networks defines a joint distribution over images $x$ and codes $z$:</p>
+<p class="zh">在臉部老化的例子中，編碼器是在 GAN 訓練完之後才加上的。<b>對抗式學習推論</b>（adversarially learned inference, ALI；Dumoulin 等人，2017）則同時訓練編碼器與生成器。BiGAN（Donahue 等人，2017）是獨立提出的相同想法，見<a href="04-gan-principles.html">第 4 章</a>。兩個網路各自定義了影像 $x$ 與編碼 $z$ 的聯合分布：</p>
+<div class="eq en">$$\begin{aligned}q(x,z)&amp;=q(x)\,q(z\mid x)&amp;&amp;\text{encoder}\\p(x,z)&amp;=p(z)\,p(x\mid z)&amp;&amp;\text{generator}\end{aligned}$$</div>
+<div class="eq zh">$$\begin{aligned}q(x,z)&amp;=q(x)\,q(z\mid x)&amp;&amp;\text{編碼器}\\p(x,z)&amp;=p(z)\,p(x\mid z)&amp;&amp;\text{生成器}\end{aligned}$$</div>
+<p class="en">The encoder starts with a real image and adds a code. The generator starts with a random code and adds an image. The discriminator sees a pair and must say from which side it came.</p>
+<p class="zh">編碼器從真實影像出發，補上編碼；生成器從隨機編碼出發，補上影像。判別器看到一對資料，必須說出它來自哪一端。</p>
+<figure class="fig" id="fig-ali"><div class="fig-scroll" style="--min:46rem">
+<svg viewBox="0 0 840 196" role="img" aria-label="Encoder pairs and generator pairs go to one discriminator" data-zh-aria-label="編碼器的配對與生成器的配對送往同一個判別器">
+<text x="130" y="18" class="en t-mid t-1">encoder side, q(x, z)</text><text x="130" y="18" class="zh t-mid t-1">編碼器端，q(x, z)</text><text x="710" y="18" class="en t-mid t-3">generator side, p(x, z)</text><text x="710" y="18" class="zh t-mid t-3">生成器端，p(x, z)</text><rect class="s-1 box" x="90" y="140" width="80" height="40" rx="3"/><text x="130" y="165" class="en t-mid ">x (data)</text><text x="130" y="165" class="zh t-mid ">x（資料）</text><path class="ln" d="M130 136L130 114"/><path class="ln" d="M127.1 120.4L130 114L132.9 120.4"/><rect class="s-4 box" x="90" y="78" width="80" height="34" rx="3"/><text x="130" y="100" class="t-mid t-b" data-bi>E</text><path class="ln" d="M130 74L130 52"/><path class="ln" d="M127.1 58.4L130 52L132.9 58.4"/><text x="130" y="46" class="en t-mid t-i">ẑ</text><text x="130" y="46" class="zh t-mid t-i">ẑ</text><rect class="f-panel box" x="670" y="30" width="80" height="34" rx="3"/><text x="710" y="52" class="en t-mid ">z ~ p(z)</text><text x="710" y="52" class="zh t-mid ">z ~ p(z)</text><path class="ln" d="M710 68L710 84"/><path class="ln" d="M712.9 77.6L710 84L707.1 77.6"/><rect class="s-3 box" x="670" y="88" width="80" height="34" rx="3"/><text x="710" y="110" class="t-mid t-b" data-bi>G</text><path class="ln" d="M710 126L710 142"/><path class="ln" d="M712.9 135.6L710 142L707.1 135.6"/><text x="710" y="162" class="en t-mid t-i">x̃</text><text x="710" y="162" class="zh t-mid t-i">x̃</text><rect class="s-2 box" x="360" y="72" width="120" height="50" rx="3"/><text x="420" y="102" class="t-mid t-b" data-bi>D(x, z)</text><path class="ln" d="M176 97L356 97"/><path class="ln" d="M349.6 94.1L356 97L349.6 99.9"/><text x="266" y="88" class="en t-mid t-i">(x, ẑ)</text><text x="266" y="88" class="zh t-mid t-i">(x, ẑ)</text><path class="ln" d="M664 97L484 97"/><path class="ln" d="M490.4 99.9L484 97L490.4 94.1"/><text x="574" y="88" class="en t-mid t-i">(x̃, z)</text><text x="574" y="88" class="zh t-mid t-i">(x̃, z)</text><path class="ln" d="M420 126L420 150"/><path class="ln" d="M422.9 143.6L420 150L417.1 143.6"/><text x="420" y="170" class="en t-mid ">which side did the pair come from?</text><text x="420" y="170" class="zh t-mid ">這一對來自哪一端？</text>
+</svg>
+</div><figcaption><span class="en">Adversarially learned inference. Both sides produce a pair of image and code. The discriminator never sees one without the other.</span><span class="zh">對抗式學習推論。兩端都產生由影像與編碼組成的配對，判別器看到的一定是兩者一起。</span></figcaption></figure><p class="en">With $E(x)$ for a sample from $q(z\mid x)$ and $G(z)$ for a sample from $p(x\mid z)$:</p>
+<p class="zh">以 $E(x)$ 表示由 $q(z\mid x)$ 抽取的樣本，$G(z)$ 表示由 $p(x\mid z)$ 抽取的樣本：</p>
+<div class="eq">$$\min_{E,G}\max_D\;\E_{x\sim q(x)}\bigl[\log D(x,E(x))\bigr]+\E_{z\sim p(z)}\bigl[\log\bigl(1-D(G(z),z)\bigr)\bigr]$$</div>
+<p class="en">Compare this with the conditional GAN: once more the decisive step is to judge pairs instead of single items. At the ideal equilibrium the joints agree, $q(x,z)=p(x,z)$, and everything else follows:</p>
+<p class="zh">與條件式 GAN 比較：關鍵同樣在於評判配對，而不是單一樣本。在理想的均衡點，兩個聯合分布一致，$q(x,z)=p(x,z)$，其餘結果隨之成立：</p>
+<ul>
+<li><span class="en">the marginals agree: generated images are distributed like real ones, and the codes of real images like the prior;</span><span class="zh">邊際分布一致：生成影像的分布與真實影像相同，真實影像的編碼分布則與先驗相同；</span></li>
+<li><span class="en">the conditionals agree: $q(z\mid x)=p(z\mid x)$, so the encoder gives the true posterior of the generator.</span><span class="zh">條件分布一致：$q(z\mid x)=p(z\mid x)$，因此編碼器給出的正是生成器的真正後驗。</span></li>
+</ul>
+<p class="en">An image can thus be encoded and decoded again, although no loss ever compares the two. In practice, training stops short of the ideal. The authors report reconstructions that are crisp but not always faithful: position, colour, or even the identity of the object may change. The features of the encoder proved useful for classification with few labels. How does a <a href="03-autoencoder.html">VAE</a> differ? It has the same two networks but trains them with a reconstruction term and a KL term instead of a discriminator.</p>
+<p class="zh">因此影像可以先編碼再解碼還原，儘管從來沒有損失直接比較兩者。實際訓練達不到理想狀態：作者指出，重建結果很清晰，卻不一定忠實，位置、顏色甚至物件本身都可能改變。編碼器的特徵則有助於標籤很少的分類任務。這與 <a href="03-autoencoder.html">VAE</a> 有何不同？VAE 有同樣的兩個網路，但用重建項與 KL 項訓練，而不是判別器。</p>
+</section>
+
+<section id="worked-example">
+<h2><span class="en">Worked example: the Pix2Pix losses by hand</span><span class="zh">手算例題：Pix2Pix 的損失</span></h2>
+<h3><span class="en">Part 1. Who prefers the grey answer?</span><span class="zh">第一部分：誰偏好灰色的答案？</span></h3>
+<p class="en">For some input, the target is a row of four pixels with stripes. The input does not say where the stripes begin, so $y_1=(1,0,1,0)$ and $y_2=(0,1,0,1)$ each occur half of the time. Compare a sharp answer with a grey one. Assume the discriminator gives $D=0.5$ to stripes and $D=0.05$ to uniform grey, which never occurs in the data.</p>
+<p class="zh">某個輸入的目標是一列四個像素的條紋。輸入沒有說明條紋從哪裡開始，因此 $y_1=(1,0,1,0)$ 與 $y_2=(0,1,0,1)$ 各占一半機率。比較銳利的答案與灰色的答案。假設判別器對條紋給 $D=0.5$，對資料中從未出現的均勻灰色給 $D=0.05$。</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Expected value per pixel</span><span class="zh">每像素的期望值</span></th><th scope="col"><span class="en">Sharp: (1, 0, 1, 0)</span><span class="zh">銳利：(1, 0, 1, 0)</span></th><th scope="col"><span class="en">Grey: (½, ½, ½, ½)</span><span class="zh">灰色：(½, ½, ½, ½)</span></th><th scope="col"><span class="en">Preferred</span><span class="zh">偏好</span></th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="en">Squared error</span><span class="zh">平方誤差</span></th><td data-bi>½·0 + ½·1 = 0.50</td><td data-bi>0.25</td><td><span class="en">grey</span><span class="zh">灰色</span></td></tr>
+<tr><th scope="row"><span class="en">Absolute error</span><span class="zh">絕對誤差</span></th><td data-bi>½·0 + ½·1 = 0.50</td><td data-bi>0.50</td><td><span class="en">no preference</span><span class="zh">無偏好</span></td></tr>
+<tr><th scope="row" data-bi>−ln D</th><td data-bi>−ln 0.5 = 0.693</td><td data-bi>−ln 0.05 = 2.996</td><td><span class="en">sharp</span><span class="zh">銳利</span></td></tr>
+</tbody></table></div>
+<p class="en">L2 rewards blur, L1 is content with either answer, and the adversarial term decides. With L1 the total is therefore smaller for the sharp answer, whatever $\lambda$ is.</p>
+<p class="zh">L2 獎勵模糊，L1 對兩者沒有偏好，由對抗項作出決定。因此搭配 L1 時，無論 $\lambda$ 是多少，銳利答案的總和都比較小。</p>
+<h3><span class="en">Part 2. One training step</span><span class="zh">第二部分：一次訓練步驟</span></h3>
+<p class="en">Now take a target $y=(0.8,\,0.2,\,0.6,\,0.4)$ and the output $G(x)=(0.7,\,0.3,\,0.5,\,0.4)$. The PatchGAN returns two scores: $(0.9,\,0.8)$ for the real pair and $(0.2,\,0.4)$ for the generated pair.</p>
+<p class="zh">現在取目標 $y=(0.8,\,0.2,\,0.6,\,0.4)$ 與輸出 $G(x)=(0.7,\,0.3,\,0.5,\,0.4)$。PatchGAN 給出兩個分數：真實配對為 $(0.9,\,0.8)$，生成配對為 $(0.2,\,0.4)$。</p>
+<ol class="algo">
+<li><p class="en">Loss of the discriminator, the average of its real and its fake half. Scores are averaged over the patches.</p>
+<p class="zh">判別器的損失，取真實與生成兩部分的平均。分數先對區塊取平均。</p>
+<div class="eq">$$\begin{aligned}(x,y):\;&amp;-\tfrac12(\ln0.9+\ln0.8)=0.164\\(x,G(x)):\;&amp;-\tfrac12(\ln0.8+\ln0.6)=0.367\\\mathcal L_D&amp;=\tfrac12(0.164+0.367)=0.266\end{aligned}$$</div>
+</li>
+<li><p class="en">Adversarial loss of the generator. It wants high scores for its own pair.</p>
+<p class="zh">生成器的對抗損失。它希望自己的配對得到高分。</p>
+<div class="eq">$$-\tfrac12(\ln0.2+\ln0.4)=\tfrac12(1.609+0.916)=1.263$$</div>
+</li>
+<li><p class="en">L1 term, averaged over the four pixels, and the total with $\lambda=100$.</p>
+<p class="zh">L1 項對四個像素取平均，再以 $\lambda=100$ 計算總和。</p>
+<div class="eq">$$\tfrac14(0.1+0.1+0.1+0)=0.075,\qquad \mathcal L_G=1.263+100\cdot0.075=8.763$$</div>
+</li>
+</ol>
+<p class="en">The fourth pixel already equals the target, so L1 has nothing to say about it. The adversarial term may still move it, if that makes the patch look more real. The first patch has the lower score, 0.2, and contributes more to the loss: the generator is told where to improve.</p>
+<p class="zh">第四個像素已經等於目標，L1 對它沒有意見。但如果能讓區塊看起來更真實，對抗項仍可能移動它。第一個區塊的分數較低，只有 0.2，對損失的貢獻也較大：生成器因此知道該改進哪裡。</p>
+</section>
+
+<section id="quiz">
+<h2><span class="en">Check your understanding</span><span class="zh">自我測驗</span></h2>
+<div class="quiz" id="q1">
+<div class="quiz-q"><p class="en">A generator turns sketches into photographs. Its discriminator sees only photographs, never the sketch, and there is no other loss. What can go wrong even if the discriminator is perfect?</p>
+<p class="zh">某個生成器把草圖變成照片。判別器只看照片、看不到草圖，也沒有其他損失。即使判別器完美無缺，仍可能出什麼問題？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">The photographs will be blurred.</span><span class="zh">照片會模糊。</span></div><div class="why"><span class="en">Real photographs are sharp, so a perfect discriminator rejects blur.</span><span class="zh">真實照片是銳利的，因此完美的判別器會拒絕模糊的影像。</span></div></li>
+<li data-correct><div class="opt"><span class="en">Each photograph is realistic but may belong to another sketch.</span><span class="zh">每張照片都很真實，卻可能屬於別的草圖。</span></div><div class="why"><span class="en">Only the collection of outputs is compared with the data. The pairing is never checked.</span><span class="zh">只有整體的輸出與資料相比較，配對從未受到檢查。</span></div></li>
+<li><div class="opt"><span class="en">The generator cannot be trained, since it gets no gradient.</span><span class="zh">生成器無法訓練，因為得不到梯度。</span></div><div class="why"><span class="en">It gets gradients through the output. They just carry no information about the match.</span><span class="zh">梯度會經由輸出傳回，只是不含是否相符的資訊。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q2">
+<div class="quiz-q"><p class="en">For one input, a pixel is 0 with probability 0.7 and 1 with probability 0.3. Which constant answers minimise the expected L2 and L1 losses?</p>
+<p class="zh">對某個輸入，像素值為 0 的機率是 0.7，為 1 的機率是 0.3。哪個固定答案分別使 L2 與 L1 的期望損失最小？</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">L2: 0.3, L1: 0</span><span class="zh">L2：0.3，L1：0</span></div><div class="why"><span class="en">The mean is 0.3. The median is 0, since more than half of the probability lies there.</span><span class="zh">平均值是 0.3。中位數是 0，因為超過一半的機率在那裡。</span></div></li>
+<li><div class="opt"><span class="en">L2: 0.3, L1: 0.3</span><span class="zh">L2：0.3，L1：0.3</span></div><div class="why"><span class="en">L1 leads to the median. At 0.3 its expected loss is 0.42, at 0 only 0.3.</span><span class="zh">L1 得到的是中位數。答 0.3 時期望損失為 0.42，答 0 時只有 0.3。</span></div></li>
+<li><div class="opt"><span class="en">L2: 0, L1: 0.3</span><span class="zh">L2：0，L1：0.3</span></div><div class="why"><span class="en">The two are exchanged.</span><span class="zh">兩者對調了。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q3">
+<div class="quiz-q"><p class="en">Why does Pix2Pix keep the L1 term although the adversarial loss gives sharper pictures?</p>
+<p class="zh">對抗損失的影像比較銳利，Pix2Pix 為什麼仍保留 L1 項？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">To make the training of the discriminator easier.</span><span class="zh">讓判別器更容易訓練。</span></div><div class="why"><span class="en">The L1 term does not enter the loss of the discriminator at all.</span><span class="zh">L1 項完全不出現在判別器的損失中。</span></div></li>
+<li><div class="opt"><span class="en">To produce different outputs for one input.</span><span class="zh">讓同一輸入產生不同的輸出。</span></div><div class="why"><span class="en">It does the opposite: it ties every output to one target.</span><span class="zh">正好相反：它把每個輸出都綁在單一目標上。</span></div></li>
+<li data-correct><div class="opt"><span class="en">To keep the coarse structure and colours close to the target.</span><span class="zh">讓粗略的結構與顏色接近目標。</span></div><div class="why"><span class="en">The patch discriminator watches the details. L1 watches the low frequencies.</span><span class="zh">區塊判別器負責細節，L1 負責低頻。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q4">
+<div class="quiz-q"><p class="en">A discriminator has three layers with kernel 4 and strides 2, 2, 1. How large is its receptive field?</p>
+<p class="zh">某個判別器有三層，核皆為 4，步幅依序為 2、2、1。它的感受野有多大？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">12 × 12</span><span class="zh">12 × 12</span></div><div class="why"><span class="en">Kernel sizes are not simply added.</span><span class="zh">不能直接把核的大小相加。</span></div></li>
+<li data-correct><div class="opt"><span class="en">22 × 22</span><span class="zh">22 × 22</span></div><div class="why"><span class="en">$1+3\cdot1+3\cdot2+3\cdot4=22$. The stride of the last layer does not matter.</span><span class="zh">計算：$1+3\cdot1+3\cdot2+3\cdot4=22$。最後一層的步幅沒有影響。</span></div></li>
+<li><div class="opt"><span class="en">10 × 10</span><span class="zh">10 × 10</span></div><div class="why"><span class="en">This treats all strides as 1: $1+3+3+3$.</span><span class="zh">這是把所有步幅都當成 1：$1+3+3+3$。</span></div></li>
+<li><div class="opt"><span class="en">64 × 64</span><span class="zh">64 × 64</span></div><div class="why"><span class="en">This is the product of the kernel sizes.</span><span class="zh">這是核大小的乘積。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q5">
+<div class="quiz-q"><p class="en">A PatchGAN with a receptive field of 16 × 16 judges a generated face of 256 × 256 with one blue and one brown eye, both perfectly drawn. What does it say?</p>
+<p class="zh">感受野為 16 × 16 的 PatchGAN 評判一張 256 × 256 的生成臉孔：一隻藍眼、一隻棕眼，兩隻都畫得很完美。它會怎麼判斷？</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">It can find no fault, because no patch contains both eyes.</span><span class="zh">它找不到瑕疵，因為沒有任何區塊同時包含兩隻眼睛。</span></div><div class="why"><span class="en">Every patch by itself occurs in real faces. Only a larger view reveals the contradiction.</span><span class="zh">每個區塊單獨看都會出現在真實臉孔中，只有更大的視野才看得出矛盾。</span></div></li>
+<li><div class="opt"><span class="en">It rejects the image, since averaging the scores combines all patches.</span><span class="zh">它會拒絕，因為分數的平均結合了所有區塊。</span></div><div class="why"><span class="en">The average combines verdicts, not contents. If every patch passes, so does the average.</span><span class="zh">平均結合的是判決，不是內容。每個區塊都通過時，平均也會通過。</span></div></li>
+<li><div class="opt"><span class="en">It cannot be applied, because 256 is larger than 16.</span><span class="zh">無法使用，因為 256 大於 16。</span></div><div class="why"><span class="en">It is convolutional and slides over an image of any size.</span><span class="zh">它是卷積網路，可以在任意大小的影像上滑動。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q6">
+<div class="quiz-q"><p class="en">A CycleGAN has reached zero cycle loss, and both discriminators can only guess. What is certain?</p>
+<p class="zh">某個 CycleGAN 的循環損失為零，兩個判別器也都只能猜測。可以確定什麼？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">Every horse was translated to the zebra a person would have chosen.</span><span class="zh">每匹馬都轉換成人們會選擇的那隻斑馬。</span></div><div class="why"><span class="en">A scrambled but reversible assignment has zero cycle loss as well.</span><span class="zh">打亂但可還原的對應，循環損失同樣為零。</span></div></li>
+<li><div class="opt"><span class="en">The method would also have worked without discriminators.</span><span class="zh">就算沒有判別器，這個方法也行得通。</span></div><div class="why"><span class="en">Without them, copying the input ($G$ and $F$ as identity) would already be perfect.</span><span class="zh">沒有判別器時，直接複製輸入（$G$ 與 $F$ 都是恆等映射）就已經完美。</span></div></li>
+<li data-correct><div class="opt"><span class="en">On the training domains, $F$ undoes $G$, and the outputs look like the target domain.</span><span class="zh">在訓練的領域上，$F$ 能還原 $G$，而且輸出看起來屬於目標領域。</span></div><div class="why"><span class="en">That is exactly what the two kinds of loss measure, and no more.</span><span class="zh">兩種損失衡量的正是這些，僅此而已。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q7" data-multi>
+<div class="quiz-q"><p class="en">Which of these models are trained without pairs of corresponding images? (Several answers.)</p>
+<p class="zh">下列哪些模型訓練時不需要相互對應的影像配對？（多選）</p>
+</div>
+<ul class="quiz-options">
+<li data-correct><div class="opt"><span class="en">CycleGAN</span><span class="zh">CycleGAN</span></div><div class="why"><span class="en">It uses two collections and the cycle loss.</span><span class="zh">它使用兩個集合與循環損失。</span></div></li>
+<li><div class="opt"><span class="en">Pix2Pix</span><span class="zh">Pix2Pix</span></div><div class="why"><span class="en">Both L1 and the conditional discriminator need the matching target.</span><span class="zh">L1 與條件式判別器都需要對應的目標。</span></div></li>
+<li data-correct><div class="opt"><span class="en">CoGAN</span><span class="zh">CoGAN</span></div><div class="why"><span class="en">It needs samples of each domain and shares weights to connect them.</span><span class="zh">它只需要各領域的樣本，並以共用權重連結兩者。</span></div></li>
+<li><div class="opt"><span class="en">Pix2PixHD</span><span class="zh">Pix2PixHD</span></div><div class="why"><span class="en">It extends Pix2Pix and still learns from label map and photograph.</span><span class="zh">它延伸自 Pix2Pix，仍由標籤圖與照片的配對學習。</span></div></li>
+</ul>
+</div>
+<div class="quiz" id="q8">
+<div class="quiz-q"><p class="en">In LAPGAN, why is the generator $G_k$ given the enlarged coarse image $l_k$?</p>
+<p class="zh">在 LAPGAN 中，為什麼要把放大後的粗略影像 $l_k$ 提供給生成器 $G_k$？</p>
+</div>
+<ul class="quiz-options">
+<li><div class="opt"><span class="en">It has to copy $l_k$ into its output.</span><span class="zh">它必須把 $l_k$ 複製到輸出中。</span></div><div class="why"><span class="en">It produces only the difference image; $l_k$ is added afterwards.</span><span class="zh">它只產生差異影像，$l_k$ 是之後才加上的。</span></div></li>
+<li data-correct><div class="opt"><span class="en">The details must fit the coarse image: edges belong where its outlines are.</span><span class="zh">細節必須與粗略影像相符：邊緣要出現在輪廓所在之處。</span></div><div class="why"><span class="en">Sharp details in the wrong places do not make a realistic picture.</span><span class="zh">銳利的細節放錯位置，不會構成真實的影像。</span></div></li>
+<li><div class="opt"><span class="en">It replaces the noise, so that the output is deterministic.</span><span class="zh">它取代雜訊，使輸出固定不變。</span></div><div class="why"><span class="en">Each level also receives its own noise $z_k$.</span><span class="zh">每一層也會收到自己的雜訊 $z_k$。</span></div></li>
+</ul>
+</div>
+</section>
+
+<section id="summary" data-slides="64-65">
+<h2><span class="en">Summary</span><span class="zh">重點整理</span></h2>
+<ul>
+<li><span class="en">A conditional GAN gives the condition to both networks. The discriminator judges the pair $(x,y)$, not the output alone; otherwise realistic but unrelated outputs go unpunished.</span><span class="zh">條件式 GAN 把條件同時提供給兩個網路。判別器評判的是配對 $(x,y)$，而不只是輸出；否則真實但不相關的輸出不會受到懲罰。</span></li>
+<li><span class="en">When several outputs are plausible, L2 returns their mean and L1 their median. Both can be blurred or grey. A discriminator is a learned loss that rejects such averages.</span><span class="zh">有多種合理輸出時，L2 得到平均值，L1 得到中位數，兩者都可能模糊或偏灰。判別器則是一種學來的損失，會拒絕這類平均結果。</span></li>
+<li><span class="en">Pix2Pix adds both: L1 for the coarse picture, a conditional PatchGAN for the details, and a U-Net to pass on the structure.</span><span class="zh">Pix2Pix 兩者並用：L1 負責粗略畫面，條件式 PatchGAN 負責細節，U-Net 負責傳遞結構。</span></li>
+<li><span class="en">A patch is a receptive field: $r_i=r_{i-1}+(k_i-1)\prod_{j&lt;i}s_j$. A small one sees texture but no long-range mistakes.</span><span class="zh">區塊就是感受野：$r_i=r_{i-1}+(k_i-1)\prod_{j&lt;i}s_j$。小區塊看得到紋理，看不到遠距離的錯誤。</span></li>
+<li><span class="en">CycleGAN replaces missing pairs by a round trip. It guarantees that the mapping can be undone, not that it is the intended one.</span><span class="zh">CycleGAN 以往返轉換代替缺少的配對。它確保映射可以還原，但不保證那就是我們想要的映射。</span></li>
+</ul>
+<h3><span class="en">What each model adds</span><span class="zh">每個模型加入了什麼</span></h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col"><span class="en">Model</span><span class="zh">模型</span></th><th scope="col"><span class="en">Condition or data</span><span class="zh">條件或資料</span></th><th scope="col"><span class="en">New idea</span><span class="zh">新想法</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Pix2Pix</th><td><span class="en">image, paired</span><span class="zh">影像，成對</span></td><td><span class="en">Conditional adversarial loss plus L1, judged patch by patch.</span><span class="zh">條件式對抗損失加上 L1，並逐區塊評判。</span></td></tr>
+<tr><th scope="row" data-bi>Pix2PixHD</th><td><span class="en">label map, paired</span><span class="zh">標籤圖，成對</span></td><td><span class="en">Several scales in generator and discriminators.</span><span class="zh">生成器與判別器都使用多種尺度。</span></td></tr>
+<tr><th scope="row" data-bi>CycleGAN</th><td><span class="en">image, unpaired</span><span class="zh">影像，無配對</span></td><td><span class="en">A way back, and a loss on the round trip.</span><span class="zh">加上反方向，並對往返轉換計算損失。</span></td></tr>
+<tr><th scope="row"><span class="en">Text-to-image GAN</span><span class="zh">文字生成影像 GAN</span></th><td><span class="en">sentence</span><span class="zh">句子</span></td><td><span class="en">Real images with wrong texts as extra negative examples.</span><span class="zh">以真實影像配上錯誤文字，作為額外的反例。</span></td></tr>
+<tr><th scope="row" data-bi>Age-cGAN</th><td><span class="en">age group</span><span class="zh">年齡層</span></td><td><span class="en">Search for the code that keeps the identity, then change the condition.</span><span class="zh">先找出能保留身分的編碼，再改變條件。</span></td></tr>
+<tr><th scope="row"><span class="en">Video prediction</span><span class="zh">影片預測</span></th><td><span class="en">past frames</span><span class="zh">過去的影格</span></td><td><span class="en">The discriminator sees the sequence and judges the last frame.</span><span class="zh">判別器看到整段序列，評判最後一格。</span></td></tr>
+<tr><th scope="row" data-bi>CoGAN</th><td><span class="en">two domains, unpaired</span><span class="zh">兩個領域，無配對</span></td><td><span class="en">Shared weights link two GANs into one joint distribution.</span><span class="zh">以共用權重把兩個 GAN 連成一個聯合分布。</span></td></tr>
+<tr><th scope="row" data-bi>LAPGAN</th><td><span class="en">the coarser image</span><span class="zh">較粗略的影像</span></td><td><span class="en">Generate difference images from coarse to fine.</span><span class="zh">由粗到細生成差異影像。</span></td></tr>
+<tr><th scope="row" data-bi>ALI, BiGAN</th><td><span class="en">none</span><span class="zh">無</span></td><td><span class="en">An encoder learned in the same game, by judging pairs $(x,z)$.</span><span class="zh">在同一場賽局中學得編碼器，評判的是配對 $(x,z)$。</span></td></tr>
+</tbody></table></div>
+<h3><span class="en">Why use a GAN at all?</span><span class="zh">為什麼要用 GAN？</span></h3>
+<p class="en">Both networks are trained by ordinary back-propagation, and no likelihood has to be computed. The samples are sharp, because averages are easy to recognise as fake. And sampling is fast: one forward pass of the generator gives a finished image, whereas a <a href="06-diffusion-models.html">diffusion model</a> usually runs its network many times. The price is an unstable game and the danger of missing part of the data, the subject of <a href="04-gan-principles.html">Chapter 4</a>.</p>
+<p class="zh">兩個網路都用一般的反向傳播訓練，不需要計算概似。樣本很銳利，因為平均後的影像很容易被認出是假的。取樣也很快：生成器只需一次前向計算就得到完整影像，<a href="06-diffusion-models.html">擴散模型</a>通常得執行網路許多次。代價則是不穩定的賽局，以及遺漏部分資料的風險，這正是<a href="04-gan-principles.html">第 4 章</a>的主題。</p>
+</section>
+
+<section id="glossary">
+<h2><span class="en">Glossary</span><span class="zh">中英術語表</span></h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col" data-bi>English</th><th scope="col" data-bi lang="zh-Hant">中文</th><th scope="col"><span class="en">Meaning</span><span class="zh">說明</span></th></tr></thead>
+<tbody>
+<tr><th scope="row" data-bi>Conditional GAN (cGAN)</th><td data-bi lang="zh-Hant">條件式 GAN</td><td><span class="en">A GAN whose networks both receive a condition such as a label, text or image.</span><span class="zh">兩個網路都接收條件（例如標籤、文字或影像）的 GAN。</span></td></tr>
+<tr><th scope="row" data-bi>Image-to-image translation</th><td data-bi lang="zh-Hant">影像轉換</td><td><span class="en">Turning an image into another image of the same scene.</span><span class="zh">把影像轉成同一場景的另一種影像。</span></td></tr>
+<tr><th scope="row" data-bi>Paired / unpaired data</th><td data-bi lang="zh-Hant">成對／無配對資料</td><td><span class="en">Inputs with, or without, their matching targets.</span><span class="zh">輸入附有或沒有對應目標的資料。</span></td></tr>
+<tr><th scope="row" data-bi>Domain</th><td data-bi lang="zh-Hant">領域</td><td><span class="en">A collection of images of one kind, such as horses.</span><span class="zh">同一類影像的集合，例如馬的照片。</span></td></tr>
+<tr><th scope="row" data-bi>Perceptual loss</th><td data-bi lang="zh-Hant">感知損失</td><td><span class="en">Compares images through the features of a trained network.</span><span class="zh">透過訓練好的網路特徵來比較影像。</span></td></tr>
+<tr><th scope="row" data-bi>U-Net / skip connection</th><td data-bi lang="zh-Hant">U-Net／跳接</td><td><span class="en">Encoder–decoder with direct links between stages of equal resolution.</span><span class="zh">在解析度相同的階段之間直接相連的編碼器－解碼器。</span></td></tr>
+<tr><th scope="row" data-bi>PatchGAN</th><td data-bi lang="zh-Hant">PatchGAN</td><td><span class="en">Discriminator that returns one score for each overlapping patch.</span><span class="zh">對每個重疊區塊各給一個分數的判別器。</span></td></tr>
+<tr><th scope="row" data-bi>Receptive field</th><td data-bi lang="zh-Hant">感受野</td><td><span class="en">The part of the input that can influence one output value.</span><span class="zh">能影響某個輸出值的輸入範圍。</span></td></tr>
+<tr><th scope="row" data-bi>Multi-scale discriminator</th><td data-bi lang="zh-Hant">多尺度判別器</td><td><span class="en">Equal discriminators applied to reduced copies of the image.</span><span class="zh">把相同設計的判別器用在縮小的影像上。</span></td></tr>
+<tr><th scope="row" data-bi>Cycle consistency</th><td data-bi lang="zh-Hant">循環一致性</td><td><span class="en">The demand that translating there and back returns the input.</span><span class="zh">要求轉換過去再轉換回來能得到原本的輸入。</span></td></tr>
+<tr><th scope="row" data-bi>Identity loss</th><td data-bi lang="zh-Hant">恆等損失</td><td><span class="en">Penalty for changing an image already in the target domain.</span><span class="zh">懲罰改變已屬於目標領域的影像。</span></td></tr>
+<tr><th scope="row" data-bi>Weight sharing</th><td data-bi lang="zh-Hant">權重共用</td><td><span class="en">Using identical parameters in layers of two networks.</span><span class="zh">兩個網路的某些層使用相同的參數。</span></td></tr>
+<tr><th scope="row" data-bi>Marginal / joint distribution</th><td data-bi lang="zh-Hant">邊際分布／聯合分布</td><td><span class="en">Distribution of one variable, or of several together.</span><span class="zh">單一變數的分布，或多個變數共同的分布。</span></td></tr>
+<tr><th scope="row" data-bi>Laplacian pyramid</th><td data-bi lang="zh-Hant">拉普拉斯金字塔</td><td><span class="en">A small base image plus difference images for each scale.</span><span class="zh">一張小圖加上各尺度的差異影像。</span></td></tr>
+<tr><th scope="row" data-bi>Adversarially learned inference (ALI)</th><td data-bi lang="zh-Hant">對抗式學習推論</td><td><span class="en">Training encoder and generator against one discriminator of pairs.</span><span class="zh">讓編碼器與生成器共同對抗一個評判配對的判別器。</span></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="references">
+<h2><span class="en">References</span><span class="zh">參考文獻</span></h2>
+<ul class="refs" data-bi>
+<li>I. J. Goodfellow et al. Generative Adversarial Networks. 2014. <a href="https://arxiv.org/abs/1406.2661">arXiv:1406.2661</a></li>
+<li>M. Mirza and S. Osindero. Conditional Generative Adversarial Nets. 2014. <a href="https://arxiv.org/abs/1411.1784">arXiv:1411.1784</a></li>
+<li>P. Isola, J.-Y. Zhu, T. Zhou and A. A. Efros. Image-to-Image Translation with Conditional Adversarial Networks. CVPR, 2017. <a href="https://arxiv.org/abs/1611.07004">arXiv:1611.07004</a></li>
+<li>R. Zhang, P. Isola and A. A. Efros. Colorful Image Colorization. ECCV, 2016. <a href="https://arxiv.org/abs/1603.08511">arXiv:1603.08511</a></li>
+<li>J. Johnson, A. Alahi and L. Fei-Fei. Perceptual Losses for Real-Time Style Transfer and Super-Resolution. ECCV, 2016. <a href="https://arxiv.org/abs/1603.08155">arXiv:1603.08155</a></li>
+<li>O. Ronneberger, P. Fischer and T. Brox. U-Net: Convolutional Networks for Biomedical Image Segmentation. MICCAI, 2015. <a href="https://arxiv.org/abs/1505.04597">arXiv:1505.04597</a></li>
+<li>J.-Y. Zhu, R. Zhang, D. Pathak, T. Darrell, A. A. Efros, O. Wang and E. Shechtman. Toward Multimodal Image-to-Image Translation. NIPS, 2017. <a href="https://arxiv.org/abs/1711.11586">arXiv:1711.11586</a></li>
+<li>T.-C. Wang, M.-Y. Liu, J.-Y. Zhu, A. Tao, J. Kautz and B. Catanzaro. High-Resolution Image Synthesis and Semantic Manipulation with Conditional GANs. CVPR, 2018. <a href="https://arxiv.org/abs/1711.11585">arXiv:1711.11585</a></li>
+<li>T. Karras, T. Aila, S. Laine and J. Lehtinen. Progressive Growing of GANs for Improved Quality, Stability, and Variation. ICLR, 2018. <a href="https://arxiv.org/abs/1710.10196">arXiv:1710.10196</a></li>
+<li>J.-Y. Zhu, T. Park, P. Isola and A. A. Efros. Unpaired Image-to-Image Translation using Cycle-Consistent Adversarial Networks. ICCV, 2017. <a href="https://arxiv.org/abs/1703.10593">arXiv:1703.10593</a></li>
+<li>C. Chu, A. Zhmoginov and M. Sandler. CycleGAN, a Master of Steganography. NIPS Workshop on Machine Deception, 2017. <a href="https://arxiv.org/abs/1712.02950">arXiv:1712.02950</a></li>
+<li>S. Reed, Z. Akata, X. Yan, L. Logeswaran, B. Schiele and H. Lee. Generative Adversarial Text to Image Synthesis. ICML, 2016. <a href="https://arxiv.org/abs/1605.05396">arXiv:1605.05396</a></li>
+<li>C. Zhang, C. Zhang, M. Zhang, I. S. Kweon and J. Kim. Text-to-image Diffusion Models in Generative AI: A Survey. 2023. <a href="https://arxiv.org/abs/2303.07909">arXiv:2303.07909</a></li>
+<li>G. Antipov, M. Baccouche and J.-L. Dugelay. Face Aging With Conditional Generative Adversarial Networks. 2017. <a href="https://arxiv.org/abs/1702.01983">arXiv:1702.01983</a></li>
+<li>M. Mathieu, C. Couprie and Y. LeCun. Deep multi-scale video prediction beyond mean square error. ICLR, 2016. <a href="https://arxiv.org/abs/1511.05440">arXiv:1511.05440</a></li>
+<li>M.-Y. Liu and O. Tuzel. Coupled Generative Adversarial Networks. NIPS, 2016. <a href="https://arxiv.org/abs/1606.07536">arXiv:1606.07536</a></li>
+<li>E. Denton, S. Chintala, A. Szlam and R. Fergus. Deep Generative Image Models using a Laplacian Pyramid of Adversarial Networks. NIPS, 2015. <a href="https://arxiv.org/abs/1506.05751">arXiv:1506.05751</a></li>
+<li>P. J. Burt and E. H. Adelson. The Laplacian Pyramid as a Compact Image Code. IEEE Transactions on Communications 31:532–540, 1983. <a href="https://doi.org/10.1109/TCOM.1983.1095851">doi:10.1109/TCOM.1983.1095851</a></li>
+<li>V. Dumoulin, I. Belghazi, B. Poole, O. Mastropietro, A. Lamb, M. Arjovsky and A. Courville. Adversarially Learned Inference. ICLR, 2017. <a href="https://arxiv.org/abs/1606.00704">arXiv:1606.00704</a></li>
+<li>J. Donahue, P. Krähenbühl and T. Darrell. Adversarial Feature Learning. ICLR, 2017. <a href="https://arxiv.org/abs/1605.09782">arXiv:1605.09782</a></li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>
